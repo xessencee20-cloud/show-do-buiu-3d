@@ -5,7 +5,7 @@ Unicode true
 !include "MUI2.nsh"
 
 !define APP_NAME "SHOW DO BUIU 3D"
-!define APP_VERSION "3.2.0"
+!define APP_VERSION "3.3.0"
 !define APP_PUBLISHER "Show do Buiu Studio"
 !define LAUNCHER_EXE "ShowDoBuiu_Launcher.exe"
 !define APP_EXE "ShowDoBuiu.exe"

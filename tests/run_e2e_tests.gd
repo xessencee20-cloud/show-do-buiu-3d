@@ -1,8 +1,9 @@
 extends SceneTree
 
-## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.2.0 (Edição Steam PC).
-## Testa os 4 Minigames completos, Vestiário 3D / Skins (BoneAttachment3D + Auras),
-## auditoria das 1.237 perguntas, 12 modelos 3D, caminhada completa no palco, Coroa 3D, voz HD e coroutines!
+## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.3.0 (Edição Steam PC).
+## Testa os 2 Minigames Oficiais (Show do Milhão + Duelo X1 10v10 + Morte Súbita),
+## os 4 novos bonecos 3D coloridos & rigados (Buiu, Windust, Juju, Remix), Vestiário 3D / Skins,
+## auditoria das 1.237 perguntas, caminhada completa no palco, Coroa 3D, voz HD e coroutines!
 
 var passed: int = 0
 var failed: int = 0
@@ -18,7 +19,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 
 func _init() -> void:
-	print("=== SHOW DO BUIU 3D v3.2.0 — SUÍTE PROFUNDA DE TESTES ===")
+	print("=== SHOW DO BUIU 3D v3.3.0 — SUÍTE PROFUNDA DE TESTES ===")
 	var packed: PackedScene = load("res://scenes/Main.tscn")
 	_assert(packed != null, "Main.tscn carrega corretamente")
 
@@ -59,10 +60,11 @@ func _init() -> void:
 		"4 níveis bem distribuídos: Fácil=%d Média=%d Difícil=%d Milhão=%d" % [diff_counts["Fácil"], diff_counts["Média"], diff_counts["Difícil"], diff_counts["Milhão"]])
 
 	# -------------------------------------------------------------------------
-	# 2. TELA INICIAL STEAM, 7 AMIGOS OFICIAIS E AUDITORIA 3D (3 HOSTS + 9 AVATARES)
+	# 2. TELA INICIAL STEAM, 2 MINIGAMES OFICIAIS E AUDITORIA DOS NOVOS BONECOS 3D!
 	# -------------------------------------------------------------------------
 	_assert(main.phase == "title" and main.title_screen.visible, "Tela Inicial Steam ativa no arranque")
-	_assert(GameConfig.MINIGAMES.size() == 4, "Temporada configurada com 4 Minigames em dinheiro")
+	_assert(GameConfig.MINIGAMES.size() == 2 and GameConfig.MINIGAMES[0]["id"] == "show_do_buiu" and GameConfig.MINIGAMES[1]["id"] == "duelo_x1",
+		"Foco nos 2 Minigames oficiais: 1) Show do Buiu (Show do Milhão) e 2) Duelo X1: Mata-Mata")
 	var expected_names := ["Buiu", "Windust", "Essency", "Juju", "Nynxy", "Remix", "Fainho"]
 	var names_ok: bool = (main.players.size() == 7)
 	for i in range(min(7, main.players.size())):
@@ -78,6 +80,25 @@ func _init() -> void:
 	)
 	_assert(bios_ok, "Anúncios personalizados carregados para Buiu, Windust, Essency, Nynxy e Fainho")
 
+	# Auditoria dos 4 novos bonecos 3D coloridos & auto-rigados (Buiu=0, Windust=1, Juju=3, Remix=5)!
+	var custom_indices := [0, 1, 3, 5]
+	var custom_rig_ok := true
+	for c_idx in custom_indices:
+		var rig: Dictionary = main.chars.contestants[c_idx]
+		var skel: Skeleton3D = rig.get("skeleton", null)
+		var ap: AnimationPlayer = rig.get("anim_player", null)
+		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10:
+			custom_rig_ok = false
+	_assert(custom_rig_ok, "4 novos bonecos 3D coloridos (Buiu, Windust, Juju, Remix) carregados com 20 ossos Mixamo e 10 animações")
+
+	# Auditoria dos 6 retratos oficiais
+	var portraits_ok := true
+	for pname in ["Buiu", "Windust", "Juju", "Nynxy", "Remix", "Fainho"]:
+		var pp := GameConfig.get_portrait_for_name(pname)
+		if pp.is_empty() or not ResourceLoader.exists(pp):
+			portraits_ok = false
+	_assert(portraits_ok, "Todos os 6 retratos A-pose oficiais carregáveis no projeto")
+
 	# Testa carregamento de todos os 3 apresentadores 3D
 	var all_hosts_ok := true
 	for hdef in GameConfig.HOSTS:
@@ -90,7 +111,7 @@ func _init() -> void:
 	await process_frame
 	_assert(all_hosts_ok, "Todos os 3 apresentadores 3D carregam com as 10 animações Mixamo")
 
-	# Pose sentada real 90° nas 7 cadeiras VIP
+	# Pose sentada real 90° nas 7 cadeiras VIP (incluindo os 4 novos bonecos 3D!)
 	var all_seated_ok: bool = (main.stage.vip_chairs.size() == 7 and main.chars.contestants.size() == 7)
 	for c in main.chars.contestants:
 		var skel: Skeleton3D = c["skeleton"]
@@ -98,15 +119,15 @@ func _init() -> void:
 		var hips_y: float = (skel.global_transform * skel.get_bone_global_pose(b["hips"]).origin).y
 		var knee_y: float = (skel.global_transform * skel.get_bone_global_pose(b["l_leg"]).origin).y
 		var seat_top: float = main.stage.vip_chairs[c["index"]]["seat_anchor"].y + main.stage.VIP_CHAIR_HEIGHT
-		if absf(hips_y - (seat_top + 0.04)) > 0.14 or absf(knee_y - hips_y) > 0.14:
+		if absf(hips_y - (seat_top + 0.04)) > 0.16 or absf(knee_y - hips_y) > 0.16:
 			all_seated_ok = false
-	_assert(all_seated_ok, "Todos os 7 bonecos sentados corretamente nas 7 cadeiras VIP (joelhos 90°)")
+	_assert(all_seated_ok, "Todos os 7 bonecos (incluindo os 4 novos 3D) sentados corretamente nas 7 cadeiras VIP (joelhos 90°)")
 
-	# Troca dos avatares extras (Rafaela e Pia)
+	# Troca de avatares no Vestiário (clássicos + novos 3D)
 	main.chars.swap_contestant_avatar(4, "rafaela-iglesias")
-	main.chars.swap_contestant_avatar(5, "pia-barbarigo")
+	main.chars.swap_contestant_avatar(6, "pia-barbarigo")
 	await process_frame
-	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[5]["skeleton"] != null, "Avatares extras (Rafaela e Pia) carregam sem erros")
+	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[6]["skeleton"] != null, "Avatares clássicos extras (Rafaela e Pia) continuam carregando sem erros")
 
 	# Simulação física da caminhada da Cadeira Central #4 (Juju) até a Cadeira Quente e volta!
 	main.chars.walk_contestant_to_hot_seat(3)

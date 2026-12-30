@@ -301,8 +301,10 @@ func load_contestants(players: Array) -> void:
 
 	for idx in range(players.size()):
 		var p: Dictionary = players[idx]
-		var model_path: String = GameConfig.get_avatar_path(str(p.get("avatar_id", "")))
-		var rig := _prepare_rig(model_path, 1.44)
+		var av_id: String = str(p.get("avatar_id", ""))
+		var model_path: String = GameConfig.get_avatar_path(av_id)
+		var target_h: float = 1.62 if av_id.ends_with("-custom") else 1.44
+		var rig := _prepare_rig(model_path, target_h)
 		var chair: Dictionary = stage.vip_chairs[idx]
 		var container: Node3D = rig["container"]
 		container.position = chair["seat_anchor"]
@@ -333,7 +335,8 @@ func swap_contestant_avatar(idx: int, avatar_id: String, hat_id: String = "none"
 	if old.has("container") and is_instance_valid(old["container"]):
 		old["container"].queue_free()
 
-	var rig := _prepare_rig(model_path, 1.44)
+	var target_h: float = 1.62 if avatar_id.ends_with("-custom") else 1.44
+	var rig := _prepare_rig(model_path, target_h)
 	var chair: Dictionary = stage.vip_chairs[idx]
 	var container: Node3D = rig["container"]
 	if was_locker:

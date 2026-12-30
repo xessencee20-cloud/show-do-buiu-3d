@@ -22,61 +22,68 @@ const HOSTS := [
 	},
 ]
 
-# Os 7 participantes oficiais do SHOW DO BUIU (estilo Brain Show / Cozy Storybook 3D)
+# Os 7 participantes oficiais do SHOW DO BUIU (com modelos 3D oficiais customizados!)
 const CONTESTANTS := [
 	{
-		"id": "rowan-abernathy",
+		"id": "buiu-custom",
 		"name": "Buiu",
-		"full_name": "Buiu (Rowan)",
-		"path": "res://assets/models/contestants/rowan-abernathy.glb",
-		"color": Color("#38bdf8"),
+		"full_name": "Buiu (3D Oficial)",
+		"path": "res://assets/models/contestants/buiu-custom.glb",
+		"portrait": "res://assets/portraits/buiu.jpg",
+		"color": Color("#ef4444"),
 		"bio": "Cria do Rio de Janeiro, do complexo, ele vem pra mostrar que é o ser mais inteligente da história, flamenguista nato!",
 	},
 	{
-		"id": "bo-liang",
+		"id": "windust-custom",
 		"name": "Windust",
-		"full_name": "Windust (Bo Liang)",
-		"path": "res://assets/models/contestants/bo-liang.glb",
+		"full_name": "Windust (3D Oficial)",
+		"path": "res://assets/models/contestants/windust-custom.glb",
+		"portrait": "res://assets/portraits/windust.jpg",
 		"color": Color("#f59e0b"),
 		"bio": "Teve sua cara queimada na infância, agora cuida de crianças de ONG, dirige ônibus por toda São Paulo e é eleitor ferrenho do Painho!",
 	},
 	{
 		"id": "freja-madsen",
 		"name": "Essency",
-		"full_name": "Essency (Freja)",
+		"full_name": "Essency",
 		"path": "res://assets/models/contestants/freja-madsen.glb",
+		"portrait": "",
 		"color": Color("#ec4899"),
 		"bio": "Um dos melhores do mundo em tudo!",
 	},
 	{
-		"id": "kavya-joshi",
+		"id": "juju-custom",
 		"name": "Juju",
-		"full_name": "Juju (Kavya)",
-		"path": "res://assets/models/contestants/kavya-joshi.glb",
-		"color": Color("#a78bfa"),
+		"full_name": "Juju (3D Oficial)",
+		"path": "res://assets/models/contestants/juju-custom.glb",
+		"portrait": "res://assets/portraits/juju.jpg",
+		"color": Color("#38bdf8"),
 		"bio": "Chegando com tudo no estúdio pronta para dominar o palco e levar o prêmio milionário!",
 	},
 	{
 		"id": "zoraida-juarez",
 		"name": "Nynxy",
-		"full_name": "Nynxy (Zoraida)",
+		"full_name": "Nynxy",
 		"path": "res://assets/models/contestants/zoraida-juarez.glb",
-		"color": Color("#06b6d4"),
+		"portrait": "res://assets/portraits/nynxy.jpg",
+		"color": Color("#a78bfa"),
 		"bio": "Uma pessoa com TDAH altíssimo e mono Soraka, agora é padeira e macumbeira!",
 	},
 	{
-		"id": "twiglet-sproutwood",
+		"id": "remix-custom",
 		"name": "Remix",
-		"full_name": "Remix (Twiglet)",
-		"path": "res://assets/models/contestants/twiglet-sproutwood.glb",
+		"full_name": "Remix (3D Oficial)",
+		"path": "res://assets/models/contestants/remix-custom.glb",
+		"portrait": "res://assets/portraits/remix.jpg",
 		"color": Color("#22c55e"),
 		"bio": "Sempre na estratégia fina, pronto pra virar qualquer jogo no palco do Show do Buiu!",
 	},
 	{
 		"id": "amara-wanjiku",
 		"name": "Fainho",
-		"full_name": "Fainho (Amara)",
+		"full_name": "Fainho",
 		"path": "res://assets/models/contestants/amara-wanjiku.glb",
+		"portrait": "res://assets/portraits/fainho.jpg",
 		"color": Color("#fb7185"),
 		"bio": "Um ser corcunda, vem pra ganhar o prêmio milionário, porque é recusado em todos os trabalhos por ser PCD!",
 	},
@@ -90,17 +97,30 @@ static func get_bio_for_name(player_name: String) -> String:
 			return str(c.get("bio", ""))
 	return ""
 
-# Catálogo completo de 9 avatares Cozy Storybook 3D disponíveis no editor do lobby
+
+static func get_portrait_for_name(player_name: String) -> String:
+	var target := player_name.strip_edges().to_lower()
+	for c in CONTESTANTS:
+		if str(c["name"]).to_lower() == target:
+			return str(c.get("portrait", ""))
+	return ""
+
+
+# Catálogo completo de avatares 3D (4 Oficiais Customizados da Turma + 9 Clássicos)
 const AVATAR_CATALOG := [
-	{"id": "rowan-abernathy", "label": "Rowan", "path": "res://assets/models/contestants/rowan-abernathy.glb"},
-	{"id": "bo-liang", "label": "Bo Liang", "path": "res://assets/models/contestants/bo-liang.glb"},
-	{"id": "freja-madsen", "label": "Freja", "path": "res://assets/models/contestants/freja-madsen.glb"},
-	{"id": "kavya-joshi", "label": "Kavya", "path": "res://assets/models/contestants/kavya-joshi.glb"},
-	{"id": "zoraida-juarez", "label": "Zoraida", "path": "res://assets/models/contestants/zoraida-juarez.glb"},
-	{"id": "twiglet-sproutwood", "label": "Twiglet", "path": "res://assets/models/contestants/twiglet-sproutwood.glb"},
-	{"id": "amara-wanjiku", "label": "Amara", "path": "res://assets/models/contestants/amara-wanjiku.glb"},
-	{"id": "rafaela-iglesias", "label": "Rafaela", "path": "res://assets/models/contestants/rafaela-iglesias.glb"},
-	{"id": "pia-barbarigo", "label": "Pia", "path": "res://assets/models/contestants/pia-barbarigo.glb"},
+	{"id": "buiu-custom", "label": "Buiu 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/buiu-custom.glb"},
+	{"id": "windust-custom", "label": "Windust 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/windust-custom.glb"},
+	{"id": "juju-custom", "label": "Juju 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/juju-custom.glb"},
+	{"id": "remix-custom", "label": "Remix 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/remix-custom.glb"},
+	{"id": "rowan-abernathy", "label": "Rowan (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/rowan-abernathy.glb"},
+	{"id": "bo-liang", "label": "Bo Liang (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/bo-liang.glb"},
+	{"id": "freja-madsen", "label": "Freja (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/freja-madsen.glb"},
+	{"id": "kavya-joshi", "label": "Kavya (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/kavya-joshi.glb"},
+	{"id": "zoraida-juarez", "label": "Zoraida (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/zoraida-juarez.glb"},
+	{"id": "twiglet-sproutwood", "label": "Twiglet (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/twiglet-sproutwood.glb"},
+	{"id": "amara-wanjiku", "label": "Amara (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/amara-wanjiku.glb"},
+	{"id": "rafaela-iglesias", "label": "Rafaela (Clássico)", "rarity": "RARO", "custom": false, "path": "res://assets/models/contestants/rafaela-iglesias.glb"},
+	{"id": "pia-barbarigo", "label": "Pia (Clássico)", "rarity": "RARO", "custom": false, "path": "res://assets/models/contestants/pia-barbarigo.glb"},
 ]
 
 const ANIMATIONS := {
@@ -138,34 +158,21 @@ const PRIZE_LADDER := [
 	{"step": 7, "label": "R$ 1 MILHÃO", "hit": 1000000, "stop": 500000, "err": 0, "difficulty": "Milhão", "is_million": true},
 ]
 
+# Foco oficial nos 2 Minigames principais: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata
 const MINIGAMES := [
 	{
 		"id": "show_do_buiu",
 		"index": 1,
 		"name": "Show do Buiu",
-		"subtitle": "Escada progressiva até R$ 1.000.000 • 6 Universitários VIP (+20%) • Cartas & Pulos",
+		"subtitle": "Show do Milhão • Escada progressiva até R$ 1.000.000 • 6 Universitários VIP (+20%) • Cartas & Pulos",
 		"accent": Color("#21c25e"),
 	},
 	{
-		"id": "roubo_do_cofre",
-		"index": 2,
-		"name": "Roubo do Cofre",
-		"subtitle": "Estilo Brain Show: escolha a categoria e ganhe R$ 60 mil ou roube R$ 50 mil de um amigo!",
-		"accent": Color("#f59e0b"),
-	},
-	{
 		"id": "duelo_x1",
-		"index": 3,
+		"index": 2,
 		"name": "Duelo X1: Mata-Mata",
 		"subtitle": "Cada um escolhe um adversário e tira X1 com 10 perguntas cada — quem perder zera o cofre!",
 		"accent": Color("#ef4444"),
-	},
-	{
-		"id": "tudo_ou_nada",
-		"index": 4,
-		"name": "Grande Final: Tudo ou Nada",
-		"subtitle": "3 rodadas de aposta secreta (até ALL-IN 100%) — Rodada final vale DOBRO!",
-		"accent": Color("#ec4899"),
 	},
 ]
 

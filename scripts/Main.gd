@@ -1,15 +1,16 @@
 extends Node3D
 
-## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.2.0 — Vestiário 3D & Temporada Brain Show).
+## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.3.0 — Novos Bonecos 3D + 2 Minigames).
 ## 7 Participantes Oficiais: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho.
-## 4 Minigames em Dinheiro: 1) Show do Buiu  2) Roubo do Cofre  3) Duelo X1 (10v10)  4) Tudo ou Nada (2x).
+## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.2.0"
+const APP_VERSION := "3.3.0"
+const CONFIG_SCHEMA_VERSION := 330
 
 const HOST_GREETINGS := [
-	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar quatro minigames valendo muito dinheiro!",
-	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, quatro minigames explosivos, e quem terminar com mais dinheiro no cofre leva o troféu!",
+	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar o Show do Milhão e o Duelo X1 Mata-Mata valendo muito dinheiro!",
+	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, Show do Milhão e Duelo X1 explosivo, e quem terminar com mais dinheiro no cofre leva o troféu!",
 ]
 
 const HOST_CORRECT_LINES := [
@@ -36,7 +37,7 @@ var players: Array[Dictionary] = []
 
 # Estado global de Temporada & Minigame
 var season_mode: bool = true
-var current_minigame: int = 1 # 1 = Show do Buiu | 2 = Roubo do Cofre | 3 = Duelo X1 | 4 = Tudo ou Nada
+var current_minigame: int = 1 # 1 = Show do Buiu (Show do Milhão) | 2 = Duelo X1: Mata-Mata
 var phase: String = "title" # title | lobby | intro | splash | walking_in | question | confirm | result | walking_out | transition | heist_setup | heist_question | x1_setup | x1_question | finale_wager | finale_answer | scoreboard | podium
 var _session_token: int = 0
 var selected_host_id: String = "julian-ashworth"
@@ -57,12 +58,12 @@ var waiting_advance: bool = false
 var _confirm_yes_cb: Callable = Callable()
 var _confirm_no_cb: Callable = Callable()
 
-# Estado do Minigame 2 (Roubo do Cofre)
+# Estado legado (mantido para compatibilidade caso reativado no futuro)
 var heist_turn_idx: int = 0
 var heist_category: String = ""
-var heist_target_idx: int = -1 # -1 = Jogar Seguro (+R$ 60 mil), >=0 = Roubar amigo!
+var heist_target_idx: int = -1
 
-# Estado do Minigame 3 (Duelo X1: Mata-Mata — 10 perguntas pra cada 1)
+# Estado do Minigame 2 (Duelo X1: Mata-Mata — 10 perguntas pra cada 1)
 var x1_turn_idx: int = 0
 var x1_challenger_idx: int = 0
 var x1_opponent_idx: int = 1
@@ -72,12 +73,12 @@ var x1_answered: Array = [0, 0]
 var x1_active_slot: int = 0 # 0 = Desafiante, 1 = Adversário
 var x1_sudden_death: bool = false
 
-# Estado do Minigame 4 (Grande Final: Tudo ou Nada)
+# Estado legado (Tudo ou Nada)
 var finale_round: int = 0
-var finale_wagers: Dictionary = {} # player_idx -> int
-var finale_answers: Dictionary = {} # player_idx -> int
+var finale_wagers: Dictionary = {}
+var finale_answers: Dictionary = {}
 
-# Estado do Vestiário 3D / Skin Locker (v3.2.0)
+# Estado do Vestiário 3D / Skin Locker (v3.3.0)
 var locker_selected_idx: int = 0
 var locker_active_tab: String = "avatar" # avatar | hat | aura | style | studio
 var _locker_dragging: bool = false
@@ -99,6 +100,7 @@ var lobby_panel: PanelContainer
 var locker_player_tabs: HBoxContainer
 var locker_subtabs_row: HBoxContainer
 var locker_content_box: VBoxContainer
+var locker_portrait_rect: TextureRect
 var locker_name_edit: LineEdit
 var locker_bio_edit: LineEdit
 var locker_bot_btn: Button
@@ -270,8 +272,8 @@ func _process(delta: float) -> void:
 
 
 func _init_players_data() -> void:
-	# Cosméticos iniciais de assinatura para cada amigo já entrar no palco cheio de estilo (tudo editável no Vestiário!)
-	var sig_hats := ["cap_flame", "party_cone", "crown_mini", "halo_gold", "wizard_hat", "visor_cyber", "top_hat"]
+	# Os 4 bonecos 3D oficiais (Buiu, Windust, Juju, Remix) entram sem chapéu padrão para mostrar o rosto/cabelo/óculos!
+	var sig_hats := ["none", "none", "crown_mini", "none", "wizard_hat", "none", "top_hat"]
 	var sig_auras := ["flames_aura", "none", "gold_ring", "none", "neon_cyber", "emerald_vip", "none"]
 	var sig_emotes := ["victory", "cheering", "formal_bow", "two_hand_wave", "cheering", "clapping", "victory"]
 
@@ -327,7 +329,7 @@ func _reset_match() -> void:
 
 
 # =============================================================================
-# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES & SKINS DOS 7 AMIGOS (v3.2)
+# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES & SKINS DOS 7 AMIGOS (v3.3)
 # =============================================================================
 var _saved_voice_id: String = "pt-BR-ThalitaMultilingualNeural"
 var _saved_bgm_enabled: bool = true
@@ -336,18 +338,35 @@ func _load_saved_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
 		return
+	var schema_ver: int = int(cfg.get_value("studio", "schema_version", 300))
 	selected_host_id = str(cfg.get_value("studio", "host_id", selected_host_id))
 	_saved_voice_id = str(cfg.get_value("studio", "voice_id", _saved_voice_id))
 	ultra_quality = bool(cfg.get_value("studio", "ultra_quality", true))
 	timer_enabled = bool(cfg.get_value("studio", "timer_enabled", false))
 	_saved_bgm_enabled = bool(cfg.get_value("studio", "bgm_enabled", true))
 
+	# Migração automática v3.3.0: atualiza os 4 bonecos antigos para os novos modelos 3D oficiais!
+	var legacy_upgrade := {
+		"buiu": {"old": "rowan-abernathy", "new": "buiu-custom"},
+		"windust": {"old": "bo-liang", "new": "windust-custom"},
+		"juju": {"old": "kavya-joshi", "new": "juju-custom"},
+		"remix": {"old": "twiglet-sproutwood", "new": "remix-custom"},
+	}
+
 	for i in range(players.size()):
 		var sec := "player_%d" % i
 		if cfg.has_section(sec):
 			players[i]["name"] = str(cfg.get_value(sec, "name", players[i]["name"]))
-			players[i]["avatar_id"] = str(cfg.get_value(sec, "avatar_id", players[i]["avatar_id"]))
-			players[i]["hat_id"] = str(cfg.get_value(sec, "hat_id", players[i]["hat_id"]))
+			var saved_av := str(cfg.get_value(sec, "avatar_id", players[i]["avatar_id"]))
+			var saved_hat := str(cfg.get_value(sec, "hat_id", players[i]["hat_id"]))
+			var pname_l := str(players[i]["name"]).strip_edges().to_lower()
+			if schema_ver < CONFIG_SCHEMA_VERSION and legacy_upgrade.has(pname_l):
+				var upg: Dictionary = legacy_upgrade[pname_l]
+				if saved_av == str(upg["old"]):
+					saved_av = str(upg["new"])
+					saved_hat = "none"
+			players[i]["avatar_id"] = saved_av
+			players[i]["hat_id"] = saved_hat
 			players[i]["aura_id"] = str(cfg.get_value(sec, "aura_id", players[i]["aura_id"]))
 			players[i]["emote_id"] = str(cfg.get_value(sec, "emote_id", players[i]["emote_id"]))
 			var saved_col := str(cfg.get_value(sec, "color_hex", "")).strip_edges()
@@ -365,6 +384,7 @@ func _apply_saved_audio_settings() -> void:
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("studio", "schema_version", CONFIG_SCHEMA_VERSION)
 	cfg.set_value("studio", "host_id", selected_host_id)
 	cfg.set_value("studio", "voice_id", narrator.voice_id)
 	cfg.set_value("studio", "ultra_quality", ultra_quality)
@@ -445,7 +465,7 @@ func _build_ui() -> void:
 	top_hbox.add_child(lbl_brand)
 
 	lbl_season_badge = Label.new()
-	lbl_season_badge.text = "TEMPORADA • 4 MINIGAMES"
+	lbl_season_badge.text = "TEMPORADA • 2 MINIGAMES"
 	lbl_season_badge.add_theme_font_size_override("font_size", 12)
 	lbl_season_badge.add_theme_color_override("font_color", Color("#38bdf8"))
 	top_hbox.add_child(lbl_season_badge)
@@ -641,7 +661,7 @@ func _build_title_screen(parent: Control) -> void:
 	col.add_child(logo)
 
 	var tagline := Label.new()
-	tagline.text = "7 Amigos • 4 Minigames em Dinheiro • Quem tiver mais R$ vence!"
+	tagline.text = "7 Amigos • Show do Milhão + Duelo X1 • Quem tiver mais R$ vence!"
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tagline.add_theme_font_size_override("font_size", 13)
@@ -657,7 +677,7 @@ func _build_title_screen(parent: Control) -> void:
 	col.add_child(roster_lbl)
 
 	var btn_season := Button.new()
-	btn_season.text = "🏆 TEMPORADA COMPLETA (4 MINIGAMES)"
+	btn_season.text = "🏆 TEMPORADA COMPLETA (2 MINIGAMES)"
 	btn_season.custom_minimum_size = Vector2(0, 52)
 	_style_button(btn_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 16)
 	btn_season.pressed.connect(func(): _start_season(false))
@@ -679,37 +699,25 @@ func _build_title_screen(parent: Control) -> void:
 
 	var mg_grid := GridContainer.new()
 	mg_grid.columns = 2
-	mg_grid.add_theme_constant_override("h_separation", 6)
+	mg_grid.add_theme_constant_override("h_separation", 8)
 	mg_grid.add_theme_constant_override("v_separation", 6)
 	col.add_child(mg_grid)
 
 	var b1 := Button.new()
-	b1.text = "1️⃣ Show do Buiu"
+	b1.text = "💰 1️⃣ Show do Milhão"
+	b1.custom_minimum_size = Vector2(0, 44)
 	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 12)
+	_style_button(b1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 13)
 	b1.pressed.connect(func(): _start_single_minigame(1))
 	mg_grid.add_child(b1)
 
 	var b2 := Button.new()
-	b2.text = "2️⃣ Roubo do Cofre"
+	b2.text = "⚔️ 2️⃣ Duelo X1 (10v10)"
+	b2.custom_minimum_size = Vector2(0, 44)
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b2, Color("#3b1f08"), Color("#5c310d"), Color("#f59e0b"), Color("#fef08a"), 12)
+	_style_button(b2, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 13)
 	b2.pressed.connect(func(): _start_single_minigame(2))
 	mg_grid.add_child(b2)
-
-	var b3 := Button.new()
-	b3.text = "⚔️ 3️⃣ Duelo X1 (10v10)"
-	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b3, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 12)
-	b3.pressed.connect(func(): _start_single_minigame(3))
-	mg_grid.add_child(b3)
-
-	var b4 := Button.new()
-	b4.text = "4️⃣ Tudo ou Nada"
-	b4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b4, Color("#3b0e2a"), Color("#5c1641"), Color("#ec4899"), Color("#fbcfe8"), 12)
-	b4.pressed.connect(func(): _start_single_minigame(4))
-	mg_grid.add_child(b4)
 
 	var foot_row := HBoxContainer.new()
 	foot_row.add_theme_constant_override("separation", 8)
@@ -743,7 +751,7 @@ func _show_title_screen() -> void:
 	chars.reset_all_to_vip()
 	stage.set_mood("studio")
 	cam_director.set_preset("title_orbit")
-	stage.led_wall.show_title("SHOW DO BUIU", "TEMPORADA OFICIAL • 4 MINIGAMES EM DINHEIRO!", Color("#21c25e"))
+	stage.led_wall.show_title("SHOW DO BUIU", "SHOW DO MILHÃO + DUELO X1 • 7 AMIGOS!", Color("#21c25e"))
 	game_hud.visible = false
 	if lobby_root != null:
 		lobby_root.visible = false
@@ -831,14 +839,26 @@ func _build_lobby_panel(parent: Control) -> void:
 	locker_player_tabs.add_theme_constant_override("separation", 4)
 	col.add_child(locker_player_tabs)
 
-	# Cartão de Identidade do Jogador Selecionado (Nome + Humano/Bot + Bio de Anúncio)
+	# Cartão de Identidade do Jogador Selecionado (Retrato Oficial + Nome + Humano/Bot + Bio de Anúncio)
 	var id_card := PanelContainer.new()
 	id_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.10, 0.22, 0.92), Color("#38bdf8"), 12, 1))
 	col.add_child(id_card)
 
+	var id_wrap := HBoxContainer.new()
+	id_wrap.add_theme_constant_override("separation", 10)
+	id_card.add_child(id_wrap)
+
+	locker_portrait_rect = TextureRect.new()
+	locker_portrait_rect.custom_minimum_size = Vector2(64, 76)
+	locker_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	locker_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	locker_portrait_rect.visible = false
+	id_wrap.add_child(locker_portrait_rect)
+
 	var id_col := VBoxContainer.new()
+	id_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	id_col.add_theme_constant_override("separation", 6)
-	id_card.add_child(id_col)
+	id_wrap.add_child(id_col)
 
 	var id_row := HBoxContainer.new()
 	id_row.add_theme_constant_override("separation", 8)
@@ -942,7 +962,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	foot.add_child(btn_back)
 
 	var btn_start := Button.new()
-	btn_start.text = "🏆 INICIAR TEMPORADA (4 MINIGAMES)"
+	btn_start.text = "🏆 INICIAR TEMPORADA (2 MINIGAMES)"
 	btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_start.custom_minimum_size = Vector2(0, 42)
 	_style_button(btn_start, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 14)
@@ -1130,6 +1150,13 @@ func _select_locker_player(idx: int) -> void:
 	var p: Dictionary = players[locker_selected_idx]
 	chars.enter_locker_preview(locker_selected_idx)
 	stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
+	if locker_portrait_rect != null:
+		var ppath := GameConfig.get_portrait_for_name(str(p["name"]))
+		if not ppath.is_empty() and ResourceLoader.exists(ppath):
+			locker_portrait_rect.texture = load(ppath) as Texture2D
+			locker_portrait_rect.visible = true
+		else:
+			locker_portrait_rect.visible = false
 	if locker_name_edit != null:
 		locker_name_edit.text = str(p["name"])
 	if locker_bio_edit != null:
@@ -1257,14 +1284,17 @@ func _refresh_locker_content() -> void:
 	match locker_active_tab:
 		"avatar":
 			var grid := GridContainer.new()
-			grid.columns = 3
+			grid.columns = 2
 			grid.add_theme_constant_override("h_separation", 6)
 			grid.add_theme_constant_override("v_separation", 6)
 			locker_content_box.add_child(grid)
 			for av in GameConfig.AVATAR_CATALOG:
 				var av_id := str(av["id"])
 				var eq := (str(p["avatar_id"]) == av_id)
-				var b := _make_skin_card_button("🧸", str(av["label"]), "RARO", 0, eq)
+				var is_custom := bool(av.get("custom", false))
+				var rarity := str(av.get("rarity", "RARO"))
+				var icon := "⭐" if is_custom else "🧸"
+				var b := _make_skin_card_button(icon, str(av["label"]), rarity, 0, eq)
 				b.pressed.connect(func():
 					players[locker_selected_idx]["avatar_id"] = av_id
 					chars.swap_contestant_avatar(
@@ -1796,14 +1826,13 @@ func _start_single_minigame(mg_num: int) -> void:
 	var tok := _session_token
 	_locker_dragging = false
 	season_mode = false
-	current_minigame = mg_num
+	current_minigame = clampi(mg_num, 1, GameConfig.MINIGAMES.size())
 	_save_settings()
 	_reset_match()
-	# Em modo avulso para Minigames 2, 3 ou 4, dá um cofre inicial para todo mundo roubar, duelar ou apostar!
-	if mg_num >= 2:
-		var start_cash := 150000 if mg_num == 3 else 100000
+	# Em modo avulso para o Duelo X1 (Minigame 2), dá R$ 150.000 iniciais para valer pontos no cofre!
+	if current_minigame == 2:
 		for p in players:
-			p["balance"] = start_cash
+			p["balance"] = 150000
 	stage.clear_follow_spotlight()
 	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
@@ -1814,28 +1843,24 @@ func _start_single_minigame(mg_num: int) -> void:
 	lobby_panel.visible = false
 	game_hud.visible = false
 	_close_modal()
-	await _launch_minigame(mg_num, tok)
+	await _launch_minigame(current_minigame, tok)
 
 
 func _launch_minigame(mg_num: int, tok: int) -> void:
 	if tok != _session_token:
 		return
-	current_minigame = mg_num
-	var mg_info: Dictionary = GameConfig.MINIGAMES[mg_num - 1]
-	lbl_season_badge.text = "MINIGAME %d/%d • %s" % [mg_num, GameConfig.MINIGAMES.size(), str(mg_info["name"]).to_upper()]
+	current_minigame = clampi(mg_num, 1, GameConfig.MINIGAMES.size())
+	var mg_info: Dictionary = GameConfig.MINIGAMES[current_minigame - 1]
+	lbl_season_badge.text = "MINIGAME %d/%d • %s" % [current_minigame, GameConfig.MINIGAMES.size(), str(mg_info["name"]).to_upper()]
 	await _show_minigame_splash(mg_info, tok)
 	if tok != _session_token:
 		return
 
-	match mg_num:
+	match current_minigame:
 		1:
 			await _start_player_turn(0, tok)
 		2:
-			await _start_heist_minigame(tok)
-		3:
 			await _start_x1_minigame(tok)
-		4:
-			await _start_finale_minigame(tok)
 
 
 func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
@@ -1844,7 +1869,7 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	chars.reset_all_to_vip()
 	var idx: int = int(mg_info["index"])
 	var accent: Color = mg_info["accent"]
-	stage.set_mood("intro" if idx == 1 else ("heist" if idx == 2 else ("duel_x1" if idx == 3 else "finale")))
+	stage.set_mood("intro" if idx == 1 else "duel_x1")
 	narrator.set_bgm_mood("studio")
 	narrator.play_sfx("minigame_fanfare")
 	stage.trigger_audience_cheer(3.2)
@@ -1869,12 +1894,8 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	var line := ""
 	if idx == 1:
 		line = "Chegou a hora do primeiro minigame: Show do Buiu! As perguntas começam fáceis e vão ficando cada vez mais difíceis até a pergunta de um milhão de reais!"
-	elif idx == 2:
-		line = "Preparem os cofres! Começa agora o segundo minigame: Roubo do Cofre! Escolha sua categoria favorita e decida se vai garantir sessenta mil reais ou invadir o cofre de um amigo para roubar cinquenta mil!"
-	elif idx == 3:
-		line = "Segura a rivalidade! Começa agora o terceiro minigame: Duelo X1 Mata-Mata! Cada um vai escolher um adversário e tirar um X1 com dez perguntas para cada um! Atenção: quem perder o duelo, perde os pontos do cofre!"
 	else:
-		line = "É a grande final da temporada! Quarto minigame: Tudo ou Nada! Três rodadas de aposta secreta, com direito a All In, e a última rodada vale o dobro!"
+		line = "Segura a rivalidade! Começa agora o segundo e decisivo minigame: Duelo X1 Mata-Mata! Cada um vai escolher um adversário e tirar um X1 com dez perguntas para cada um! Atenção: quem perder o duelo, zera o cofre!"
 	narrator.speak(line, "BUIU", "hype")
 
 	await _wait_manual_advance("Começar Minigame %d" % idx)
@@ -3058,10 +3079,7 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 	if tok != _session_token:
 		return
 	if p_idx >= players.size():
-		if season_mode:
-			await _show_season_scoreboard(4, tok)
-		else:
-			await _show_final_podium()
+		await _show_final_podium()
 		return
 
 	x1_turn_idx = p_idx
@@ -3782,12 +3800,11 @@ func _show_final_podium() -> void:
 	for i in range(ranked.size()):
 		var rp: Dictionary = ranked[i]
 		var rlbl := Label.new()
-		rlbl.text = "%s   %s  —  %s   (Acertos: %d | Roubos: %d | X1: %d)" % [
+		rlbl.text = "%s   %s  —  %s   (Acertos: %d | Vitórias X1: %d)" % [
 			"👑 1º" if i == 0 else "#%d" % (i + 1),
 			rp["name"],
 			GameConfig.format_money(int(rp["balance"])),
 			int(rp["correct_count"]),
-			int(rp["steals_count"]),
 			int(rp["x1_wins"]),
 		]
 		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3798,12 +3815,8 @@ func _show_final_podium() -> void:
 	var awards: Array[String] = []
 	if int(best_univ["bonus"]) > 0:
 		awards.append("🎓 Melhor Universitário: %s (+%s)" % [best_univ["name"], GameConfig.format_money(int(best_univ["bonus"]))])
-	if int(best_thief["steals_count"]) > 0:
-		awards.append("🦹 Maior Ladrão: %s (%d)" % [best_thief["name"], int(best_thief["steals_count"])])
 	if int(best_x1["x1_wins"]) > 0:
 		awards.append("⚔️ Rei do X1: %s (%d vitórias)" % [best_x1["name"], int(best_x1["x1_wins"])])
-	if int(best_allin["biggest_wager_win"]) > 0:
-		awards.append("🔥 Rei do All-In: %s (+%s)" % [best_allin["name"], GameConfig.format_money(int(best_allin["biggest_wager_win"]))])
 	if not awards.is_empty():
 		_add_modal_title("  •  ".join(awards), Color("#4ade80"), 13)
 
@@ -3813,7 +3826,7 @@ func _show_final_podium() -> void:
 	modal_box.add_child(row)
 
 	var again := Button.new()
-	again.text = "🏆 Nova Temporada (4 Minigames)"
+	again.text = "🏆 Nova Temporada (2 Minigames)"
 	_style_button(again, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	again.pressed.connect(func(): _start_season(false))
 	row.add_child(again)
