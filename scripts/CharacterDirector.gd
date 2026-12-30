@@ -665,8 +665,8 @@ func enter_locker_preview(idx: int) -> void:
 	actor["walk_path"] = []
 	actor["container"].position = LOCKER_SHOWCASE_POS
 	actor["container"].rotation.y = _locker_preview_yaw
-	play_actor_anim(actor, "two_hand_wave", 0.2)
-	actor["reaction_timer"] = 2.0
+	play_actor_anim(actor, "breathing_idle", 0.18)
+	actor["reaction_timer"] = 0.0
 
 
 func rotate_locker_preview(delta_yaw: float) -> void:

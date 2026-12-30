@@ -20,6 +20,7 @@ const MOODS := {
 	"heist": {"beam": Color("#f97316"), "accent": Color("#f59e0b"), "energy": 21.0},
 	"duel_x1": {"beam": Color("#ef4444"), "accent": Color("#38bdf8"), "energy": 22.0},
 	"finale": {"beam": Color("#ec4899"), "accent": Color("#a855f7"), "energy": 22.5},
+	"locker": {"beam": Color("#f8fafc"), "accent": Color("#38bdf8"), "energy": 9.5},
 }
 
 var host_intro_pos := Vector3(0.0, DAIS_HEIGHT, 1.05)
@@ -672,24 +673,24 @@ func _build_lighting_and_volumetrics() -> void:
 
 	for side_x in [-5.4, 5.4]:
 		var vl := SpotLight3D.new()
-		vl.light_color = Color("#e0f2fe")
-		vl.light_energy = 15.0
-		vl.spot_range = 18.0
-		vl.spot_angle = 46.0
-		vl.position = Vector3(side_x * 0.85, 6.8, 2.2)
+		vl.light_color = Color("#fff7ed")
+		vl.light_energy = 24.0
+		vl.spot_range = 22.0
+		vl.spot_angle = 52.0
+		vl.position = Vector3(side_x * 0.92, 6.4, 4.2)
 		add_child(vl)
-		vl.look_at(Vector3(side_x, 0.8, -0.8), Vector3.UP)
+		vl.look_at(Vector3(side_x, 0.9, -0.6), Vector3.UP)
 
 	# Refletor seguidor de TV (acompanha participante na caminhada ou destaque VIP!)
 	_follow_spot_pivot = Node3D.new()
 	_follow_spot_pivot.position = Vector3(0.0, 8.9, 4.8)
 	add_child(_follow_spot_pivot)
 	_follow_spot = SpotLight3D.new()
-	_follow_spot.light_color = Color("#fef08a")
-	_follow_spot.light_energy = 28.0
+	_follow_spot.light_color = Color("#fffbeb")
+	_follow_spot.light_energy = 14.5
 	_follow_spot.spot_range = 24.0
-	_follow_spot.spot_angle = 16.0
-	_follow_spot.light_volumetric_fog_energy = 5.5
+	_follow_spot.spot_angle = 18.0
+	_follow_spot.light_volumetric_fog_energy = 3.2
 	_follow_spot.visible = false
 	_follow_spot_pivot.add_child(_follow_spot)
 

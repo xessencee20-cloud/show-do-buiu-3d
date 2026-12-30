@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.4.0"
+const APP_VERSION := "3.4.1"
 const CONFIG_SCHEMA_VERSION := 340
 
 const HOST_GREETINGS := [
@@ -496,7 +496,7 @@ func _build_ui() -> void:
 	top_hbox.add_child(btn_cam)
 
 	var btn_fs := Button.new()
-	btn_fs.text = "🖥️ Tela Cheia (F11)"
+	btn_fs.text = "⛶ Tela Cheia (F11)"
 	_style_button(btn_fs, Color("#0f172a"), Color("#1e293b"), Color("#64748b"), Color.WHITE, 12)
 	btn_fs.pressed.connect(_toggle_fullscreen)
 	top_hbox.add_child(btn_fs)
@@ -707,7 +707,7 @@ func _build_title_screen(parent: Control) -> void:
 	col.add_child(mg_grid)
 
 	var b1 := Button.new()
-	b1.text = "💰 1️⃣ Show do Milhão"
+	b1.text = "💰 #1 Show do Milhão"
 	b1.custom_minimum_size = Vector2(0, 44)
 	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(b1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 13)
@@ -715,7 +715,7 @@ func _build_title_screen(parent: Control) -> void:
 	mg_grid.add_child(b1)
 
 	var b2 := Button.new()
-	b2.text = "⚔️ 2️⃣ Duelo X1 (10v10)"
+	b2.text = "⚔️ #2 Duelo X1 (10v10)"
 	b2.custom_minimum_size = Vector2(0, 44)
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(b2, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 13)
@@ -774,7 +774,7 @@ func _open_lobby_editor() -> void:
 	lobby_root.visible = true
 	lobby_panel.visible = true
 	phase = "lobby"
-	stage.set_mood("intro")
+	stage.set_mood("locker")
 	cam_director.set_preset("locker_showcase")
 	lbl_season_badge.text = "VESTIÁRIO 3D • SKINS & ESTÚDIO"
 	_select_locker_player(clampi(locker_selected_idx, 0, players.size() - 1))

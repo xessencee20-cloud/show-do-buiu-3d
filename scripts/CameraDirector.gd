@@ -45,12 +45,12 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 			drift_amp = 0.0
 			target_fov = 45.0
 		"locker_showcase":
-			# Close cinematográfico no personagem em pé no centro-direita, deixando a esquerda livre para o Vestiário!
-			target_pos = Vector3(0.25, 1.48, 3.55)
-			target_look = Vector3(0.52, 1.15, 0.85)
+			# Close cinematográfico corpo inteiro (1.75m + chapéus e cadeira motorizada) no centro-direita!
+			target_pos = Vector3(0.10, 1.62, 4.55)
+			target_look = Vector3(0.36, 1.24, 0.88)
 			speed = 4.6
-			drift_amp = 0.025
-			target_fov = 38.0
+			drift_amp = 0.02
+			target_fov = 40.0
 		"lobby":
 			target_pos = Vector3(0.0, 4.4, 12.2)
 			target_look = Vector3(0.0, 1.75, -2.2)
