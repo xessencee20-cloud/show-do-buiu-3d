@@ -294,6 +294,7 @@ const LOCKER_SHOWCASE_POS := Vector3(1.05, StudioStage.DAIS_HEIGHT, 0.85)
 
 func load_contestants(players: Array) -> void:
 	_locker_preview_idx = -1
+	stage.set_hot_chair_visible(true)
 	for c in contestants:
 		if c.has("container") and is_instance_valid(c["container"]):
 			c["container"].queue_free()
@@ -303,18 +304,28 @@ func load_contestants(players: Array) -> void:
 		var p: Dictionary = players[idx]
 		var av_id: String = str(p.get("avatar_id", ""))
 		var model_path: String = GameConfig.get_avatar_path(av_id)
-		var target_h: float = 1.62 if av_id.ends_with("-custom") else 1.44
+		var is_motorized: bool = GameConfig.is_motorized_avatar(av_id)
+		var target_h: float = GameConfig.get_avatar_target_height(av_id)
 		var rig := _prepare_rig(model_path, target_h)
 		var chair: Dictionary = stage.vip_chairs[idx]
 		var container: Node3D = rig["container"]
 		container.position = chair["seat_anchor"]
 		container.rotation.y = float(chair["facing_rot_y"])
 
+		# Personagem motorizado (Essency) usa sua própria cadeira no lugar da cadeira VIP fixa (sem duplicar!)
+		stage.set_vip_chair_visible(idx, not is_motorized)
+
 		rig["index"] = idx
+		rig["avatar_id"] = av_id
+		rig["is_motorized"] = is_motorized
+		rig["base_scale"] = rig["model"].scale
+		rig["motor_speed"] = 0.0
+		rig["motor_pitch"] = 0.0
+		rig["motor_reaction"] = "breathing_idle"
 		rig["state"] = "seated_vip"
-		rig["sit_blend"] = 1.0
-		rig["sit_target"] = 1.0
-		rig["seat_surface_offset"] = float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05
+		rig["sit_blend"] = 0.0 if is_motorized else 1.0
+		rig["sit_target"] = 0.0 if is_motorized else 1.0
+		rig["seat_surface_offset"] = 0.0 if is_motorized else (float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05)
 		rig["walk_path"] = []
 		rig["walk_seg"] = 0
 		rig["walk_anim"] = "happy_walk"
@@ -331,14 +342,16 @@ func swap_contestant_avatar(idx: int, avatar_id: String, hat_id: String = "none"
 		return
 	var was_locker := (_locker_preview_idx == idx)
 	var model_path: String = GameConfig.get_avatar_path(avatar_id)
+	var is_motorized: bool = GameConfig.is_motorized_avatar(avatar_id)
 	var old: Dictionary = contestants[idx]
 	if old.has("container") and is_instance_valid(old["container"]):
 		old["container"].queue_free()
 
-	var target_h: float = 1.62 if avatar_id.ends_with("-custom") else 1.44
+	var target_h: float = GameConfig.get_avatar_target_height(avatar_id)
 	var rig := _prepare_rig(model_path, target_h)
 	var chair: Dictionary = stage.vip_chairs[idx]
 	var container: Node3D = rig["container"]
+	stage.set_vip_chair_visible(idx, not is_motorized)
 	if was_locker:
 		container.position = LOCKER_SHOWCASE_POS
 		container.rotation.y = _locker_preview_yaw
@@ -349,11 +362,17 @@ func swap_contestant_avatar(idx: int, avatar_id: String, hat_id: String = "none"
 		container.position = chair["seat_anchor"]
 		container.rotation.y = float(chair["facing_rot_y"])
 		rig["state"] = "seated_vip"
-		rig["sit_blend"] = 1.0
-		rig["sit_target"] = 1.0
+		rig["sit_blend"] = 0.0 if is_motorized else 1.0
+		rig["sit_target"] = 0.0 if is_motorized else 1.0
 
 	rig["index"] = idx
-	rig["seat_surface_offset"] = float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05
+	rig["avatar_id"] = avatar_id
+	rig["is_motorized"] = is_motorized
+	rig["base_scale"] = rig["model"].scale
+	rig["motor_speed"] = 0.0
+	rig["motor_pitch"] = 0.0
+	rig["motor_reaction"] = "breathing_idle"
+	rig["seat_surface_offset"] = 0.0 if is_motorized else (float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05)
 	rig["walk_path"] = []
 	rig["walk_seg"] = 0
 	rig["walk_anim"] = "happy_walk"
@@ -378,21 +397,28 @@ func apply_contestant_cosmetics(idx: int, hat_id: String, aura_id: String) -> vo
 		rig["aura_node"].queue_free()
 		rig["aura_node"] = null
 
-	# 1. Acessório 3D na Cabeça (BoneAttachment3D no osso Head do Mixamo!)
+	# 1. Acessório 3D na Cabeça (BoneAttachment3D no osso Head do Mixamo, ou âncora direta para cadeira motorizada!)
 	var skel: Skeleton3D = rig.get("skeleton", null)
 	var head_idx: int = int(rig["bones"].get("head", -1))
-	if hat_id != "none" and skel != null and head_idx >= 0:
-		var att := BoneAttachment3D.new()
-		att.bone_name = skel.get_bone_name(head_idx)
-		skel.add_child(att)
-		var prop := _build_hat_mesh(hat_id)
-		# Ajusta escala inversa da hierarquia para manter tamanho consistente em metros reais
-		var head_scale_y: float = maxf(0.15, skel.global_transform.basis.get_scale().y)
-		prop.scale = Vector3.ONE * (1.0 / head_scale_y)
-		att.add_child(prop)
-		rig["hat_node"] = att
+	if hat_id != "none":
+		if skel != null and head_idx >= 0:
+			var att := BoneAttachment3D.new()
+			att.bone_name = skel.get_bone_name(head_idx)
+			skel.add_child(att)
+			var prop := _build_hat_mesh(hat_id)
+			var head_scale_y: float = maxf(0.15, skel.global_transform.basis.get_scale().y)
+			prop.scale = Vector3.ONE * (1.0 / head_scale_y)
+			att.add_child(prop)
+			rig["hat_node"] = att
+		elif bool(rig.get("is_motorized", false)) and is_instance_valid(rig["model"]):
+			var anchor := Node3D.new()
+			anchor.position = Vector3(0.0, 1.07, -0.10)
+			var prop := _build_hat_mesh(hat_id)
+			anchor.add_child(prop)
+			rig["model"].add_child(anchor)
+			rig["hat_node"] = anchor
 
-	# 2. Aura 3D no corpo/pés (anel luminoso giratório + partículas subindo!)
+	# 2. Aura 3D no corpo/pés ou ao redor das rodas (anel luminoso giratório + partículas subindo!)
 	if aura_id != "none" and is_instance_valid(rig["container"]):
 		var aura := _build_aura_node(aura_id)
 		rig["container"].add_child(aura)
@@ -658,12 +684,13 @@ func exit_locker_preview() -> void:
 	_locker_preview_idx = -1
 	var actor: Dictionary = contestants[idx]
 	var chair: Dictionary = stage.vip_chairs[idx]
+	var is_mot: bool = bool(actor.get("is_motorized", false))
 	actor["state"] = "seated_vip"
-	actor["sit_target"] = 1.0
-	actor["sit_blend"] = 1.0
+	actor["sit_target"] = 0.0 if is_mot else 1.0
+	actor["sit_blend"] = 0.0 if is_mot else 1.0
 	actor["container"].position = chair["seat_anchor"]
 	actor["container"].rotation.y = float(chair["facing_rot_y"])
-	actor["seat_surface_offset"] = float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05
+	actor["seat_surface_offset"] = 0.0 if is_mot else (float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05)
 	play_actor_anim(actor, "breathing_idle", 0.2)
 
 
@@ -677,7 +704,17 @@ func get_contestant_node(idx: int) -> Node3D:
 
 
 func play_actor_anim(actor: Dictionary, clip_key: String, blend: float = 0.24) -> void:
-	if actor.is_empty() or not actor.has("anim_player"):
+	if actor.is_empty():
+		return
+	# Personagem motorizado (Essency) NUNCA usa caminhada humana — usa reações procedurais sutis!
+	if bool(actor.get("is_motorized", false)):
+		if clip_key == "happy_walk" or clip_key == "sad_walk":
+			actor["motor_reaction"] = "driving"
+		else:
+			actor["motor_reaction"] = clip_key
+		actor["current_anim"] = "motor/" + str(actor["motor_reaction"])
+		return
+	if not actor.has("anim_player"):
 		return
 	var ap: AnimationPlayer = actor["anim_player"]
 	var full_name := "buiu/" + clip_key
@@ -740,8 +777,12 @@ func walk_contestant_to_hot_seat(idx: int) -> void:
 		return
 	var actor: Dictionary = contestants[idx]
 	var chair: Dictionary = stage.vip_chairs[idx]
+	var is_mot: bool = bool(actor.get("is_motorized", false))
 	var seat_p: Vector3 = chair["seat_anchor"]
 	var dais_step := Vector3(1.65, StudioStage.DAIS_HEIGHT, 1.55)
+
+	# Quando Essency (cadeira motorizada) vai para a cadeira quente, oculta a cadeira quente fixa para não duplicar assento!
+	stage.set_hot_chair_visible(not is_mot)
 
 	var path: Array = [chair["stand_anchor"]]
 	if absf(seat_p.x) < 1.2 and seat_p.z < -3.5:
@@ -757,10 +798,11 @@ func walk_contestant_to_hot_seat(idx: int) -> void:
 
 	actor["state"] = "walking_in"
 	actor["sit_target"] = 0.0
-	actor["walk_anim"] = "happy_walk"
+	actor["walk_anim"] = "driving" if is_mot else "happy_walk"
 	actor["walk_path"] = path
 	actor["walk_seg"] = 0
-	play_actor_anim(actor, "happy_walk", 0.2)
+	actor["motor_speed"] = 0.0
+	play_actor_anim(actor, actor["walk_anim"], 0.2)
 	move_host_to(stage.host_duel_pos, stage.host_duel_rot_y)
 
 
@@ -770,6 +812,7 @@ func walk_contestant_back_to_vip(idx: int, happy: bool) -> void:
 		return
 	var actor: Dictionary = contestants[idx]
 	var chair: Dictionary = stage.vip_chairs[idx]
+	var is_mot: bool = bool(actor.get("is_motorized", false))
 	var seat_p: Vector3 = chair["seat_anchor"]
 	var dais_step := Vector3(1.65, StudioStage.DAIS_HEIGHT, 1.55)
 
@@ -786,24 +829,35 @@ func walk_contestant_back_to_vip(idx: int, happy: bool) -> void:
 
 	actor["state"] = "walking_out"
 	actor["sit_target"] = 0.0
-	actor["walk_anim"] = "happy_walk" if happy else "sad_walk"
+	actor["walk_anim"] = "driving" if is_mot else ("happy_walk" if happy else "sad_walk")
 	actor["walk_path"] = path
 	actor["walk_seg"] = 0
+	actor["motor_speed"] = 0.0
 	play_actor_anim(actor, actor["walk_anim"], 0.22)
 
 
 func reset_all_to_vip() -> void:
 	_locker_preview_idx = -1
+	stage.set_hot_chair_visible(true)
 	for idx in range(contestants.size()):
 		var actor: Dictionary = contestants[idx]
 		var chair: Dictionary = stage.vip_chairs[idx]
+		var is_mot: bool = bool(actor.get("is_motorized", false))
+		stage.set_vip_chair_visible(idx, not is_mot)
 		actor["state"] = "seated_vip"
-		actor["sit_target"] = 1.0
-		actor["sit_blend"] = 1.0
+		actor["sit_target"] = 0.0 if is_mot else 1.0
+		actor["sit_blend"] = 0.0 if is_mot else 1.0
 		actor["walk_path"] = []
+		actor["motor_speed"] = 0.0
+		actor["motor_pitch"] = 0.0
 		actor["container"].position = chair["seat_anchor"]
 		actor["container"].rotation.y = float(chair["facing_rot_y"])
-		actor["seat_surface_offset"] = float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05
+		if is_mot and is_instance_valid(actor.get("model")):
+			var m: Node3D = actor["model"]
+			m.rotation = Vector3.ZERO
+			m.scale = actor.get("base_scale", Vector3.ONE)
+			m.position.y = float(actor["ground_offset_y"])
+		actor["seat_surface_offset"] = 0.0 if is_mot else (float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05)
 		play_actor_anim(actor, "breathing_idle")
 
 	if not host_actor.is_empty():
@@ -812,6 +866,50 @@ func reset_all_to_vip() -> void:
 		host_actor["container"].rotation.y = 0.0
 		host_actor["target_rot_y"] = 0.0
 		play_actor_anim(host_actor, "breathing_idle")
+
+
+func _update_motorized_actor_fx(actor: Dictionary, delta: float, is_moving: bool, accel_sign: float) -> void:
+	var model: Node3D = actor.get("model", null)
+	if model == null or not is_instance_valid(model):
+		return
+	var t: float = float(Time.get_ticks_msec()) * 0.001 + float(actor.get("index", 0)) * 0.9
+	var base_sc: Vector3 = actor.get("base_scale", Vector3.ONE)
+	var react: String = str(actor.get("motor_reaction", "breathing_idle"))
+
+	# Inclinação sutil de aceleração/frenagem da cadeira motorizada (mantendo rodas no chão Y=0!)
+	var target_pitch: float = 0.0
+	var target_roll: float = 0.0
+	var target_yaw_off: float = 0.0
+	var sc_y_mult: float = 1.0
+
+	if is_moving:
+		# Acelera: leve inclinação pra trás (-X); freando: leve inclinação pra frente (+X)
+		target_pitch = -0.042 * accel_sign
+		sc_y_mult = 1.0 + sin(t * 14.0) * 0.004
+	else:
+		match react:
+			"cheering", "victory":
+				sc_y_mult = 1.0 + absf(sin(t * 6.5)) * 0.032
+				target_yaw_off = sin(t * 5.2) * 0.14
+				target_roll = sin(t * 5.2) * 0.035
+			"two_hand_wave", "clapping":
+				sc_y_mult = 1.0 + sin(t * 5.0) * 0.015
+				target_yaw_off = sin(t * 3.8) * 0.09
+				target_pitch = 0.025
+			"defeated":
+				sc_y_mult = 0.985
+				target_pitch = 0.055
+			_:
+				# Respiração sutil sem distorcer a cadeira motorizada
+				sc_y_mult = 1.0 + sin(t * 2.3) * 0.006
+
+	var k: float = 1.0 - exp(-8.0 * delta)
+	model.rotation.x = lerpf(model.rotation.x, target_pitch, k)
+	model.rotation.z = lerpf(model.rotation.z, target_roll, k)
+	model.rotation.y = lerpf(model.rotation.y, target_yaw_off, k)
+	model.scale = Vector3(base_sc.x, lerpf(model.scale.y, base_sc.y * sc_y_mult, k), base_sc.z)
+	var tilt_lift: float = absf(sin(model.rotation.x)) * 0.40 + absf(sin(model.rotation.z)) * 0.32
+	model.position.y = float(actor["ground_offset_y"]) + tilt_lift
 
 
 func _process(delta: float) -> void:
@@ -838,15 +936,22 @@ func _process(delta: float) -> void:
 			if gt <= 0.0 and dist <= 0.04:
 				play_actor_anim(host_actor, "breathing_idle", 0.26)
 
-	# Atualiza os 6 participantes (sit_blend + caminhada pelos waypoints)
+	# Atualiza os 7 participantes (sit_blend + caminhada ou deslocamento motorizado suave)
 	for actor in contestants:
 		if not is_instance_valid(actor["container"]):
 			continue
 
-		var sit_speed: float = 7.5 if float(actor["sit_target"]) < 0.5 else 5.5
-		actor["sit_blend"] = lerpf(float(actor["sit_blend"]), float(actor["sit_target"]), 1.0 - exp(-sit_speed * delta))
+		var is_mot: bool = bool(actor.get("is_motorized", false))
+		if not is_mot:
+			var sit_speed: float = 7.5 if float(actor["sit_target"]) < 0.5 else 5.5
+			actor["sit_blend"] = lerpf(float(actor["sit_blend"]), float(actor["sit_target"]), 1.0 - exp(-sit_speed * delta))
+		else:
+			actor["sit_blend"] = 0.0
 
 		var st: String = actor["state"]
+		var mot_moving := false
+		var mot_accel_sign := 0.0
+
 		if (st == "walking_in" or st == "walking_out") and actor["walk_path"].size() > 0:
 			var path: Array = actor["walk_path"]
 			var seg: int = int(actor["walk_seg"])
@@ -860,28 +965,45 @@ func _process(delta: float) -> void:
 				actor["walk_seg"] = seg
 				if seg >= path.size():
 					actor["walk_path"] = []
+					actor["motor_speed"] = 0.0
 					var idx: int = int(actor["index"])
 					if st == "walking_in":
 						actor["state"] = "seated_hotseat"
-						actor["sit_target"] = 1.0
+						actor["sit_target"] = 0.0 if is_mot else 1.0
 						c.position = stage.hot_seat_anchor
 						c.rotation.y = stage.hot_seat_facing_rot_y
-						actor["seat_surface_offset"] = StudioStage.HOT_SEAT_HEIGHT - float(actor["bones"]["hips_height"]) + 0.05
+						actor["seat_surface_offset"] = 0.0 if is_mot else (StudioStage.HOT_SEAT_HEIGHT - float(actor["bones"]["hips_height"]) + 0.05)
 					else:
 						var chair: Dictionary = stage.vip_chairs[idx]
 						actor["state"] = "seated_vip"
-						actor["sit_target"] = 1.0
+						actor["sit_target"] = 0.0 if is_mot else 1.0
 						c.position = chair["seat_anchor"]
 						c.rotation.y = float(chair["facing_rot_y"])
-						actor["seat_surface_offset"] = float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05
+						actor["seat_surface_offset"] = 0.0 if is_mot else (float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05)
+						if is_mot:
+							stage.set_hot_chair_visible(true)
 					play_actor_anim(actor, "breathing_idle", 0.24)
 					walk_completed.emit(idx)
 			else:
-				var spd: float = 1.75 if actor["walk_anim"] == "sad_walk" else 2.35
+				var spd: float = 2.35
+				if is_mot:
+					mot_moving = true
+					var is_last_seg: bool = (seg == path.size() - 1)
+					var desired_spd: float = clampf(dist * 2.2, 0.55, 2.25) if is_last_seg else 2.25
+					var prev_spd: float = float(actor.get("motor_speed", 0.0))
+					spd = move_toward(prev_spd, desired_spd, 3.2 * delta)
+					actor["motor_speed"] = spd
+					mot_accel_sign = clampf((spd - prev_spd) / maxf(0.001, delta * 2.0), -1.0, 1.0)
+				else:
+					spd = 1.75 if actor["walk_anim"] == "sad_walk" else 2.35
 				c.position += diff.normalized() * minf(dist, spd * delta)
 				var hdist := Vector2(diff.x, diff.z).length()
 				if hdist > 0.04:
-					c.rotation.y = lerp_angle(c.rotation.y, atan2(diff.x, diff.z), minf(1.0, 8.5 * delta))
+					var steer_rate: float = 5.5 if is_mot else 8.5
+					c.rotation.y = lerp_angle(c.rotation.y, atan2(diff.x, diff.z), minf(1.0, steer_rate * delta))
+
+		if is_mot:
+			_update_motorized_actor_fx(actor, delta, mot_moving, mot_accel_sign)
 
 		var rt: float = float(actor["reaction_timer"])
 		if rt > 0.0:

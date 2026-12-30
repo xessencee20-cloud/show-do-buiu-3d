@@ -33,6 +33,7 @@ var hot_seat_facing_rot_y: float = -PI * 0.5
 var led_wall: LedWall3D
 var world_env: WorldEnvironment
 var vip_chairs: Array[Dictionary] = []
+var hot_chair_node: Node3D = null
 
 var _spot_lights: Array[Dictionary] = []
 var _beam_mats: Array[ShaderMaterial] = []
@@ -348,6 +349,7 @@ func _build_central_stage() -> void:
 	hot_chair.position = hot_seat_anchor
 	hot_chair.rotation.y = hot_seat_facing_rot_y
 	add_child(hot_chair)
+	hot_chair_node = hot_chair
 
 
 func _create_studio_chair(accent: Color, seat_height: float, is_hot: bool) -> Node3D:
@@ -587,10 +589,24 @@ func _build_vip_chairs() -> void:
 			"stand_anchor": stand_anchor,
 			"facing_rot_y": rot_y,
 			"seat_height": VIP_CHAIR_HEIGHT,
+			"chair_node": chair,
 			"ring_mat": ring_mat,
 			"plaque": plaque,
 			"color": accent,
 		})
+
+
+func set_vip_chair_visible(index: int, is_visible: bool) -> void:
+	if index < 0 or index >= vip_chairs.size():
+		return
+	var cnode: Variant = vip_chairs[index].get("chair_node", null)
+	if cnode != null and is_instance_valid(cnode):
+		(cnode as Node3D).visible = is_visible
+
+
+func set_hot_chair_visible(is_visible: bool) -> void:
+	if hot_chair_node != null and is_instance_valid(hot_chair_node):
+		hot_chair_node.visible = is_visible
 
 
 func update_vip_plaque(index: int, player_name: String, balance: int, color: Color, highlight: bool = false) -> void:

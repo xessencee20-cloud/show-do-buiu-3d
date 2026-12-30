@@ -1,12 +1,12 @@
 extends Node3D
 
-## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.3.0 — Novos Bonecos 3D + 2 Minigames).
+## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.4.0 — Todos os 7 Bonecos 3D Oficiais + 2 Minigames).
 ## 7 Participantes Oficiais: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho.
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.3.0"
-const CONFIG_SCHEMA_VERSION := 330
+const APP_VERSION := "3.4.0"
+const CONFIG_SCHEMA_VERSION := 340
 
 const HOST_GREETINGS := [
 	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar o Show do Milhão e o Duelo X1 Mata-Mata valendo muito dinheiro!",
@@ -272,8 +272,8 @@ func _process(delta: float) -> void:
 
 
 func _init_players_data() -> void:
-	# Os 4 bonecos 3D oficiais (Buiu, Windust, Juju, Remix) entram sem chapéu padrão para mostrar o rosto/cabelo/óculos!
-	var sig_hats := ["none", "none", "crown_mini", "none", "wizard_hat", "none", "top_hat"]
+	# Todos os 7 bonecos 3D oficiais entram sem chapéu padrão para mostrar o rosto/cabelo/óculos/headset (editável no Vestiário!)
+	var sig_hats := ["none", "none", "none", "none", "none", "none", "none"]
 	var sig_auras := ["flames_aura", "none", "gold_ring", "none", "neon_cyber", "emerald_vip", "none"]
 	var sig_emotes := ["victory", "cheering", "formal_bow", "two_hand_wave", "cheering", "clapping", "victory"]
 
@@ -329,7 +329,7 @@ func _reset_match() -> void:
 
 
 # =============================================================================
-# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES & SKINS DOS 7 AMIGOS (v3.3)
+# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES & SKINS DOS 7 AMIGOS (v3.4)
 # =============================================================================
 var _saved_voice_id: String = "pt-BR-ThalitaMultilingualNeural"
 var _saved_bgm_enabled: bool = true
@@ -345,12 +345,15 @@ func _load_saved_settings() -> void:
 	timer_enabled = bool(cfg.get_value("studio", "timer_enabled", false))
 	_saved_bgm_enabled = bool(cfg.get_value("studio", "bgm_enabled", true))
 
-	# Migração automática v3.3.0: atualiza os 4 bonecos antigos para os novos modelos 3D oficiais!
+	# Migração automática v3.4.0: atualiza TODOS os 7 bonecos antigos para os novos modelos 3D oficiais!
 	var legacy_upgrade := {
 		"buiu": {"old": "rowan-abernathy", "new": "buiu-custom"},
 		"windust": {"old": "bo-liang", "new": "windust-custom"},
+		"essency": {"old": "freja-madsen", "new": "essency-custom"},
 		"juju": {"old": "kavya-joshi", "new": "juju-custom"},
+		"nynxy": {"old": "zoraida-juarez", "new": "nynxy-custom"},
 		"remix": {"old": "twiglet-sproutwood", "new": "remix-custom"},
+		"fainho": {"old": "amara-wanjiku", "new": "fainho-custom"},
 	}
 
 	for i in range(players.size()):
@@ -2091,7 +2094,9 @@ func _start_player_turn(p_idx: int, tok: int = -1) -> void:
 	cam_director.set_preset("vip_chair", {"seat_pos": chair["seat_anchor"]})
 	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
 
-	narrator.speak("Pode levantar da cadeira VIP número %d e caminhar até a cadeira quente! É a sua vez no Show do Buiu, %s!" % [p_idx + 1, p["name"]], "BUIU", "hype")
+	var is_mot: bool = GameConfig.is_motorized_avatar(str(p.get("avatar_id", "")))
+	var call_line := "Pode acelerar da posição VIP número %d direto até o centro do palco! É a sua vez no Show do Buiu, %s!" % [p_idx + 1, p["name"]] if is_mot else "Pode levantar da cadeira VIP número %d e caminhar até a cadeira quente! É a sua vez no Show do Buiu, %s!" % [p_idx + 1, p["name"]]
+	narrator.speak(call_line, "BUIU", "hype")
 
 	await get_tree().create_timer(0.55).timeout
 	if tok != _session_token or phase != "walking_in":

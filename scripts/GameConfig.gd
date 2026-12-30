@@ -22,7 +22,7 @@ const HOSTS := [
 	},
 ]
 
-# Os 7 participantes oficiais do SHOW DO BUIU (com modelos 3D oficiais customizados!)
+# Os 7 participantes oficiais do SHOW DO BUIU (TODOS os 7 com modelos 3D oficiais customizados!)
 const CONTESTANTS := [
 	{
 		"id": "buiu-custom",
@@ -43,11 +43,11 @@ const CONTESTANTS := [
 		"bio": "Teve sua cara queimada na infância, agora cuida de crianças de ONG, dirige ônibus por toda São Paulo e é eleitor ferrenho do Painho!",
 	},
 	{
-		"id": "freja-madsen",
+		"id": "essency-custom",
 		"name": "Essency",
-		"full_name": "Essency",
-		"path": "res://assets/models/contestants/freja-madsen.glb",
-		"portrait": "",
+		"full_name": "Essency (3D Oficial • Motorizada)",
+		"path": "res://assets/models/contestants/essency-custom.glb",
+		"portrait": "res://assets/portraits/essency.jpg",
 		"color": Color("#ec4899"),
 		"bio": "Um dos melhores do mundo em tudo!",
 	},
@@ -61,10 +61,10 @@ const CONTESTANTS := [
 		"bio": "Chegando com tudo no estúdio pronta para dominar o palco e levar o prêmio milionário!",
 	},
 	{
-		"id": "zoraida-juarez",
+		"id": "nynxy-custom",
 		"name": "Nynxy",
-		"full_name": "Nynxy",
-		"path": "res://assets/models/contestants/zoraida-juarez.glb",
+		"full_name": "Nynxy (3D Oficial)",
+		"path": "res://assets/models/contestants/nynxy-custom.glb",
 		"portrait": "res://assets/portraits/nynxy.jpg",
 		"color": Color("#a78bfa"),
 		"bio": "Uma pessoa com TDAH altíssimo e mono Soraka, agora é padeira e macumbeira!",
@@ -79,10 +79,10 @@ const CONTESTANTS := [
 		"bio": "Sempre na estratégia fina, pronto pra virar qualquer jogo no palco do Show do Buiu!",
 	},
 	{
-		"id": "amara-wanjiku",
+		"id": "fainho-custom",
 		"name": "Fainho",
-		"full_name": "Fainho",
-		"path": "res://assets/models/contestants/amara-wanjiku.glb",
+		"full_name": "Fainho (3D Oficial)",
+		"path": "res://assets/models/contestants/fainho-custom.glb",
 		"portrait": "res://assets/portraits/fainho.jpg",
 		"color": Color("#fb7185"),
 		"bio": "Um ser corcunda, vem pra ganhar o prêmio milionário, porque é recusado em todos os trabalhos por ser PCD!",
@@ -106,22 +106,39 @@ static func get_portrait_for_name(player_name: String) -> String:
 	return ""
 
 
-# Catálogo completo de avatares 3D (4 Oficiais Customizados da Turma + 9 Clássicos)
+# Catálogo completo de avatares 3D (7 Oficiais Customizados da Turma + 9 Clássicos)
 const AVATAR_CATALOG := [
-	{"id": "buiu-custom", "label": "Buiu 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/buiu-custom.glb"},
-	{"id": "windust-custom", "label": "Windust 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/windust-custom.glb"},
-	{"id": "juju-custom", "label": "Juju 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/juju-custom.glb"},
-	{"id": "remix-custom", "label": "Remix 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "path": "res://assets/models/contestants/remix-custom.glb"},
-	{"id": "rowan-abernathy", "label": "Rowan (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/rowan-abernathy.glb"},
-	{"id": "bo-liang", "label": "Bo Liang (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/bo-liang.glb"},
-	{"id": "freja-madsen", "label": "Freja (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/freja-madsen.glb"},
-	{"id": "kavya-joshi", "label": "Kavya (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/kavya-joshi.glb"},
-	{"id": "zoraida-juarez", "label": "Zoraida (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/zoraida-juarez.glb"},
-	{"id": "twiglet-sproutwood", "label": "Twiglet (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/twiglet-sproutwood.glb"},
-	{"id": "amara-wanjiku", "label": "Amara (Clássico)", "rarity": "COMUM", "custom": false, "path": "res://assets/models/contestants/amara-wanjiku.glb"},
-	{"id": "rafaela-iglesias", "label": "Rafaela (Clássico)", "rarity": "RARO", "custom": false, "path": "res://assets/models/contestants/rafaela-iglesias.glb"},
-	{"id": "pia-barbarigo", "label": "Pia (Clássico)", "rarity": "RARO", "custom": false, "path": "res://assets/models/contestants/pia-barbarigo.glb"},
+	{"id": "buiu-custom", "label": "Buiu 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/buiu-custom.glb"},
+	{"id": "windust-custom", "label": "Windust 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/windust-custom.glb"},
+	{"id": "essency-custom", "label": "Essency 3D (Motorizada)", "rarity": "LENDÁRIO", "custom": true, "motorized": true, "height": 1.35, "path": "res://assets/models/contestants/essency-custom.glb"},
+	{"id": "juju-custom", "label": "Juju 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/juju-custom.glb"},
+	{"id": "nynxy-custom", "label": "Nynxy 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/nynxy-custom.glb"},
+	{"id": "remix-custom", "label": "Remix 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/remix-custom.glb"},
+	{"id": "fainho-custom", "label": "Fainho 3D Oficial", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/fainho-custom.glb"},
+	{"id": "rowan-abernathy", "label": "Rowan (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/rowan-abernathy.glb"},
+	{"id": "bo-liang", "label": "Bo Liang (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/bo-liang.glb"},
+	{"id": "freja-madsen", "label": "Freja (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/freja-madsen.glb"},
+	{"id": "kavya-joshi", "label": "Kavya (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/kavya-joshi.glb"},
+	{"id": "zoraida-juarez", "label": "Zoraida (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/zoraida-juarez.glb"},
+	{"id": "twiglet-sproutwood", "label": "Twiglet (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/twiglet-sproutwood.glb"},
+	{"id": "amara-wanjiku", "label": "Amara (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/amara-wanjiku.glb"},
+	{"id": "rafaela-iglesias", "label": "Rafaela (Clássico)", "rarity": "RARO", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/rafaela-iglesias.glb"},
+	{"id": "pia-barbarigo", "label": "Pia (Clássico)", "rarity": "RARO", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/pia-barbarigo.glb"},
 ]
+
+
+static func is_motorized_avatar(avatar_id: String) -> bool:
+	for a in AVATAR_CATALOG:
+		if str(a["id"]) == avatar_id:
+			return bool(a.get("motorized", false))
+	return false
+
+
+static func get_avatar_target_height(avatar_id: String) -> float:
+	for a in AVATAR_CATALOG:
+		if str(a["id"]) == avatar_id:
+			return float(a.get("height", 1.75))
+	return 1.75
 
 const ANIMATIONS := {
 	"breathing_idle": "res://assets/animations/breathing_idle.glb",

@@ -1,9 +1,9 @@
 extends SceneTree
 
-## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.3.0 (Edição Steam PC).
+## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.4.0 (Edição Steam PC).
 ## Testa os 2 Minigames Oficiais (Show do Milhão + Duelo X1 10v10 + Morte Súbita),
-## os 4 novos bonecos 3D coloridos & rigados (Buiu, Windust, Juju, Remix), Vestiário 3D / Skins,
-## auditoria das 1.237 perguntas, caminhada completa no palco, Coroa 3D, voz HD e coroutines!
+## TODOS os 7 bonecos 3D oficiais (6 em pé ~1.75m Mixamo + Essency 1.35m cadeira motorizada sem duplicar assento),
+## Vestiário 3D / Skins, 7 retratos oficiais, 1.237 perguntas, caminhada/deslocamento motorizado e voz HD!
 
 var passed: int = 0
 var failed: int = 0
@@ -19,7 +19,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 
 func _init() -> void:
-	print("=== SHOW DO BUIU 3D v3.3.0 — SUÍTE PROFUNDA DE TESTES ===")
+	print("=== SHOW DO BUIU 3D v3.4.0 — SUÍTE PROFUNDA DE TESTES ===")
 	var packed: PackedScene = load("res://scenes/Main.tscn")
 	_assert(packed != null, "Main.tscn carrega corretamente")
 
@@ -60,7 +60,7 @@ func _init() -> void:
 		"4 níveis bem distribuídos: Fácil=%d Média=%d Difícil=%d Milhão=%d" % [diff_counts["Fácil"], diff_counts["Média"], diff_counts["Difícil"], diff_counts["Milhão"]])
 
 	# -------------------------------------------------------------------------
-	# 2. TELA INICIAL STEAM, 2 MINIGAMES OFICIAIS E AUDITORIA DOS NOVOS BONECOS 3D!
+	# 2. TELA INICIAL STEAM, 2 MINIGAMES OFICIAIS E AUDITORIA DOS 7 BONECOS 3D!
 	# -------------------------------------------------------------------------
 	_assert(main.phase == "title" and main.title_screen.visible, "Tela Inicial Steam ativa no arranque")
 	_assert(GameConfig.MINIGAMES.size() == 2 and GameConfig.MINIGAMES[0]["id"] == "show_do_buiu" and GameConfig.MINIGAMES[1]["id"] == "duelo_x1",
@@ -80,24 +80,58 @@ func _init() -> void:
 	)
 	_assert(bios_ok, "Anúncios personalizados carregados para Buiu, Windust, Essency, Nynxy e Fainho")
 
-	# Auditoria dos 4 novos bonecos 3D coloridos & auto-rigados (Buiu=0, Windust=1, Juju=3, Remix=5)!
-	var custom_indices := [0, 1, 3, 5]
-	var custom_rig_ok := true
-	for c_idx in custom_indices:
+	# Auditoria dos 6 bonecos 3D em pé (1,75 m, 20 ossos Mixamo + 10 animações)
+	var standing_custom_indices := [0, 1, 3, 4, 5, 6]
+	var standing_rig_ok := true
+	for c_idx in standing_custom_indices:
 		var rig: Dictionary = main.chars.contestants[c_idx]
 		var skel: Skeleton3D = rig.get("skeleton", null)
 		var ap: AnimationPlayer = rig.get("anim_player", null)
-		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10:
-			custom_rig_ok = false
-	_assert(custom_rig_ok, "4 novos bonecos 3D coloridos (Buiu, Windust, Juju, Remix) carregados com 20 ossos Mixamo e 10 animações")
+		var dims: Vector2 = main.chars._measure_true_height_and_min_y(rig["model"])
+		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10 or absf(dims.x - 1.75) > 0.08:
+			standing_rig_ok = false
+	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (Buiu, Windust, Juju, Nynxy, Remix, Fainho) têm ~1.75m, 20 ossos Mixamo e 10 animações")
 
-	# Auditoria dos 6 retratos oficiais
+	# Auditoria completa do Essency (cadeira motorizada 1,35 m, rodas em Y=0, sem duplicar cadeira VIP!)
+	var ess_rig: Dictionary = main.chars.contestants[2]
+	var ess_dims: Vector2 = main.chars._measure_true_height_and_min_y(ess_rig["model"])
+	var ess_vip_chair_hidden: bool = not (main.stage.vip_chairs[2]["chair_node"] as Node3D).visible
+	var other_vip_chair_visible: bool = (main.stage.vip_chairs[0]["chair_node"] as Node3D).visible
+	_assert(
+		bool(ess_rig.get("is_motorized", false))
+		and absf(ess_dims.x - 1.35) < 0.06
+		and absf(float(ess_rig["ground_offset_y"])) < 0.03
+		and ess_vip_chair_hidden
+		and other_vip_chair_visible,
+		"Essency motorizado em ~1.35m com rodas em Y=0 e cadeira VIP fixa oculta (zero assento duplicado)"
+	)
+
+	# Simulação do deslocamento motorizado do Essency até a cadeira quente (oculta cadeira quente fixa e volta restaurando!)
+	main.chars.walk_contestant_to_hot_seat(2)
+	var ess_hot_chair_hidden_on_drive: bool = (not main.stage.hot_chair_node.visible) and (str(ess_rig["walk_anim"]) == "driving")
+	for _s in range(180):
+		main.chars._process(0.08)
+		if ess_rig["state"] == "seated_hotseat":
+			break
+	var ess_arrived_hot: bool = (ess_rig["state"] == "seated_hotseat") and absf(ess_rig["container"].position.y - StudioStage.DAIS_HEIGHT) < 0.02
+	main.chars.trigger_contestant_reaction(2, "victory", 1.5)
+	main.chars._process(0.05)
+	main.chars.walk_contestant_back_to_vip(2, true)
+	for _s in range(180):
+		main.chars._process(0.08)
+		if ess_rig["state"] == "seated_vip":
+			break
+	var ess_returned_vip: bool = (ess_rig["state"] == "seated_vip") and main.stage.hot_chair_node.visible
+	_assert(ess_hot_chair_hidden_on_drive and ess_arrived_hot and ess_returned_vip,
+		"Essency motorizado vai até o palco (oculta cadeira quente fixa, sem caminhada humana) e volta ao VIP restaurando a cadeira")
+
+	# Auditoria dos 7 retratos oficiais
 	var portraits_ok := true
-	for pname in ["Buiu", "Windust", "Juju", "Nynxy", "Remix", "Fainho"]:
+	for pname in expected_names:
 		var pp := GameConfig.get_portrait_for_name(pname)
 		if pp.is_empty() or not ResourceLoader.exists(pp):
 			portraits_ok = false
-	_assert(portraits_ok, "Todos os 6 retratos A-pose oficiais carregáveis no projeto")
+	_assert(portraits_ok, "Todos os 7 retratos oficiais (incluindo Essency motorizado) carregáveis no projeto")
 
 	# Testa carregamento de todos os 3 apresentadores 3D
 	var all_hosts_ok := true
@@ -111,9 +145,11 @@ func _init() -> void:
 	await process_frame
 	_assert(all_hosts_ok, "Todos os 3 apresentadores 3D carregam com as 10 animações Mixamo")
 
-	# Pose sentada real 90° nas 7 cadeiras VIP (incluindo os 4 novos bonecos 3D!)
+	# Pose sentada real 90° nas cadeiras VIP dos 6 personagens em pé (Essency usa sua própria cadeira motorizada!)
 	var all_seated_ok: bool = (main.stage.vip_chairs.size() == 7 and main.chars.contestants.size() == 7)
 	for c in main.chars.contestants:
+		if bool(c.get("is_motorized", false)):
+			continue
 		var skel: Skeleton3D = c["skeleton"]
 		var b: Dictionary = c["bones"]
 		var hips_y: float = (skel.global_transform * skel.get_bone_global_pose(b["hips"]).origin).y
@@ -121,13 +157,16 @@ func _init() -> void:
 		var seat_top: float = main.stage.vip_chairs[c["index"]]["seat_anchor"].y + main.stage.VIP_CHAIR_HEIGHT
 		if absf(hips_y - (seat_top + 0.04)) > 0.16 or absf(knee_y - hips_y) > 0.16:
 			all_seated_ok = false
-	_assert(all_seated_ok, "Todos os 7 bonecos (incluindo os 4 novos 3D) sentados corretamente nas 7 cadeiras VIP (joelhos 90°)")
+	_assert(all_seated_ok, "Todos os 6 bonecos em pé sentados corretamente nas cadeiras VIP (joelhos 90°)")
 
-	# Troca de avatares no Vestiário (clássicos + novos 3D)
+	# Troca de avatares no Vestiário (clássicos + volta para custom)
 	main.chars.swap_contestant_avatar(4, "rafaela-iglesias")
 	main.chars.swap_contestant_avatar(6, "pia-barbarigo")
 	await process_frame
 	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[6]["skeleton"] != null, "Avatares clássicos extras (Rafaela e Pia) continuam carregando sem erros")
+	main.chars.swap_contestant_avatar(4, "nynxy-custom")
+	main.chars.swap_contestant_avatar(6, "fainho-custom")
+	await process_frame
 
 	# Simulação física da caminhada da Cadeira Central #4 (Juju) até a Cadeira Quente e volta!
 	main.chars.walk_contestant_to_hot_seat(3)
