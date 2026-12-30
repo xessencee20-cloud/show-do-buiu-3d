@@ -264,6 +264,9 @@ func _on_actor_mixer_applied(actor: Dictionary) -> void:
 	model.position.z = lerpf(0.0, 0.08, blend)
 
 
+var _host_player_slot: int = -1
+
+
 func load_host(host_id: String = "julian-ashworth") -> void:
 	if host_actor.has("container") and is_instance_valid(host_actor["container"]):
 		host_actor["container"].queue_free()
@@ -281,10 +284,50 @@ func load_host(host_id: String = "julian-ashworth") -> void:
 
 	host_actor = rig
 	host_actor["id"] = def["id"]
+	host_actor["is_motorized"] = false
+	host_actor["base_scale"] = rig["model"].scale
+	host_actor["motor_reaction"] = "breathing_idle"
 	host_actor["target_pos"] = stage.host_intro_pos
 	host_actor["target_rot_y"] = 0.0
 	host_actor["gesture_timer"] = 0.0
 	play_actor_anim(host_actor, "breathing_idle")
+
+
+func load_host_from_avatar(avatar_id: String, hat_id: String = "none", aura_id: String = "none") -> void:
+	if host_actor.has("container") and is_instance_valid(host_actor["container"]):
+		host_actor["container"].queue_free()
+
+	var model_path: String = GameConfig.get_avatar_path(avatar_id)
+	var is_mot: bool = GameConfig.is_motorized_avatar(avatar_id)
+	var target_h: float = GameConfig.get_avatar_target_height(avatar_id)
+	var rig := _prepare_rig(model_path, target_h)
+	var container: Node3D = rig["container"]
+	container.position = stage.host_intro_pos
+	container.rotation.y = 0.0
+
+	host_actor = rig
+	host_actor["id"] = avatar_id
+	host_actor["is_motorized"] = is_mot
+	host_actor["base_scale"] = rig["model"].scale
+	host_actor["motor_reaction"] = "breathing_idle"
+	host_actor["target_pos"] = stage.host_intro_pos
+	host_actor["target_rot_y"] = 0.0
+	host_actor["gesture_timer"] = 0.0
+	host_actor["hat_node"] = null
+	host_actor["aura_node"] = null
+	play_actor_anim(host_actor, "breathing_idle")
+	_apply_cosmetics_to_actor(host_actor, hat_id, aura_id)
+
+
+func set_host_player_slot(player_idx: int) -> void:
+	_host_player_slot = player_idx
+	for i in range(contestants.size()):
+		var actor: Dictionary = contestants[i]
+		var is_host_slot := (i == _host_player_slot)
+		var is_mot: bool = bool(actor.get("is_motorized", false))
+		if is_instance_valid(actor.get("container")):
+			(actor["container"] as Node3D).visible = not is_host_slot
+		stage.set_vip_chair_visible(i, (not is_mot) and (not is_host_slot))
 
 
 var _locker_preview_idx: int = -1
@@ -387,8 +430,12 @@ func swap_contestant_avatar(idx: int, avatar_id: String, hat_id: String = "none"
 func apply_contestant_cosmetics(idx: int, hat_id: String, aura_id: String) -> void:
 	if idx < 0 or idx >= contestants.size():
 		return
-	var rig: Dictionary = contestants[idx]
+	_apply_cosmetics_to_actor(contestants[idx], hat_id, aura_id)
 
+
+func _apply_cosmetics_to_actor(rig: Dictionary, hat_id: String, aura_id: String) -> void:
+	if rig.is_empty():
+		return
 	# Remove cosméticos anteriores com segurança
 	if rig.get("hat_node") != null and is_instance_valid(rig["hat_node"]):
 		rig["hat_node"].queue_free()
@@ -663,8 +710,11 @@ func enter_locker_preview(idx: int) -> void:
 	actor["sit_target"] = 0.0
 	actor["sit_blend"] = 0.0
 	actor["walk_path"] = []
+	actor["container"].visible = true
 	actor["container"].position = LOCKER_SHOWCASE_POS
 	actor["container"].rotation.y = _locker_preview_yaw
+	if idx == _host_player_slot and not host_actor.is_empty() and is_instance_valid(host_actor.get("container")):
+		(host_actor["container"] as Node3D).visible = false
 	play_actor_anim(actor, "breathing_idle", 0.18)
 	actor["reaction_timer"] = 0.0
 
@@ -677,6 +727,8 @@ func rotate_locker_preview(delta_yaw: float) -> void:
 
 
 func exit_locker_preview() -> void:
+	if not host_actor.is_empty() and is_instance_valid(host_actor.get("container")):
+		(host_actor["container"] as Node3D).visible = true
 	if _locker_preview_idx < 0 or _locker_preview_idx >= contestants.size():
 		_locker_preview_idx = -1
 		return
@@ -685,9 +737,11 @@ func exit_locker_preview() -> void:
 	var actor: Dictionary = contestants[idx]
 	var chair: Dictionary = stage.vip_chairs[idx]
 	var is_mot: bool = bool(actor.get("is_motorized", false))
+	var is_host_slot := (idx == _host_player_slot)
 	actor["state"] = "seated_vip"
 	actor["sit_target"] = 0.0 if is_mot else 1.0
 	actor["sit_blend"] = 0.0 if is_mot else 1.0
+	actor["container"].visible = not is_host_slot
 	actor["container"].position = chair["seat_anchor"]
 	actor["container"].rotation.y = float(chair["facing_rot_y"])
 	actor["seat_surface_offset"] = 0.0 if is_mot else (float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05)
@@ -843,7 +897,9 @@ func reset_all_to_vip() -> void:
 		var actor: Dictionary = contestants[idx]
 		var chair: Dictionary = stage.vip_chairs[idx]
 		var is_mot: bool = bool(actor.get("is_motorized", false))
-		stage.set_vip_chair_visible(idx, not is_mot)
+		var is_host_slot := (idx == _host_player_slot)
+		stage.set_vip_chair_visible(idx, (not is_mot) and (not is_host_slot))
+		actor["container"].visible = not is_host_slot
 		actor["state"] = "seated_vip"
 		actor["sit_target"] = 0.0 if is_mot else 1.0
 		actor["sit_blend"] = 0.0 if is_mot else 1.0
@@ -913,28 +969,32 @@ func _update_motorized_actor_fx(actor: Dictionary, delta: float, is_moving: bool
 
 
 func _process(delta: float) -> void:
-	# Atualiza movimentação do apresentador
+	# Atualiza movimentação do apresentador (humanoide ou motorizado)
 	if not host_actor.is_empty() and is_instance_valid(host_actor["container"]):
 		var c: Node3D = host_actor["container"]
 		var tpos: Vector3 = host_actor["target_pos"]
 		var dist := c.position.distance_to(tpos)
-		if dist > 0.04:
+		var host_mot: bool = bool(host_actor.get("is_motorized", false))
+		var host_moving := dist > 0.04
+		if host_moving:
 			var dir := (tpos - c.position).normalized()
-			c.position += dir * minf(dist, 2.5 * delta)
-			c.rotation.y = lerp_angle(c.rotation.y, atan2(dir.x, dir.z), minf(1.0, 7.0 * delta))
-			play_actor_anim(host_actor, "happy_walk", 0.18)
+			c.position += dir * minf(dist, (2.2 if host_mot else 2.5) * delta)
+			c.rotation.y = lerp_angle(c.rotation.y, atan2(dir.x, dir.z), minf(1.0, (5.5 if host_mot else 7.0) * delta))
+			play_actor_anim(host_actor, "driving" if host_mot else "happy_walk", 0.18)
 		else:
 			c.position = tpos
 			c.rotation.y = lerp_angle(c.rotation.y, float(host_actor["target_rot_y"]), minf(1.0, 5.5 * delta))
-			if host_actor.get("current_anim", "") == "buiu/happy_walk":
+			if host_actor.get("current_anim", "") in ["buiu/happy_walk", "motor/driving"]:
 				play_actor_anim(host_actor, "breathing_idle", 0.22)
 
 		var gt: float = float(host_actor["gesture_timer"])
 		if gt > 0.0:
 			gt -= delta
 			host_actor["gesture_timer"] = gt
-			if gt <= 0.0 and dist <= 0.04:
+			if gt <= 0.0 and not host_moving:
 				play_actor_anim(host_actor, "breathing_idle", 0.26)
+		if host_mot:
+			_update_motorized_actor_fx(host_actor, delta, host_moving, 1.0 if dist > 0.35 else -0.4)
 
 	# Atualiza os 7 participantes (sit_blend + caminhada ou deslocamento motorizado suave)
 	for actor in contestants:

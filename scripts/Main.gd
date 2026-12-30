@@ -5,8 +5,8 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.4.1"
-const CONFIG_SCHEMA_VERSION := 340
+const APP_VERSION := "3.5.0"
+const CONFIG_SCHEMA_VERSION := 350
 
 const HOST_GREETINGS := [
 	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar o Show do Milhão e o Duelo X1 Mata-Mata valendo muito dinheiro!",
@@ -38,9 +38,11 @@ var players: Array[Dictionary] = []
 # Estado global de Temporada & Minigame
 var season_mode: bool = true
 var current_minigame: int = 1 # 1 = Show do Buiu (Show do Milhão) | 2 = Duelo X1: Mata-Mata
-var phase: String = "title" # title | lobby | intro | splash | walking_in | question | confirm | result | walking_out | transition | heist_setup | heist_question | x1_setup | x1_question | finale_wager | finale_answer | scoreboard | podium
+var phase: String = "title" # title | lobby | intro | splash | walking_in | host_pick | question | confirm | result | walking_out | transition | heist_setup | heist_question | x1_setup | x1_question | finale_wager | finale_answer | scoreboard | podium
 var _session_token: int = 0
 var selected_host_id: String = "julian-ashworth"
+var host_player_idx: int = -1 # -1 = Apresentador Clássico (Julian/Rodrigo/Kojo) | 0..6 = Um dos amigos apresenta!
+var host_picks_questions: bool = false # Se true, apresentador escolhe a pergunta antes de cada rodada
 var ultra_quality: bool = true
 var timer_enabled: bool = false
 var timer_left: float = 0.0
@@ -57,6 +59,8 @@ var intro_skipped: bool = false
 var waiting_advance: bool = false
 var _confirm_yes_cb: Callable = Callable()
 var _confirm_no_cb: Callable = Callable()
+var _host_picker_spoiler: bool = false
+var _host_picker_cat: String = "Todas"
 
 # Estado legado (mantido para compatibilidade caso reativado no futuro)
 var heist_turn_idx: int = 0
@@ -78,7 +82,7 @@ var finale_round: int = 0
 var finale_wagers: Dictionary = {}
 var finale_answers: Dictionary = {}
 
-# Estado do Vestiário 3D / Skin Locker (v3.3.0)
+# Estado do Vestiário 3D / Skin Locker (v3.5.0)
 var locker_selected_idx: int = 0
 var locker_active_tab: String = "avatar" # avatar | hat | aura | style | studio
 var _locker_dragging: bool = false
@@ -104,8 +108,10 @@ var locker_portrait_rect: TextureRect
 var locker_name_edit: LineEdit
 var locker_bio_edit: LineEdit
 var locker_bot_btn: Button
+var locker_host_btn: Button
 var locker_summary_lbl: Label
 var opt_host: OptionButton
+var chk_host_picks: CheckBox
 var opt_voice: OptionButton
 var chk_timer: CheckBox
 var opt_quality: OptionButton
@@ -114,7 +120,7 @@ var lbl_voice_feedback: Label
 
 var game_hud: Control
 var ladder_panel_wrap: Control
-var ladder_vbox: VBoxContainer
+var ladder_vbox: BoxContainer
 var lbl_active_player: Label
 var lbl_q_meta: Label
 var lbl_diff_badge: Label
@@ -125,7 +131,9 @@ var explanation_banner: PanelContainer
 var lbl_explanation_banner: Label
 var lbl_question: Label
 var opt_buttons: Array[Button] = []
+var opt_num_labels: Array[Label] = []
 var stakes_footer_row: Control
+var stakes_boxes_row: Control
 var lbl_val_hit: Label
 var lbl_val_stop: Label
 var lbl_val_err: Label
@@ -134,6 +142,9 @@ var btn_cards: Button
 var btn_skip: Button
 var btn_stop: Button
 var btn_read_opts: Button
+var tv_lapel_badge: PanelContainer
+var lbl_lapel_num: Label
+var lbl_lapel_name: Label
 
 var modal_backdrop: ColorRect
 var modal_card: PanelContainer
@@ -157,6 +168,7 @@ const CAM_PRESETS := [
 ]
 
 signal manual_advance_pressed
+signal host_question_picked(q: Dictionary)
 
 
 func _ready() -> void:
@@ -179,8 +191,8 @@ func _ready() -> void:
 	chars = CharacterDirector.new()
 	add_child(chars)
 	chars.setup(stage)
-	chars.load_host(selected_host_id)
 	chars.load_contestants(players)
+	_sync_stage_host()
 
 	narrator = AudioNarrator.new()
 	add_child(narrator)
@@ -340,12 +352,16 @@ func _load_saved_settings() -> void:
 		return
 	var schema_ver: int = int(cfg.get_value("studio", "schema_version", 300))
 	selected_host_id = str(cfg.get_value("studio", "host_id", selected_host_id))
+	host_player_idx = int(cfg.get_value("studio", "host_player_idx", -1))
+	if host_player_idx >= players.size():
+		host_player_idx = -1
+	host_picks_questions = bool(cfg.get_value("studio", "host_picks_questions", false))
 	_saved_voice_id = str(cfg.get_value("studio", "voice_id", _saved_voice_id))
 	ultra_quality = bool(cfg.get_value("studio", "ultra_quality", true))
 	timer_enabled = bool(cfg.get_value("studio", "timer_enabled", false))
 	_saved_bgm_enabled = bool(cfg.get_value("studio", "bgm_enabled", true))
 
-	# Migração automática v3.4.0: atualiza TODOS os 7 bonecos antigos para os novos modelos 3D oficiais!
+	# Migração automática v3.4.0+: atualiza TODOS os 7 bonecos antigos para os novos modelos 3D oficiais!
 	var legacy_upgrade := {
 		"buiu": {"old": "rowan-abernathy", "new": "buiu-custom"},
 		"windust": {"old": "bo-liang", "new": "windust-custom"},
@@ -389,6 +405,8 @@ func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("studio", "schema_version", CONFIG_SCHEMA_VERSION)
 	cfg.set_value("studio", "host_id", selected_host_id)
+	cfg.set_value("studio", "host_player_idx", host_player_idx)
+	cfg.set_value("studio", "host_picks_questions", host_picks_questions)
 	cfg.set_value("studio", "voice_id", narrator.voice_id)
 	cfg.set_value("studio", "ultra_quality", ultra_quality)
 	cfg.set_value("studio", "timer_enabled", timer_enabled)
@@ -404,6 +422,79 @@ func _save_settings() -> void:
 		cfg.set_value(sec, "is_bot", players[i]["is_bot"])
 		cfg.set_value(sec, "bio", _get_player_bio(players[i]))
 	cfg.save(SETTINGS_PATH)
+
+
+func _get_host_name() -> String:
+	if host_player_idx >= 0 and host_player_idx < players.size():
+		return str(players[host_player_idx]["name"])
+	return "BUIU"
+
+
+func _is_player_host(idx: int) -> bool:
+	return host_player_idx >= 0 and idx == host_player_idx
+
+
+func _get_competing_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i in range(players.size()):
+		if not _is_player_host(i):
+			out.append(i)
+	return out
+
+
+func _sync_stage_host() -> void:
+	if chars == null:
+		return
+	if host_player_idx >= 0 and host_player_idx < players.size():
+		var hp: Dictionary = players[host_player_idx]
+		chars.load_host_from_avatar(
+			str(hp.get("avatar_id", "buiu-custom")),
+			str(hp.get("hat_id", "none")),
+			str(hp.get("aura_id", "none"))
+		)
+		chars.set_host_player_slot(host_player_idx)
+	else:
+		chars.load_host(selected_host_id)
+		chars.set_host_player_slot(-1)
+
+
+func _set_host_player(idx: int, auto_enable_picker: bool = true) -> void:
+	host_player_idx = idx if (idx >= 0 and idx < players.size()) else -1
+	if host_player_idx >= 0 and auto_enable_picker:
+		host_picks_questions = true
+	_sync_stage_host()
+	if chk_host_picks != null:
+		chk_host_picks.set_pressed_no_signal(host_picks_questions)
+	_refresh_host_dropdown_selection()
+	_refresh_locker_host_btn()
+	_refresh_locker_player_tabs()
+	if vip_strip != null:
+		_sync_all_vip_plaques(locker_selected_idx if phase == "lobby" else -1)
+	_save_settings()
+
+
+func _refresh_host_dropdown_selection() -> void:
+	if opt_host == null:
+		return
+	if host_player_idx >= 0 and host_player_idx < players.size():
+		opt_host.selected = GameConfig.HOSTS.size() + host_player_idx
+	else:
+		for i in range(GameConfig.HOSTS.size()):
+			if GameConfig.HOSTS[i]["id"] == selected_host_id:
+				opt_host.selected = i
+				break
+
+
+func _refresh_locker_host_btn() -> void:
+	if locker_host_btn == null:
+		return
+	var is_cur_host := _is_player_host(locker_selected_idx)
+	if is_cur_host:
+		locker_host_btn.text = "★ É o Apresentador ✓"
+		_style_button(locker_host_btn, Color("#78350f"), Color("#92400e"), Color("#facc15"), Color("#fef08a"), 11)
+	else:
+		locker_host_btn.text = "★ Virar Apresentador"
+		_style_button(locker_host_btn, Color("#1e1b4b"), Color("#312e81"), Color("#a78bfa"), Color("#ede9fe"), 11)
 
 
 # =============================================================================
@@ -890,7 +981,7 @@ func _build_lobby_panel(parent: Control) -> void:
 
 	locker_bot_btn = Button.new()
 	locker_bot_btn.text = "🧑 Humano"
-	_style_button(locker_bot_btn, Color("#0f2847"), Color("#183d6b"), Color("#38bdf8"), Color.WHITE, 12)
+	_style_button(locker_bot_btn, Color("#0f2847"), Color("#183d6b"), Color("#38bdf8"), Color.WHITE, 11)
 	locker_bot_btn.pressed.connect(func():
 		var idx := locker_selected_idx
 		players[idx]["is_bot"] = not bool(players[idx]["is_bot"])
@@ -899,6 +990,20 @@ func _build_lobby_panel(parent: Control) -> void:
 		_save_settings()
 	)
 	id_row.add_child(locker_bot_btn)
+
+	locker_host_btn = Button.new()
+	locker_host_btn.text = "★ Virar Apresentador"
+	_style_button(locker_host_btn, Color("#1e1b4b"), Color("#312e81"), Color("#a78bfa"), Color("#ede9fe"), 11)
+	locker_host_btn.pressed.connect(func():
+		var idx := locker_selected_idx
+		if _is_player_host(idx):
+			_set_host_player(-1, false)
+		else:
+			_set_host_player(idx, true)
+		chars.trigger_host_gesture("two_hand_wave", 1.8)
+		narrator.play_sfx("equip_skin")
+	)
+	id_row.add_child(locker_host_btn)
 
 	var bio_row := HBoxContainer.new()
 	bio_row.add_theme_constant_override("separation", 8)
@@ -1037,7 +1142,7 @@ func _build_lobby_panel(parent: Control) -> void:
 
 func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	var lbl_h := Label.new()
-	lbl_h.text = "🎙️ APRESENTADOR 3D DO PALCO:"
+	lbl_h.text = "★ APRESENTADOR 3D DO PALCO (CLÁSSICO OU UM DOS AMIGOS):"
 	lbl_h.add_theme_font_size_override("font_size", 12)
 	lbl_h.add_theme_color_override("font_color", Color("#fef08a"))
 	parent.add_child(lbl_h)
@@ -1046,17 +1151,33 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	opt_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for i in range(GameConfig.HOSTS.size()):
 		var h: Dictionary = GameConfig.HOSTS[i]
-		opt_host.add_item("%s — %s" % [h["name"], h["subtitle"]])
-		if h["id"] == selected_host_id:
-			opt_host.selected = i
+		opt_host.add_item("🎩 %s — %s" % [h["name"], h["subtitle"]])
+	for j in range(players.size()):
+		opt_host.add_item("★ Jogador Apresentador: %s (os outros 6 jogam)" % str(players[j]["name"]))
+	_refresh_host_dropdown_selection()
 	opt_host.item_selected.connect(func(idx: int):
-		selected_host_id = GameConfig.HOSTS[idx]["id"]
-		chars.load_host(selected_host_id)
+		if idx < GameConfig.HOSTS.size():
+			selected_host_id = GameConfig.HOSTS[idx]["id"]
+			_set_host_player(-1, false)
+		else:
+			var p_idx := idx - GameConfig.HOSTS.size()
+			_set_host_player(p_idx, true)
 		chars.trigger_host_gesture("two_hand_wave", 2.0)
 		narrator.play_sfx("equip_skin")
-		_save_settings()
 	)
 	parent.add_child(opt_host)
+
+	chk_host_picks = CheckBox.new()
+	chk_host_picks.text = "🎯 Apresentador escolhe as perguntas antes de cada rodada (Modo Host)"
+	chk_host_picks.button_pressed = host_picks_questions
+	chk_host_picks.add_theme_font_size_override("font_size", 12)
+	chk_host_picks.add_theme_color_override("font_color", Color("#86efac"))
+	chk_host_picks.toggled.connect(func(on: bool):
+		host_picks_questions = on
+		narrator.play_sfx("ui_click")
+		_save_settings()
+	)
+	parent.add_child(chk_host_picks)
 
 	var lbl_v := Label.new()
 	lbl_v.text = "🔊 VOZ NEURAL HD PT-BR (96KBPS):"
@@ -1083,7 +1204,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	v_row.add_child(opt_voice)
 
 	btn_test_voice = Button.new()
-	btn_test_voice.text = "🎙️ Testar"
+	btn_test_voice.text = "★ Testar"
 	_style_button(btn_test_voice, Color("#133054"), Color("#1e497a"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_test_voice.pressed.connect(_on_test_voice)
 	v_row.add_child(btn_test_voice)
@@ -1138,8 +1259,14 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	btn_reset_names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(btn_reset_names, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
 	btn_reset_names.pressed.connect(func():
+		host_player_idx = -1
+		host_picks_questions = false
 		_init_players_data()
 		chars.load_contestants(players)
+		_sync_stage_host()
+		if chk_host_picks != null:
+			chk_host_picks.set_pressed_no_signal(false)
+		_refresh_host_dropdown_selection()
 		_select_locker_player(0)
 		_sync_all_vip_plaques(0)
 		_save_settings()
@@ -1168,6 +1295,7 @@ func _select_locker_player(idx: int) -> void:
 		locker_bio_edit.tooltip_text = bio
 	if locker_bot_btn != null:
 		locker_bot_btn.text = "🤖 Bot IA" if bool(p["is_bot"]) else "🧑 Humano"
+	_refresh_locker_host_btn()
 	_sync_all_vip_plaques(locker_selected_idx)
 	_refresh_locker_player_tabs()
 	_refresh_locker_subtabs()
@@ -1210,14 +1338,15 @@ func _refresh_locker_player_tabs() -> void:
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
 		var is_sel := (i == locker_selected_idx)
+		var is_host := _is_player_host(i)
 		var btn := Button.new()
-		btn.text = str(p["name"])
+		btn.text = ("★ " + str(p["name"])) if is_host else str(p["name"])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.clip_text = true
 		var pcol: Color = p["color"]
-		var bg := pcol.darkened(0.45) if is_sel else Color(0.06, 0.10, 0.20, 0.90)
-		var border := Color("#facc15") if is_sel else pcol.darkened(0.25)
-		_style_button(btn, bg, pcol.darkened(0.30), border, Color("#fef08a") if is_sel else Color("#e2e8f0"), 11)
+		var bg := Color("#78350f") if is_host and not is_sel else (pcol.darkened(0.45) if is_sel else Color(0.06, 0.10, 0.20, 0.90))
+		var border := Color("#facc15") if (is_sel or is_host) else pcol.darkened(0.25)
+		_style_button(btn, bg, pcol.darkened(0.30), border, Color("#fef08a") if (is_sel or is_host) else Color("#e2e8f0"), 11)
 		var cap := i
 		btn.pressed.connect(func():
 			narrator.play_sfx("ui_click")
@@ -1306,6 +1435,9 @@ func _refresh_locker_content() -> void:
 						str(players[locker_selected_idx].get("hat_id", "none")),
 						str(players[locker_selected_idx].get("aura_id", "none"))
 					)
+					if _is_player_host(locker_selected_idx):
+						_sync_stage_host()
+						chars.enter_locker_preview(locker_selected_idx)
 					stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
 					chars.trigger_contestant_reaction(locker_selected_idx, "two_hand_wave", 2.0)
 					narrator.play_sfx("equip_skin")
@@ -1328,6 +1460,9 @@ func _refresh_locker_content() -> void:
 				b.pressed.connect(func():
 					players[locker_selected_idx]["hat_id"] = hid
 					chars.apply_contestant_cosmetics(locker_selected_idx, hid, str(players[locker_selected_idx].get("aura_id", "none")))
+					if _is_player_host(locker_selected_idx):
+						_sync_stage_host()
+						chars.enter_locker_preview(locker_selected_idx)
 					chars.trigger_contestant_reaction(locker_selected_idx, "cheering", 1.8)
 					narrator.play_sfx("equip_skin")
 					_save_settings()
@@ -1349,6 +1484,9 @@ func _refresh_locker_content() -> void:
 				b.pressed.connect(func():
 					players[locker_selected_idx]["aura_id"] = aid
 					chars.apply_contestant_cosmetics(locker_selected_idx, str(players[locker_selected_idx].get("hat_id", "none")), aid)
+					if _is_player_host(locker_selected_idx):
+						_sync_stage_host()
+						chars.enter_locker_preview(locker_selected_idx)
 					chars.trigger_contestant_reaction(locker_selected_idx, "victory", 2.0)
 					narrator.play_sfx("equip_skin")
 					_save_settings()
@@ -1431,197 +1569,364 @@ func _build_game_hud(parent: Control) -> void:
 	game_hud.visible = false
 	parent.add_child(game_hud)
 
-	var hbox := HBoxContainer.new()
-	hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hbox.add_theme_constant_override("separation", 14)
-	game_hud.add_child(hbox)
-
-	ladder_panel_wrap = VBoxContainer.new()
-	(ladder_panel_wrap as VBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-	ladder_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hbox.add_child(ladder_panel_wrap)
-
-	var ladder_margin := MarginContainer.new()
-	ladder_margin.add_theme_constant_override("margin_left", 16)
-	ladder_panel_wrap.add_child(ladder_margin)
-
-	var ladder_panel := PanelContainer.new()
-	ladder_panel.custom_minimum_size = Vector2(205, 0)
-	ladder_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.07, 0.16, 0.90), Color(0.3, 0.45, 0.65, 0.45), 14, 2))
-	ladder_margin.add_child(ladder_panel)
-
-	var lcol := VBoxContainer.new()
-	lcol.add_theme_constant_override("separation", 5)
-	ladder_panel.add_child(lcol)
-
-	var ltitle := Label.new()
-	ltitle.text = "ESCADA PROGRESSIVA"
-	ltitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ltitle.add_theme_font_size_override("font_size", 11)
-	ltitle.add_theme_color_override("font_color", Color("#facc15"))
-	lcol.add_child(ltitle)
-
-	ladder_vbox = VBoxContainer.new()
-	ladder_vbox.add_theme_constant_override("separation", 4)
-	lcol.add_child(ladder_vbox)
-
-	var q_wrap := VBoxContainer.new()
-	q_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	q_wrap.alignment = BoxContainer.ALIGNMENT_END
-	q_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hbox.add_child(q_wrap)
-
-	var q_margin := MarginContainer.new()
-	q_margin.add_theme_constant_override("margin_left", 14)
-	q_margin.add_theme_constant_override("margin_right", 22)
-	q_margin.add_theme_constant_override("margin_bottom", 6)
-	q_wrap.add_child(q_margin)
-
-	var q_panel := PanelContainer.new()
-	q_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.14, 0.93), Color("#21c25e"), 16, 2))
-	q_margin.add_child(q_panel)
+	# =========================================================================
+	# METADE ESQUERDA (47% DA TELA): PAINEL TV SHOW DO MILHÃO / PICPAY
+	# =========================================================================
+	var left_bg := PanelContainer.new()
+	left_bg.anchor_left = 0.0
+	left_bg.anchor_right = 0.47
+	left_bg.anchor_top = 0.0
+	left_bg.anchor_bottom = 1.0
+	left_bg.offset_left = 0.0
+	left_bg.offset_right = 0.0
+	left_bg.offset_top = 0.0
+	left_bg.offset_bottom = 0.0
+	var bg_st := StyleBoxFlat.new()
+	bg_st.bg_color = Color(0.03, 0.09, 0.06, 0.90)
+	bg_st.border_color = Color("#16a34a")
+	bg_st.border_width_right = 3
+	bg_st.content_margin_left = 20
+	bg_st.content_margin_right = 20
+	bg_st.content_margin_top = 12
+	bg_st.content_margin_bottom = 12
+	left_bg.add_theme_stylebox_override("panel", bg_st)
+	game_hud.add_child(left_bg)
 
 	var qcol := VBoxContainer.new()
-	qcol.add_theme_constant_override("separation", 9)
-	q_panel.add_child(qcol)
+	qcol.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	qcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	qcol.add_theme_constant_override("separation", 10)
+	left_bg.add_child(qcol)
 
-	var top_meta := HBoxContainer.new()
-	top_meta.add_theme_constant_override("separation", 10)
-	qcol.add_child(top_meta)
+	# --- Cabeçalho Logo TV SHOW DO BUIU + Categoria / Dificuldade / Ler ---
+	var brand_row := HBoxContainer.new()
+	brand_row.add_theme_constant_override("separation", 10)
+	qcol.add_child(brand_row)
 
-	lbl_active_player = Label.new()
-	lbl_active_player.add_theme_font_size_override("font_size", 14)
-	lbl_active_player.add_theme_color_override("font_color", Color("#fef08a"))
-	top_meta.add_child(lbl_active_player)
+	var logo_pill := PanelContainer.new()
+	logo_pill.add_theme_stylebox_override("panel", _make_panel_style(Color("#064e3b"), Color("#4ade80"), 10, 2))
+	brand_row.add_child(logo_pill)
 
-	var msp := Control.new()
-	msp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_meta.add_child(msp)
+	var logo_lbl := Label.new()
+	logo_lbl.text = " ★ SHOW DO BUIU "
+	logo_lbl.add_theme_font_size_override("font_size", 17)
+	logo_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+	logo_pill.add_child(logo_lbl)
+
+	var bsp_top := Control.new()
+	bsp_top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brand_row.add_child(bsp_top)
 
 	lbl_diff_badge = Label.new()
-	lbl_diff_badge.add_theme_font_size_override("font_size", 13)
-	top_meta.add_child(lbl_diff_badge)
-
-	lbl_q_meta = Label.new()
-	lbl_q_meta.add_theme_font_size_override("font_size", 13)
-	lbl_q_meta.add_theme_color_override("font_color", Color("#93c5fd"))
-	top_meta.add_child(lbl_q_meta)
-
-	btn_read_opts = Button.new()
-	btn_read_opts.text = "🔊 Ler Opções"
-	_style_button(btn_read_opts, Color("#0f2442"), Color("#193966"), Color("#38bdf8"), Color("#e0f2fe"), 11)
-	btn_read_opts.pressed.connect(_on_read_question_and_options)
-	top_meta.add_child(btn_read_opts)
+	lbl_diff_badge.add_theme_font_size_override("font_size", 12)
+	brand_row.add_child(lbl_diff_badge)
 
 	lbl_timer = Label.new()
 	lbl_timer.visible = false
 	lbl_timer.add_theme_font_size_override("font_size", 15)
 	lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
-	top_meta.add_child(lbl_timer)
+	brand_row.add_child(lbl_timer)
 
+	btn_read_opts = Button.new()
+	btn_read_opts.text = "🔊 Ler"
+	_style_button(btn_read_opts, Color("#0f2442"), Color("#193966"), Color("#38bdf8"), Color("#e0f2fe"), 11)
+	btn_read_opts.pressed.connect(_on_read_question_and_options)
+	brand_row.add_child(btn_read_opts)
+
+	# --- Sub-meta (participante + categoria) ---
+	var sub_meta := HBoxContainer.new()
+	sub_meta.add_theme_constant_override("separation", 8)
+	qcol.add_child(sub_meta)
+
+	lbl_active_player = Label.new()
+	lbl_active_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_active_player.clip_text = true
+	lbl_active_player.add_theme_font_size_override("font_size", 12)
+	lbl_active_player.add_theme_color_override("font_color", Color("#86efac"))
+	sub_meta.add_child(lbl_active_player)
+
+	lbl_q_meta = Label.new()
+	lbl_q_meta.add_theme_font_size_override("font_size", 12)
+	lbl_q_meta.add_theme_color_override("font_color", Color("#93c5fd"))
+	sub_meta.add_child(lbl_q_meta)
+
+	# --- Escada Progressiva Horizontal Compacta (7 degraus) ---
+	ladder_panel_wrap = PanelContainer.new()
+	ladder_panel_wrap.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.04, 0.85), Color(0.15, 0.55, 0.30, 0.55), 8, 1))
+	qcol.add_child(ladder_panel_wrap)
+
+	ladder_vbox = HBoxContainer.new()
+	ladder_vbox.add_theme_constant_override("separation", 4)
+	ladder_panel_wrap.add_child(ladder_vbox)
+
+	# --- Faixa Verde Vibrante da Pergunta (Estilo PicPay Show do Milhão!) ---
+	var q_banner := PanelContainer.new()
+	var qb_st := StyleBoxFlat.new()
+	qb_st.bg_color = Color("#00a642")
+	qb_st.border_color = Color("#86efac")
+	qb_st.set_border_width_all(2)
+	qb_st.set_corner_radius_all(10)
+	qb_st.content_margin_left = 18
+	qb_st.content_margin_right = 18
+	qb_st.content_margin_top = 14
+	qb_st.content_margin_bottom = 14
+	qb_st.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	qb_st.shadow_size = 8
+	q_banner.add_theme_stylebox_override("panel", qb_st)
+	qcol.add_child(q_banner)
+
+	lbl_question = Label.new()
+	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_question.custom_minimum_size = Vector2(0, 62)
+	lbl_question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_question.add_theme_font_size_override("font_size", 20)
+	lbl_question.add_theme_color_override("font_color", Color.WHITE)
+	lbl_question.add_theme_color_override("font_shadow_color", Color(0.0, 0.18, 0.06, 0.85))
+	lbl_question.add_theme_constant_override("shadow_offset_y", 2)
+	q_banner.add_child(lbl_question)
+
+	# --- Banners opcionais (Universitários / Explicação) ---
 	univ_banner = PanelContainer.new()
 	univ_banner.visible = false
-	univ_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.22, 0.18, 0.90), Color("#34d399"), 10, 1))
+	univ_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.22, 0.16, 0.94), Color("#34d399"), 8, 1))
 	qcol.add_child(univ_banner)
 
 	lbl_univ_banner = Label.new()
 	lbl_univ_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_univ_banner.add_theme_font_size_override("font_size", 13)
+	lbl_univ_banner.add_theme_font_size_override("font_size", 12)
 	lbl_univ_banner.add_theme_color_override("font_color", Color("#d1fae5"))
 	univ_banner.add_child(lbl_univ_banner)
 
 	explanation_banner = PanelContainer.new()
 	explanation_banner.visible = false
-	explanation_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.10, 0.14, 0.26, 0.95), Color("#facc15"), 10, 2))
+	explanation_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.12, 0.22, 0.96), Color("#facc15"), 8, 2))
 	qcol.add_child(explanation_banner)
 
 	lbl_explanation_banner = Label.new()
 	lbl_explanation_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_explanation_banner.add_theme_font_size_override("font_size", 14)
+	lbl_explanation_banner.add_theme_font_size_override("font_size", 13)
 	lbl_explanation_banner.add_theme_color_override("font_color", Color("#fef9c3"))
 	explanation_banner.add_child(lbl_explanation_banner)
 
-	lbl_question = Label.new()
-	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_question.add_theme_font_size_override("font_size", 21)
-	lbl_question.add_theme_color_override("font_color", Color.WHITE)
-	qcol.add_child(lbl_question)
-
-	var opts_grid := GridContainer.new()
-	opts_grid.columns = 2
-	opts_grid.add_theme_constant_override("h_separation", 10)
-	opts_grid.add_theme_constant_override("v_separation", 8)
-	qcol.add_child(opts_grid)
+	# --- 4 Barras Azuis Empilhadas (1, 2, 3, 4) Estilo TV Show do Milhão ---
+	var opts_col := VBoxContainer.new()
+	opts_col.add_theme_constant_override("separation", 8)
+	qcol.add_child(opts_col)
 
 	opt_buttons.clear()
+	opt_num_labels.clear()
 	for i in range(4):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 0)
+		opts_col.add_child(row)
+
+		var num_box := PanelContainer.new()
+		num_box.custom_minimum_size = Vector2(54, 52)
+		var nb_st := StyleBoxFlat.new()
+		nb_st.bg_color = Color("#081426")
+		nb_st.border_color = Color("#38bdf8")
+		nb_st.border_width_left = 3
+		nb_st.border_width_top = 1
+		nb_st.border_width_bottom = 1
+		nb_st.border_width_right = 3
+		nb_st.corner_radius_top_left = 6
+		nb_st.corner_radius_bottom_left = 6
+		num_box.add_theme_stylebox_override("panel", nb_st)
+		row.add_child(num_box)
+
+		var nlbl := Label.new()
+		nlbl.text = str(i + 1)
+		nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		nlbl.add_theme_font_size_override("font_size", 24)
+		nlbl.add_theme_color_override("font_color", Color("#3b82f6"))
+		num_box.add_child(nlbl)
+		opt_num_labels.append(nlbl)
+
 		var b := Button.new()
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 46)
-		_style_button(b, Color("#0d1e40"), Color("#123952"), Color("#475569"), Color.WHITE, 16)
+		b.custom_minimum_size = Vector2(0, 52)
+		b.clip_text = true
+		_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
 		var opt_cap := i
 		b.pressed.connect(func(): _on_option_clicked(opt_cap))
-		opts_grid.add_child(b)
+		row.add_child(b)
 		opt_buttons.append(b)
 
-	stakes_footer_row = HBoxContainer.new()
-	(stakes_footer_row as HBoxContainer).add_theme_constant_override("separation", 9)
+	# --- 3 Caixas Verdes Clássicas (ERRAR | PARAR | ACERTAR) + Ajudas ---
+	stakes_footer_row = VBoxContainer.new()
+	(stakes_footer_row as VBoxContainer).add_theme_constant_override("separation", 10)
 	qcol.add_child(stakes_footer_row)
 
-	lbl_val_hit = _make_mini_stake(stakes_footer_row as HBoxContainer, "SE ACERTAR", Color("#4ade80"))
-	lbl_val_stop = _make_mini_stake(stakes_footer_row as HBoxContainer, "SE PARAR", Color("#facc15"))
-	lbl_val_err = _make_mini_stake(stakes_footer_row as HBoxContainer, "SE ERRAR", Color("#f87171"))
+	stakes_boxes_row = HBoxContainer.new()
+	(stakes_boxes_row as HBoxContainer).add_theme_constant_override("separation", 14)
+	(stakes_boxes_row as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
+	stakes_footer_row.add_child(stakes_boxes_row)
 
-	var bsp := Control.new()
-	bsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stakes_footer_row.add_child(bsp)
+	lbl_val_err = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "ERRAR", Color("#22c55e"))
+	lbl_val_stop = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "PARAR", Color("#22c55e"))
+	lbl_val_hit = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "ACERTAR", Color("#4ade80"))
+
+	var helps_row := HBoxContainer.new()
+	helps_row.add_theme_constant_override("separation", 6)
+	stakes_footer_row.add_child(helps_row)
 
 	btn_univ = Button.new()
-	btn_univ.text = "🎓 Universitários (6 VIPs)"
-	_style_button(btn_univ, Color("#0e2444"), Color("#153a66"), Color("#38bdf8"), Color("#e0f2fe"), 13)
+	btn_univ.text = "🎓 Universitários"
+	btn_univ.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_univ, Color("#0a241a"), Color("#11402e"), Color("#34d399"), Color("#d1fae5"), 12)
 	btn_univ.pressed.connect(_open_universitarios)
-	stakes_footer_row.add_child(btn_univ)
+	helps_row.add_child(btn_univ)
 
 	btn_cards = Button.new()
 	btn_cards.text = "🃏 Cartas"
-	_style_button(btn_cards, Color("#0e2444"), Color("#153a66"), Color("#38bdf8"), Color("#e0f2fe"), 13)
+	btn_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_cards, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 12)
 	btn_cards.pressed.connect(_open_cartas)
-	stakes_footer_row.add_child(btn_cards)
+	helps_row.add_child(btn_cards)
 
 	btn_skip = Button.new()
 	btn_skip.text = "⏭ Pular (2)"
-	_style_button(btn_skip, Color("#0e2444"), Color("#153a66"), Color("#38bdf8"), Color("#e0f2fe"), 13)
+	btn_skip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_skip, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 12)
 	btn_skip.pressed.connect(_use_skip)
-	stakes_footer_row.add_child(btn_skip)
+	helps_row.add_child(btn_skip)
 
 	btn_stop = Button.new()
 	btn_stop.text = "💰 Parar"
-	_style_button(btn_stop, Color("#4c2b0a"), Color("#713f12"), Color("#facc15"), Color("#fef08a"), 13)
+	btn_stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_stop, Color("#4c2b0a"), Color("#713f12"), Color("#facc15"), Color("#fef08a"), 12)
 	btn_stop.pressed.connect(_confirm_stop)
-	stakes_footer_row.add_child(btn_stop)
+	helps_row.add_child(btn_stop)
+
+	# =========================================================================
+	# METADE DIREITA (53% ABERTA PRO 3D!): CRACHÁ DE LAPELA TV ([3] ESSENCY)
+	# =========================================================================
+	var right_zone := Control.new()
+	right_zone.anchor_left = 0.47
+	right_zone.anchor_right = 1.0
+	right_zone.anchor_top = 0.0
+	right_zone.anchor_bottom = 1.0
+	right_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game_hud.add_child(right_zone)
+
+	tv_lapel_badge = PanelContainer.new()
+	tv_lapel_badge.anchor_left = 0.14
+	tv_lapel_badge.anchor_right = 0.14
+	tv_lapel_badge.anchor_top = 0.80
+	tv_lapel_badge.anchor_bottom = 0.80
+	tv_lapel_badge.offset_right = 230.0
+	tv_lapel_badge.offset_bottom = 48.0
+	tv_lapel_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lap_st := StyleBoxFlat.new()
+	lap_st.bg_color = Color(0.05, 0.07, 0.11, 0.92)
+	lap_st.border_color = Color("#4ade80")
+	lap_st.set_border_width_all(2)
+	lap_st.set_corner_radius_all(6)
+	lap_st.content_margin_left = 6
+	lap_st.content_margin_right = 14
+	lap_st.content_margin_top = 5
+	lap_st.content_margin_bottom = 5
+	tv_lapel_badge.add_theme_stylebox_override("panel", lap_st)
+	right_zone.add_child(tv_lapel_badge)
+
+	var lap_row := HBoxContainer.new()
+	lap_row.add_theme_constant_override("separation", 10)
+	lap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv_lapel_badge.add_child(lap_row)
+
+	var num_pill := PanelContainer.new()
+	num_pill.custom_minimum_size = Vector2(36, 34)
+	num_pill.add_theme_stylebox_override("panel", _make_panel_style(Color("#059669"), Color("#86efac"), 4, 2))
+	lap_row.add_child(num_pill)
+
+	lbl_lapel_num = Label.new()
+	lbl_lapel_num.text = "1"
+	lbl_lapel_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_lapel_num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_lapel_num.add_theme_font_size_override("font_size", 18)
+	lbl_lapel_num.add_theme_color_override("font_color", Color.WHITE)
+	num_pill.add_child(lbl_lapel_num)
+
+	lbl_lapel_name = Label.new()
+	lbl_lapel_name.text = "BUIU"
+	lbl_lapel_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_lapel_name.add_theme_font_size_override("font_size", 18)
+	lbl_lapel_name.add_theme_color_override("font_color", Color.WHITE)
+	lap_row.add_child(lbl_lapel_name)
 
 
-func _make_mini_stake(parent: HBoxContainer, title: String, col: Color) -> Label:
+func _style_tv_option_button(btn: Button, bg: Color, hover: Color, border: Color, text_col: Color) -> void:
+	for st_name in ["normal", "hover", "pressed", "disabled"]:
+		var st := StyleBoxFlat.new()
+		st.bg_color = bg if st_name == "normal" else (hover if st_name == "hover" else (bg.darkened(0.18) if st_name == "pressed" else Color(0.06, 0.09, 0.14, 0.35)))
+		st.border_color = border if st_name != "disabled" else Color(0.25, 0.30, 0.38, 0.25)
+		st.border_width_top = 1
+		st.border_width_bottom = 1
+		st.border_width_right = 2
+		st.corner_radius_top_right = 6
+		st.corner_radius_bottom_right = 6
+		st.content_margin_left = 14
+		st.content_margin_right = 12
+		st.content_margin_top = 8
+		st.content_margin_bottom = 8
+		btn.add_theme_stylebox_override(st_name, st)
+	btn.add_theme_font_size_override("font_size", 16)
+	btn.add_theme_color_override("font_color", text_col)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color("#fef08a"))
+	btn.add_theme_color_override("font_disabled_color", Color(0.55, 0.62, 0.72, 0.55))
+
+
+func _make_tv_stake_box(parent: HBoxContainer, caption: String, border_col: Color) -> Label:
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 4)
+	parent.add_child(col)
+
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.09, 0.19, 0.9), col, 9, 1))
-	parent.add_child(p)
-	var vb := VBoxContainer.new()
-	p.add_child(vb)
-	var t := Label.new()
-	t.text = title
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 10)
-	t.add_theme_color_override("font_color", col)
-	vb.add_child(t)
+	p.custom_minimum_size = Vector2(0, 44)
+	p.add_theme_stylebox_override("panel", _make_panel_style(Color("#03130b"), border_col, 6, 2))
+	col.add_child(p)
+
 	var v := Label.new()
 	v.text = "R$ 0"
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_theme_font_size_override("font_size", 14)
+	v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	v.add_theme_font_size_override("font_size", 18)
 	v.add_theme_color_override("font_color", Color.WHITE)
-	vb.add_child(v)
+	p.add_child(v)
+
+	var t := Label.new()
+	t.text = caption
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_font_size_override("font_size", 12)
+	t.add_theme_color_override("font_color", Color("#e2e8f0"))
+	col.add_child(t)
 	return v
+
+
+func _sync_tv_lapel_badge(p_idx: int) -> void:
+	if tv_lapel_badge == null or p_idx < 0 or p_idx >= players.size():
+		return
+	var p: Dictionary = players[p_idx]
+	lbl_lapel_num.text = str(p_idx + 1)
+	lbl_lapel_name.text = str(p["name"]).to_upper()
+	tv_lapel_badge.visible = true
+
+
+func _focus_answer_closeup_on(p_idx: int) -> void:
+	if p_idx < 0 or p_idx >= chars.contestants.size():
+		return
+	var rig: Dictionary = chars.contestants[p_idx]
+	var c: Node3D = rig["container"]
+	cam_director.set_preset("answer_closeup", {
+		"actor_pos": c.global_position,
+		"actor_rot_y": c.rotation.y,
+		"is_motorized": bool(rig.get("is_motorized", false)),
+	})
+	_sync_tv_lapel_badge(p_idx)
 
 
 func _show_money_toast(msg: String, accent: Color = Color("#4ade80")) -> void:
@@ -1652,6 +1957,8 @@ func _get_leader_index() -> int:
 	var best_idx := -1
 	var best_val := 0
 	for i in range(players.size()):
+		if _is_player_host(i):
+			continue
 		var b := int(players[i]["balance"])
 		if b > best_val:
 			best_val = b
@@ -1675,8 +1982,9 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 	var leader_idx := _get_leader_index()
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
-		var disp_name: String = ("👑 " + str(p["name"])) if i == leader_idx else str(p["name"])
-		stage.update_vip_plaque(i, disp_name, int(p["balance"]), p["color"], i == highlight_idx)
+		var is_h := _is_player_host(i)
+		var disp_name: String = ("★ HOST: " + str(p["name"])) if is_h else (("👑 " + str(p["name"])) if i == leader_idx else str(p["name"]))
+		stage.update_vip_plaque(i, disp_name, int(p["balance"]), Color("#facc15") if is_h else p["color"], i == highlight_idx)
 	stage.highlight_vip_chair(highlight_idx)
 	_update_leader_crown()
 
@@ -1684,25 +1992,26 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 		c.queue_free()
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
+		var is_h := _is_player_host(i)
 		var chip := PanelContainer.new()
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var border_col: Color = Color("#facc15") if (i == highlight_idx or i == leader_idx) else p["color"]
-		chip.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.07, 0.16, 0.90), border_col, 9, 2 if i == highlight_idx else 1))
+		var border_col: Color = Color("#facc15") if (i == highlight_idx or i == leader_idx or is_h) else p["color"]
+		chip.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.09, 0.02, 0.92) if is_h else Color(0.03, 0.07, 0.16, 0.90), border_col, 9, 2 if (i == highlight_idx or is_h) else 1))
 		vip_strip.add_child(chip)
 
 		var hb := HBoxContainer.new()
 		chip.add_child(hb)
 		var nl := Label.new()
-		nl.text = "%s%s" % ["👑 " if i == leader_idx else "#%d " % (i + 1), p["name"]]
+		nl.text = ("★ " + str(p["name"])) if is_h else ("%s%s" % ["👑 " if i == leader_idx else "#%d " % (i + 1), p["name"]])
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nl.add_theme_font_size_override("font_size", 12)
-		nl.add_theme_color_override("font_color", Color("#fef08a") if i == leader_idx else Color.WHITE)
+		nl.add_theme_color_override("font_color", Color("#fef08a") if (i == leader_idx or is_h) else Color.WHITE)
 		hb.add_child(nl)
 
 		var ml := Label.new()
-		ml.text = GameConfig.format_money(int(p["balance"]))
+		ml.text = "HOST" if is_h else GameConfig.format_money(int(p["balance"]))
 		ml.add_theme_font_size_override("font_size", 12)
-		ml.add_theme_color_override("font_color", Color("#4ade80"))
+		ml.add_theme_color_override("font_color", Color("#facc15") if is_h else Color("#4ade80"))
 		hb.add_child(ml)
 
 
@@ -1985,6 +2294,8 @@ func _run_auditorium_opening(tok: int) -> void:
 	for i in range(players.size()):
 		if tok != _session_token or intro_skipped or phase != "intro":
 			break
+		if _is_player_host(i):
+			continue
 		var p: Dictionary = players[i]
 		var chair: Dictionary = stage.vip_chairs[i]
 		var bio: String = _get_player_bio(p)
@@ -2056,6 +2367,254 @@ func _get_random_categories(count: int = 4) -> Array[String]:
 	return cats.slice(0, min(count, cats.size()))
 
 
+func _get_all_categories() -> Array[String]:
+	var cat_map := {}
+	for q in questions:
+		cat_map[str(q["category"])] = true
+	var cats: Array[String] = []
+	for k in cat_map.keys():
+		cats.append(str(k))
+	cats.sort()
+	return cats
+
+
+func _draw_question_candidates(diff: String, count: int = 4, category_filter: String = "") -> Array:
+	var pool: Array = []
+	for q in questions:
+		if used_q_ids.has(q["id"]):
+			continue
+		if not category_filter.is_empty() and category_filter != "Todas" and str(q["category"]) != category_filter:
+			continue
+		if not diff.is_empty() and str(q["difficulty"]) != diff:
+			continue
+		pool.append(q)
+	if pool.size() < count and not category_filter.is_empty() and category_filter != "Todas":
+		for q in questions:
+			if not used_q_ids.has(q["id"]) and str(q["category"]) == category_filter and not pool.has(q):
+				pool.append(q)
+	if pool.size() < count and not diff.is_empty():
+		for q in questions:
+			if not used_q_ids.has(q["id"]) and str(q["difficulty"]) == diff and not pool.has(q):
+				pool.append(q)
+	if pool.is_empty():
+		pool = questions.duplicate()
+	pool.shuffle()
+	return pool.slice(0, min(count, pool.size()))
+
+
+func _open_host_question_picker_modal(diff_tier: String, target_name: String, prize_label: String, tok: int, custom_mode: bool = false) -> void:
+	if tok != _session_token:
+		return
+	var host_name := _get_host_name()
+	_clear_modal()
+	_add_modal_title("★ PAINEL DO APRESENTADOR (%s)" % host_name.to_upper(), Color("#facc15"), 14)
+	_add_modal_title("Escolha a pergunta para %s • %s (Nível %s)" % [target_name, prize_label, diff_tier], Color.WHITE, 18)
+
+	if custom_mode:
+		_add_modal_title("✍️ ESCREVA SUA PRÓPRIA PERGUNTA PARA TROLLAR OU DESAFIAR!", Color("#86efac"), 13)
+		var q_edit := LineEdit.new()
+		q_edit.placeholder_text = "Digite o enunciado da pergunta..."
+		modal_box.add_child(q_edit)
+
+		var opt_edits: Array[LineEdit] = []
+		for i in range(4):
+			var oe := LineEdit.new()
+			oe.placeholder_text = "Alternativa %d..." % (i + 1)
+			modal_box.add_child(oe)
+			opt_edits.append(oe)
+
+		var ans_row := HBoxContainer.new()
+		ans_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		ans_row.add_theme_constant_override("separation", 8)
+		modal_box.add_child(ans_row)
+
+		var albl := Label.new()
+		albl.text = "Resposta correta:"
+		albl.add_theme_color_override("font_color", Color("#fef08a"))
+		ans_row.add_child(albl)
+
+		var ans_opt := OptionButton.new()
+		for i in range(4):
+			ans_opt.add_item("Opção %d" % (i + 1))
+		ans_row.add_child(ans_opt)
+
+		var err_lbl := Label.new()
+		err_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		err_lbl.add_theme_color_override("font_color", Color("#f87171"))
+		err_lbl.visible = false
+		modal_box.add_child(err_lbl)
+
+		var act_row := HBoxContainer.new()
+		act_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		act_row.add_theme_constant_override("separation", 10)
+		modal_box.add_child(act_row)
+
+		var btn_back := Button.new()
+		btn_back.text = "← Voltar às 4 Sugestões"
+		_style_button(btn_back, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 13)
+		btn_back.pressed.connect(func(): _open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false))
+		act_row.add_child(btn_back)
+
+		var btn_send := Button.new()
+		btn_send.text = "▶ LANÇAR PERGUNTA NO AR!"
+		_style_button(btn_send, Color("#16a34a"), Color("#22c55e"), Color("#86efac"), Color.WHITE, 14)
+		btn_send.pressed.connect(func():
+			var qt := q_edit.text.strip_edges()
+			var opts: Array = []
+			for oe in opt_edits:
+				opts.append(oe.text.strip_edges())
+			if qt.is_empty() or opts.has(""):
+				err_lbl.text = "Preencha a pergunta e todas as 4 alternativas!"
+				err_lbl.visible = true
+				return
+			var custom_q := {
+				"id": "custom_%d" % Time.get_ticks_msec(),
+				"category": "Pergunta do %s" % host_name,
+				"difficulty": diff_tier,
+				"question": qt,
+				"options": opts,
+				"answer": ans_opt.selected,
+				"explanation": "Pergunta especial escolhida ao vivo por %s!" % host_name,
+			}
+			_close_modal()
+			host_question_picked.emit(custom_q)
+		)
+		act_row.add_child(btn_send)
+		_show_modal_animated()
+		return
+
+	# Barra de filtro por categoria + spoiler
+	var filter_row := HBoxContainer.new()
+	filter_row.add_theme_constant_override("separation", 8)
+	modal_box.add_child(filter_row)
+
+	var flbl := Label.new()
+	flbl.text = "Categoria:"
+	flbl.add_theme_font_size_override("font_size", 12)
+	flbl.add_theme_color_override("font_color", Color("#93c5fd"))
+	filter_row.add_child(flbl)
+
+	var cat_opt := OptionButton.new()
+	cat_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var all_cats: Array[String] = ["Todas"]
+	all_cats.append_array(_get_all_categories())
+	for ci in range(all_cats.size()):
+		cat_opt.add_item(all_cats[ci])
+		if all_cats[ci] == _host_picker_cat:
+			cat_opt.selected = ci
+	cat_opt.item_selected.connect(func(ci: int):
+		_host_picker_cat = all_cats[ci]
+		narrator.play_sfx("ui_click")
+		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
+	)
+	filter_row.add_child(cat_opt)
+
+	var btn_sp := Button.new()
+	btn_sp.text = "👁 Gabarito: ON" if _host_picker_spoiler else "🙈 Gabarito: Oculto"
+	_style_button(btn_sp, Color("#78350f") if _host_picker_spoiler else Color("#0f172a"), Color("#1e293b"), Color("#facc15") if _host_picker_spoiler else Color("#475569"), Color.WHITE, 12)
+	btn_sp.pressed.connect(func():
+		_host_picker_spoiler = not _host_picker_spoiler
+		narrator.play_sfx("ui_click")
+		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
+	)
+	filter_row.add_child(btn_sp)
+
+	var candidates: Array = _draw_question_candidates(diff_tier, 4, _host_picker_cat)
+	for cand in candidates:
+		var qdict: Dictionary = cand
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.10, 0.18, 0.94), Color("#2563eb"), 10, 1))
+		modal_box.add_child(card)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 2)
+		row.add_child(info)
+
+		var meta_l := Label.new()
+		meta_l.text = "● %s  •  Nível %s" % [str(qdict["category"]).to_upper(), str(qdict["difficulty"])]
+		meta_l.add_theme_font_size_override("font_size", 11)
+		meta_l.add_theme_color_override("font_color", GameConfig.get_difficulty_color(str(qdict["difficulty"])))
+		info.add_child(meta_l)
+
+		var q_l := Label.new()
+		q_l.text = str(qdict["question"])
+		q_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		q_l.add_theme_font_size_override("font_size", 13)
+		q_l.add_theme_color_override("font_color", Color.WHITE)
+		info.add_child(q_l)
+
+		if _host_picker_spoiler:
+			var ans_i: int = int(qdict["answer"])
+			var sp_l := Label.new()
+			sp_l.text = "✅ Resposta: %d) %s" % [ans_i + 1, str(qdict["options"][ans_i])]
+			sp_l.add_theme_font_size_override("font_size", 11)
+			sp_l.add_theme_color_override("font_color", Color("#4ade80"))
+			info.add_child(sp_l)
+
+		var pick_btn := Button.new()
+		pick_btn.text = "▶ Perguntar"
+		pick_btn.custom_minimum_size = Vector2(118, 42)
+		_style_button(pick_btn, Color("#059669"), Color("#10b981"), Color("#86efac"), Color.WHITE, 13)
+		pick_btn.pressed.connect(func():
+			used_q_ids[qdict["id"]] = true
+			narrator.play_sfx("select")
+			_close_modal()
+			host_question_picked.emit(qdict)
+		)
+		row.add_child(pick_btn)
+
+	var bot_row := HBoxContainer.new()
+	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_row.add_theme_constant_override("separation", 8)
+	modal_box.add_child(bot_row)
+
+	var btn_reroll := Button.new()
+	btn_reroll.text = "🎲 Sortear Outras 4"
+	_style_button(btn_reroll, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
+	btn_reroll.pressed.connect(func():
+		narrator.play_sfx("ui_click")
+		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
+	)
+	bot_row.add_child(btn_reroll)
+
+	var btn_custom := Button.new()
+	btn_custom.text = "✍️ Criar Pergunta Própria"
+	_style_button(btn_custom, Color("#241242"), Color("#3b1d6b"), Color("#c084fc"), Color("#f3e8ff"), 12)
+	btn_custom.pressed.connect(func():
+		narrator.play_sfx("ui_click")
+		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, true)
+	)
+	bot_row.add_child(btn_custom)
+
+	var btn_rand := Button.new()
+	btn_rand.text = "⚡ Aleatória"
+	_style_button(btn_rand, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
+	btn_rand.pressed.connect(func():
+		var rq := _draw_question(diff_tier, "" if _host_picker_cat == "Todas" else _host_picker_cat)
+		narrator.play_sfx("select")
+		_close_modal()
+		host_question_picked.emit(rq)
+	)
+	bot_row.add_child(btn_rand)
+
+	_show_modal_animated()
+
+
+func _await_host_picked_question(diff_tier: String, target_name: String, prize_label: String, tok: int) -> Dictionary:
+	phase = "host_pick"
+	game_hud.visible = false
+	cam_director.set_preset("host_close")
+	chars.trigger_host_gesture("pointing_forward", 1.8)
+	_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
+	var picked: Dictionary = await host_question_picked
+	return picked
+
+
 # =============================================================================
 # MINIGAME 1: SHOW DO BUIU (ESCADA PROGRESSIVA ATÉ R$ 1.000.000)
 # =============================================================================
@@ -2064,6 +2623,8 @@ func _start_player_turn(p_idx: int, tok: int = -1) -> void:
 		tok = _session_token
 	if tok != _session_token:
 		return
+	while p_idx < players.size() and _is_player_host(p_idx):
+		p_idx += 1
 	if p_idx >= players.size():
 		if season_mode:
 			await _show_season_scoreboard(2, tok)
@@ -2096,7 +2657,7 @@ func _start_player_turn(p_idx: int, tok: int = -1) -> void:
 
 	var is_mot: bool = GameConfig.is_motorized_avatar(str(p.get("avatar_id", "")))
 	var call_line := "Pode acelerar da posição VIP número %d direto até o centro do palco! É a sua vez no Show do Buiu, %s!" % [p_idx + 1, p["name"]] if is_mot else "Pode levantar da cadeira VIP número %d e caminhar até a cadeira quente! É a sua vez no Show do Buiu, %s!" % [p_idx + 1, p["name"]]
-	narrator.speak(call_line, "BUIU", "hype")
+	narrator.speak(call_line, _get_host_name().to_upper(), "hype")
 
 	await get_tree().create_timer(0.55).timeout
 	if tok != _session_token or phase != "walking_in":
@@ -2121,7 +2682,12 @@ func _present_current_question(tok: int = -1) -> void:
 	timer_active = false
 	var p: Dictionary = players[active_idx]
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
-	current_q = _draw_question(step["difficulty"])
+	if host_picks_questions:
+		current_q = await _await_host_picked_question(step["difficulty"], str(p["name"]), str(step["label"]), tok)
+		if tok != _session_token or current_q.is_empty():
+			return
+	else:
+		current_q = _draw_question(step["difficulty"])
 	selected_opt = -1
 	eliminated_opts.clear()
 	univ_votes.clear()
@@ -2133,7 +2699,7 @@ func _present_current_question(tok: int = -1) -> void:
 	var is_mil := bool(step["is_million"])
 	stage.set_mood("million" if is_mil else ("tension" if ladder_idx >= 4 else "studio"))
 	narrator.set_bgm_mood("million" if is_mil else ("tension" if ladder_idx >= 4 else "studio"))
-	cam_director.set_preset("duel")
+	_focus_answer_closeup_on(active_idx)
 	stage.led_wall.show_question(
 		p["name"],
 		current_q["category"],
@@ -2166,7 +2732,7 @@ func _present_current_question(tok: int = -1) -> void:
 		intro_p = "Agora o nível apertou, %s! Pergunta difícil valendo %s!" % [p["name"], GameConfig.format_money(int(step["hit"]))]
 	else:
 		intro_p = "Valendo %s, %s!" % [GameConfig.format_money(int(step["hit"])), p["name"]]
-	narrator.speak("%s %s" % [intro_p, current_q["question"]], "BUIU", "tension" if ladder_idx >= 4 else "normal")
+	narrator.speak("%s %s" % [intro_p, current_q["question"]], _get_host_name().to_upper(), "tension" if ladder_idx >= 4 else "normal")
 
 	if bool(p["is_bot"]):
 		await get_tree().create_timer(2.0).timeout
@@ -2185,53 +2751,55 @@ func _render_question_hud() -> void:
 	var p: Dictionary = players[active_idx]
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
 	var diff_str: String = str(step["difficulty"])
+	_sync_tv_lapel_badge(active_idx)
 
 	for c in ladder_vbox.get_children():
 		c.queue_free()
-	for i in range(GameConfig.PRIZE_LADDER.size() - 1, -1, -1):
+	for i in range(GameConfig.PRIZE_LADDER.size()):
 		var rung: Dictionary = GameConfig.PRIZE_LADDER[i]
 		var box := PanelContainer.new()
-		var bg := Color(0.06, 0.11, 0.22, 0.8)
-		var brd := Color(0.25, 0.32, 0.45, 0.4)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var bg := Color(0.05, 0.11, 0.08, 0.85)
+		var brd := Color(0.18, 0.38, 0.26, 0.5)
 		var tcol := Color("#94a3b8")
 		if i == ladder_idx:
-			bg = Color(0.18, 0.32, 0.18, 0.95)
+			bg = Color("#15803d")
 			brd = Color("#facc15")
 			tcol = Color.WHITE
 		elif i < ladder_idx:
-			bg = Color(0.07, 0.22, 0.16, 0.8)
+			bg = Color(0.06, 0.24, 0.14, 0.9)
 			tcol = Color("#86efac")
-		box.add_theme_stylebox_override("panel", _make_panel_style(bg, brd, 7, 1))
+		box.add_theme_stylebox_override("panel", _make_panel_style(bg, brd, 6, 2 if i == ladder_idx else 1))
 		ladder_vbox.add_child(box)
 
 		var lbl := Label.new()
-		lbl.text = "#%d %s (%s)" % [int(rung["step"]), rung["label"], rung["difficulty"]]
-		lbl.add_theme_font_size_override("font_size", 11)
-		lbl.add_theme_color_override("font_color", Color("#facc15") if bool(rung["is_million"]) else tcol)
+		lbl.text = GameConfig.format_tv_stake(int(rung["hit"]))
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", Color("#fef08a") if bool(rung["is_million"]) else tcol)
 		box.add_child(lbl)
 
-	lbl_active_player.text = "● %s  •  Garantido se parar: %s  •  Cofre VIP: %s" % [
+	lbl_active_player.text = "● %s  •  Cofre VIP: %s" % [
 		p["name"],
-		GameConfig.format_money(int(step["stop"])),
 		GameConfig.format_money(int(p["balance"])),
 	]
 	lbl_diff_badge.text = "● NÍVEL %s" % diff_str.to_upper()
 	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(diff_str))
-	lbl_q_meta.text = "%s  •  Pergunta %d/%d" % [current_q["category"], int(step["step"]), GameConfig.PRIZE_LADDER.size()]
-	lbl_question.text = current_q["question"]
+	lbl_q_meta.text = "%s  •  %d/%d" % [current_q["category"], int(step["step"]), GameConfig.PRIZE_LADDER.size()]
+	lbl_question.text = str(current_q["question"]).to_upper()
 
-	lbl_val_hit.text = GameConfig.format_money(int(step["hit"]))
-	lbl_val_stop.text = GameConfig.format_money(int(step["stop"]))
-	lbl_val_err.text = GameConfig.format_money(int(step["err"]))
+	lbl_val_hit.text = GameConfig.format_tv_stake(int(step["hit"]))
+	lbl_val_stop.text = GameConfig.format_tv_stake(int(step["stop"]))
+	lbl_val_err.text = GameConfig.format_tv_stake(int(step["err"]))
 
 	if not univ_votes.is_empty():
 		var parts: Array[String] = []
 		for v in univ_votes:
 			var fp: Dictionary = players[int(v["player_idx"])]
-			parts.append("%s: %s" % [fp["name"], GameConfig.LETTERS[int(v["opt_idx"])]])
-		lbl_univ_banner.text = "🎓 Universitários (bônus 20%% = +%s se acertarem!):  %s" % [
+			parts.append("%s: %d" % [fp["name"], int(v["opt_idx"]) + 1])
+		lbl_univ_banner.text = "🎓 Universitários (+%s): %s" % [
 			GameConfig.format_money(GameConfig.get_universitarios_bonus(step)),
-			"   |   ".join(parts),
+			"  |  ".join(parts),
 		]
 		univ_banner.visible = true
 	else:
@@ -2240,15 +2808,17 @@ func _render_question_hud() -> void:
 	var opts: Array = current_q["options"]
 	for i in range(4):
 		var b := opt_buttons[i]
-		b.text = "  %s)  %s" % [GameConfig.LETTERS[i], str(opts[i])]
+		b.text = str(opts[i]).to_upper()
 		var is_elim := eliminated_opts.has(i)
 		b.disabled = is_elim
+		if i < opt_num_labels.size():
+			opt_num_labels[i].add_theme_color_override("font_color", Color(0.35, 0.4, 0.48, 0.45) if is_elim else (Color("#facc15") if i == selected_opt else Color("#3b82f6")))
 		if is_elim:
-			_style_button(b, Color(0.06, 0.08, 0.14, 0.3), Color(0.06, 0.08, 0.14, 0.3), Color(0.25, 0.3, 0.35, 0.25), Color(0.5, 0.55, 0.6, 0.4), 16)
+			_style_tv_option_button(b, Color(0.06, 0.08, 0.14, 0.3), Color(0.06, 0.08, 0.14, 0.3), Color(0.25, 0.3, 0.35, 0.25), Color(0.5, 0.55, 0.6, 0.4))
 		elif i == selected_opt:
-			_style_button(b, Color("#713f12"), Color("#854d0e"), Color("#facc15"), Color("#fef08a"), 16)
+			_style_tv_option_button(b, Color("#b45309"), Color("#d97706"), Color("#facc15"), Color("#fef08a"))
 		else:
-			_style_button(b, Color("#0d1e40"), Color("#123952"), Color("#475569"), Color.WHITE, 16)
+			_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
 
 	var is_mil := bool(step["is_million"])
 	btn_univ.disabled = bool(p["used_univ"]) or is_mil
@@ -2256,7 +2826,7 @@ func _render_question_hud() -> void:
 	btn_skip.disabled = int(p["skips_left"]) <= 0 or is_mil
 	btn_skip.text = "⏭ Pular (%d)" % int(p["skips_left"])
 	btn_stop.disabled = int(step["stop"]) <= 0
-	btn_stop.text = "💰 Parar (%s)" % GameConfig.format_money(int(step["stop"]))
+	btn_stop.text = "💰 Parar"
 
 
 func _on_option_clicked(opt_idx: int) -> void:
@@ -2274,11 +2844,13 @@ func _on_option_clicked(opt_idx: int) -> void:
 	narrator.play_sfx("suspense")
 	narrator.set_bgm_mood("tension")
 	stage.set_mood("tension")
-	cam_director.set_preset("tension")
+	_focus_answer_closeup_on(active_idx)
 	_render_question_hud()
 
+	var opt_num := opt_idx + 1
 	var letter: String = GameConfig.LETTERS[opt_idx]
 	var choice_text: String = str(current_q["options"][opt_idx])
+	var host_name := _get_host_name()
 
 	var on_yes := func():
 		_close_modal()
@@ -2290,15 +2862,15 @@ func _on_option_clicked(opt_idx: int) -> void:
 		var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
 		stage.set_mood("million" if bool(step["is_million"]) else "studio")
 		narrator.set_bgm_mood("million" if bool(step["is_million"]) else "studio")
-		cam_director.set_preset("duel")
+		_focus_answer_closeup_on(active_idx)
 		_render_question_hud()
 
 	_confirm_yes_cb = on_yes
 	_confirm_no_cb = on_no
 
 	_clear_modal()
-	_add_modal_title("🎙️ CONFIRMAÇÃO OFICIAL DO BUIU", Color("#4ade80"), 14)
-	_add_modal_title("Você marcou a letra %s:" % letter, Color.WHITE, 22)
+	_add_modal_title("★ CONFIRMAÇÃO OFICIAL DO %s" % host_name.to_upper(), Color("#4ade80"), 14)
+	_add_modal_title("Você marcou a opção %d (%s):" % [opt_num, letter], Color.WHITE, 22)
 	_add_modal_title('"%s"' % choice_text, Color("#facc15"), 20)
 	_add_modal_title("Posso perguntar? Você tem certeza?", Color("#cbd5e1"), 16)
 
@@ -2321,7 +2893,7 @@ func _on_option_clicked(opt_idx: int) -> void:
 
 	_show_modal_animated()
 	chars.trigger_host_gesture("pointing_forward", 2.2)
-	narrator.speak("Letra %s, %s. Posso perguntar? Você tem certeza?" % [letter, choice_text], "BUIU", "tension")
+	narrator.speak("Opção %d, %s. Posso perguntar? Você tem certeza?" % [opt_num, choice_text], host_name.to_upper(), "tension")
 
 
 func _resolve_answer(chosen_idx: int) -> void:
@@ -2338,9 +2910,9 @@ func _resolve_answer(chosen_idx: int) -> void:
 		var b := opt_buttons[i]
 		b.disabled = true
 		if i == ans:
-			_style_button(b, Color("#065f46"), Color("#065f46"), Color("#34d399"), Color.WHITE, 16)
+			_style_tv_option_button(b, Color("#059669"), Color("#059669"), Color("#34d399"), Color.WHITE)
 		elif i == chosen_idx:
-			_style_button(b, Color("#7f1d1d"), Color("#7f1d1d"), Color("#f87171"), Color.WHITE, 16)
+			_style_tv_option_button(b, Color("#991b1b"), Color("#991b1b"), Color("#f87171"), Color.WHITE)
 
 	if is_correct:
 		p["correct_count"] = int(p["correct_count"]) + 1
@@ -2549,7 +3121,7 @@ func _open_universitarios() -> void:
 	var votes := {}
 	var friend_indices: Array[int] = []
 	for idx in range(players.size()):
-		if idx == active_idx:
+		if idx == active_idx or _is_player_host(idx):
 			continue
 		friend_indices.append(idx)
 		if bool(players[idx]["is_bot"]):
@@ -2561,7 +3133,7 @@ func _open_universitarios() -> void:
 		else:
 			votes[idx] = avail[0]
 
-	narrator.speak("Atenção, seis amigos nas cadeiras VIP! %s chamou os Universitários! Se acertar, cada amigo que indicar a resposta certa leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], "BUIU", "hype")
+	narrator.speak("Atenção, amigos nas cadeiras VIP! %s chamou os Universitários! Se acertar, cada amigo que indicar a resposta certa leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], _get_host_name().to_upper(), "hype")
 
 	_clear_modal()
 	_add_modal_title("🎓 UNIVERSITÁRIOS NAS CADEIRAS VIP", Color("#4ade80"), 14)
@@ -2590,7 +3162,7 @@ func _open_universitarios() -> void:
 			var grp_btns: Array[Button] = []
 			for oidx in avail:
 				var ob := Button.new()
-				ob.text = GameConfig.LETTERS[oidx]
+				ob.text = str(oidx + 1)
 				ob.custom_minimum_size = Vector2(38, 34)
 				_style_button(ob, Color("#21c25e") if votes[fidx] == oidx else Color("#1e293b"), Color("#334155"), Color("#475569"), Color("#022c22") if votes[fidx] == oidx else Color.WHITE, 14)
 				grp_btns.append(ob)
@@ -2612,16 +3184,16 @@ func _open_universitarios() -> void:
 		var speech_parts: Array[String] = []
 		var led_cards: Array = []
 		for fidx in friend_indices:
-			var l_str: String = GameConfig.LETTERS[int(votes[fidx])]
+			var l_str: String = str(int(votes[fidx]) + 1)
 			univ_votes.append({"player_idx": fidx, "opt_idx": int(votes[fidx])})
-			speech_parts.append("%s foi de %s" % [players[fidx]["name"], l_str])
+			speech_parts.append("%s foi na %s" % [players[fidx]["name"], l_str])
 			led_cards.append({"name": players[fidx]["name"], "color": players[fidx]["color"], "letter": l_str})
 		_close_modal()
 		stage.set_mood("studio")
-		cam_director.set_preset("duel")
+		_focus_answer_closeup_on(active_idx)
 		stage.led_wall.show_universitarios(led_cards, GameConfig.format_money(bonus_each))
 		_render_question_hud()
-		narrator.speak("Palpites revelados no telão! %s. E agora, %s, vai confiar na galera?" % [", ".join(speech_parts), p["name"]], "BUIU", "hype")
+		narrator.speak("Palpites revelados no telão! %s. E agora, %s, vai confiar na galera?" % [", ".join(speech_parts), p["name"]], _get_host_name().to_upper(), "hype")
 	)
 	modal_box.add_child(rev_btn)
 	_show_modal_animated()
@@ -3083,6 +3655,8 @@ func _start_x1_minigame(tok: int) -> void:
 func _run_x1_turn(p_idx: int, tok: int) -> void:
 	if tok != _session_token:
 		return
+	while p_idx < players.size() and _is_player_host(p_idx):
+		p_idx += 1
 	if p_idx >= players.size():
 		await _show_final_podium()
 		return
@@ -3114,7 +3688,7 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 	chars.trigger_all_vip_reaction(p_idx, "clapping", 2.8)
 	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
 	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
-	narrator.speak("Vem pro centro da arena, %s! Chegou a hora de escolher o seu adversário para o Duelo X1 de %d perguntas para cada um! Quem perder, perde os pontos!" % [p["name"], x1_questions_per_player], "BUIU", "hype")
+	narrator.speak("Vem pro centro da arena, %s! Chegou a hora de escolher o seu adversário para o Duelo X1 de %d perguntas para cada um! Quem perder, perde os pontos!" % [p["name"], x1_questions_per_player], _get_host_name().to_upper(), "hype")
 
 	chars.walk_contestant_to_hot_seat(p_idx)
 	await chars.walk_completed
@@ -3129,13 +3703,15 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 		await get_tree().create_timer(1.0).timeout
 		if tok != _session_token:
 			return
-		# Bot desafia o adversário com maior cofre
-		var best_opp := (p_idx + 1) % players.size()
+		# Bot desafia o adversário com maior cofre (ignorando o Apresentador)
+		var best_opp := -1
 		var max_b := -1
 		for i in range(players.size()):
-			if i != p_idx and int(players[i]["balance"]) > max_b:
+			if i != p_idx and not _is_player_host(i) and int(players[i]["balance"]) > max_b:
 				max_b = int(players[i]["balance"])
 				best_opp = i
+		if best_opp < 0:
+			best_opp = (p_idx + 1) % players.size()
 		x1_opponent_idx = best_opp
 		await _begin_x1_match(tok)
 		return
@@ -3144,15 +3720,17 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 
 
 func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
-	x1_opponent_idx = (x1_challenger_idx + 1) % players.size()
+	x1_opponent_idx = -1
 	var max_b := -1
 	for i in range(players.size()):
-		if i != x1_challenger_idx and int(players[i]["balance"]) > max_b:
+		if i != x1_challenger_idx and not _is_player_host(i) and int(players[i]["balance"]) > max_b:
 			max_b = int(players[i]["balance"])
 			x1_opponent_idx = i
+	if x1_opponent_idx < 0:
+		x1_opponent_idx = (x1_challenger_idx + 1) % players.size()
 
 	_clear_modal()
-	_add_modal_title("⚔️ MINIGAME 3: DUELO X1 MATA-MATA (DESAFIANTE %d/7)" % (x1_challenger_idx + 1), Color("#ef4444"), 14)
+	_add_modal_title("⚔️ MINIGAME 2: DUELO X1 MATA-MATA", Color("#ef4444"), 14)
 	_add_modal_title("%s, escolha quem você vai desafiar no X1!" % p["name"], Color.WHITE, 21)
 	_add_modal_title("Regra: 10 perguntas pra cada 1 • Empate = Morte Súbita • Quem perder ZERA o cofre e o vencedor leva o prêmio!", Color("#fef08a"), 13)
 
@@ -3165,7 +3743,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 	var opp_btns: Array[Button] = []
 	var opp_ids: Array[int] = []
 	for i in range(players.size()):
-		if i == x1_challenger_idx:
+		if i == x1_challenger_idx or _is_player_host(i):
 			continue
 		var fp: Dictionary = players[i]
 		var ob := Button.new()
@@ -3272,7 +3850,13 @@ func _present_x1_question(tok: int) -> void:
 	var q_num: int = x1_answered[x1_active_slot] + 1
 	var diff_tier := _get_x1_difficulty_for_q(q_num, x1_sudden_death)
 
-	current_q = _draw_question(diff_tier)
+	if host_picks_questions:
+		var lbl_x1 := "Duelo X1 • %d/%d" % [q_num, x1_questions_per_player]
+		current_q = await _await_host_picked_question(diff_tier, str(cur_p["name"]), lbl_x1, tok)
+		if tok != _session_token or current_q.is_empty():
+			return
+	else:
+		current_q = _draw_question(diff_tier)
 	phase = "x1_question"
 	selected_opt = -1
 	eliminated_opts.clear()
@@ -3287,11 +3871,10 @@ func _present_x1_question(tok: int) -> void:
 	narrator.set_bgm_mood("million" if x1_sudden_death else "tension")
 	if x1_active_slot == 0:
 		stage.clear_follow_spotlight()
-		cam_director.set_preset("duel")
 	else:
 		var opp_chair: Dictionary = stage.vip_chairs[x1_opponent_idx]
 		stage.set_follow_spotlight_point(opp_chair["seat_anchor"] + Vector3(0.0, 0.85, 0.0))
-		cam_director.set_preset("vip_chair", {"seat_pos": opp_chair["seat_anchor"]})
+	_focus_answer_closeup_on(cur_player_idx)
 
 	stage.led_wall.show_x1_duel(
 		p1["name"], x1_scores[0], p1["color"],
@@ -3302,20 +3885,22 @@ func _present_x1_question(tok: int) -> void:
 
 	var role_tag := "⚔️ DESAFIANTE" if x1_active_slot == 0 else "🛡️ ADVERSÁRIO"
 	var sd_txt := "⚡ MORTE SÚBITA" if x1_sudden_death else ("Pergunta %d/%d" % [q_num, x1_questions_per_player])
-	lbl_active_player.text = "%s: %s   |   Placar X1: %s %d x %d %s" % [
+	lbl_active_player.text = "%s: %s  |  Placar X1: %s %d x %d %s" % [
 		role_tag, cur_p["name"], p1["name"], x1_scores[0], x1_scores[1], p2["name"]
 	]
 	lbl_diff_badge.text = "● NÍVEL %s" % diff_tier.to_upper()
 	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(diff_tier))
-	lbl_q_meta.text = "%s  •  %s" % [current_q["category"], sd_txt]
-	lbl_question.text = current_q["question"]
+	lbl_q_meta.text = "%s • %s" % [current_q["category"], sd_txt]
+	lbl_question.text = str(current_q["question"]).to_upper()
 
 	var opts: Array = current_q["options"]
 	for i in range(4):
 		var b := opt_buttons[i]
-		b.text = "  %s)  %s" % [GameConfig.LETTERS[i], str(opts[i])]
+		b.text = str(opts[i]).to_upper()
 		b.disabled = false
-		_style_button(b, Color("#0d1e40"), Color("#123952"), cur_p["color"], Color.WHITE, 16)
+		if i < opt_num_labels.size():
+			opt_num_labels[i].add_theme_color_override("font_color", Color("#3b82f6"))
+		_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
 
 	game_hud.visible = true
 	if timer_enabled:
@@ -3327,7 +3912,7 @@ func _present_x1_question(tok: int) -> void:
 		lbl_timer.visible = false
 
 	var prefix := ("Morte súbita para %s!" % cur_p["name"]) if x1_sudden_death else ("Pergunta %d de %d para %s!" % [q_num, x1_questions_per_player, cur_p["name"]])
-	narrator.speak("%s %s" % [prefix, current_q["question"]], "BUIU", "tension" if x1_sudden_death else "normal")
+	narrator.speak("%s %s" % [prefix, current_q["question"]], _get_host_name().to_upper(), "tension" if x1_sudden_death else "normal")
 
 	if bool(cur_p["is_bot"]):
 		await get_tree().create_timer(1.4).timeout
@@ -3367,9 +3952,9 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 		var b := opt_buttons[i]
 		b.disabled = true
 		if i == ans:
-			_style_button(b, Color("#065f46"), Color("#065f46"), Color("#34d399"), Color.WHITE, 16)
+			_style_tv_option_button(b, Color("#059669"), Color("#059669"), Color("#34d399"), Color.WHITE)
 		elif i == chosen_idx:
-			_style_button(b, Color("#7f1d1d"), Color("#7f1d1d"), Color("#f87171"), Color.WHITE, 16)
+			_style_tv_option_button(b, Color("#991b1b"), Color("#991b1b"), Color("#f87171"), Color.WHITE)
 
 	if is_correct:
 		narrator.play_sfx("correct")
@@ -3774,7 +4359,12 @@ func _show_final_podium() -> void:
 	narrator.set_bgm_mood("studio")
 	cam_director.set_preset("celebration")
 
-	var ranked := players.duplicate()
+	var ranked: Array = []
+	for i in range(players.size()):
+		if not _is_player_host(i):
+			ranked.append(players[i])
+	if ranked.is_empty():
+		ranked = players.duplicate()
 	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]) or (int(a["balance"]) == int(b["balance"]) and int(a["correct_count"]) > int(b["correct_count"])))
 	var champ: Dictionary = ranked[0]
 

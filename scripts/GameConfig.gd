@@ -268,6 +268,18 @@ static func format_money(value: int) -> String:
 	return "R$ " + out
 
 
+static func format_tv_stake(value: int) -> String:
+	var n: int = max(0, value)
+	if n == 0:
+		return "R$ 0"
+	if n >= 1000000:
+		var m := n / 1000000
+		return "%d MILHÃO" % m if m == 1 else "%d MILHÕES" % m
+	if n >= 1000 and n % 1000 == 0:
+		return "%d MIL" % (n / 1000)
+	return format_money(n)
+
+
 static func get_difficulty_color(diff: String) -> Color:
 	match diff:
 		"Fácil":

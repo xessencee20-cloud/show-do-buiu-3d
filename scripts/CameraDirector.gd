@@ -98,6 +98,23 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 			speed = 4.0
 			drift_amp = 0.03
 			target_fov = 39.0
+		"answer_closeup":
+			# Enquadramento TV Show do Milhão (50/50): participante em close-up na metade DIREITA da tela!
+			var apos: Vector3 = ctx.get("actor_pos", Vector3(1.55, 0.36, -0.35))
+			var arot: float = float(ctx.get("actor_rot_y", -PI * 0.5))
+			var is_mot: bool = bool(ctx.get("is_motorized", false))
+			var fwd := Vector3(sin(arot), 0.0, cos(arot)).normalized()
+			var cam_dir: Vector3 = (fwd + Vector3(0.0, 0.0, 0.36 if absf(fwd.x) > 0.7 else 0.0)).normalized()
+			var dist: float = 2.05 if is_mot else 1.92
+			var look_y: float = apos.y + (0.94 if is_mot else 1.06)
+			var cam_y: float = look_y + 0.14
+			var cam_fwd := (-cam_dir).normalized()
+			var cam_right := cam_fwd.cross(Vector3.UP).normalized()
+			target_pos = Vector3(apos.x, 0.0, apos.z) + cam_dir * dist + Vector3(0.0, cam_y, 0.0)
+			target_look = Vector3(apos.x, look_y, apos.z) - cam_right * 0.52
+			speed = 4.8
+			drift_amp = 0.014
+			target_fov = 38.0
 		"tension":
 			target_pos = Vector3(0.45, 2.15, 3.65)
 			target_look = Vector3(0.55, 1.6, -0.5)

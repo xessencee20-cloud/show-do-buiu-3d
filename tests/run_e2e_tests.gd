@@ -470,6 +470,79 @@ func _init() -> void:
 		"Retorno do Vestiário ao Menu Principal devolve todos às cadeiras VIP e limpa modais"
 	)
 
+	# -------------------------------------------------------------------------
+	# 8. SHOW DO MILHÃO 50/50 TV HUD + JOGADOR COMO APRESENTADOR + ESCOLHA DE PERGUNTAS (v3.5.0)
+	# -------------------------------------------------------------------------
+	# 8.1 Testa TV Broadcast 50/50 + Close-up + Crachá de Lapela
+	main.host_picks_questions = false
+	main.active_idx = 2 # Essency
+	main.ladder_idx = 4 # R$ 150 mil
+	main._present_current_question(main._session_token)
+	await process_frame
+	_assert(
+		main.cam_director.preset_name == "answer_closeup"
+		and main.tv_lapel_badge.visible
+		and main.lbl_lapel_num.text == "3"
+		and main.lbl_lapel_name.text == "ESSENCY"
+		and main.lbl_val_hit.text == "150 MIL"
+		and main.lbl_val_stop.text == "50 MIL"
+		and main.lbl_val_err.text == "25 MIL",
+		"HUD TV 50/50: câmera answer_closeup, crachá '[3] ESSENCY' e caixas ERRAR/PARAR/ACERTAR (25 MIL / 50 MIL / 150 MIL)"
+	)
+
+	# 8.2 Testa Jogador como Apresentador (Buiu vira Apresentador -> clone VIP some, cadeira VIP #1 oculta, Host Picker ON)
+	main._set_host_player(0, true)
+	await process_frame
+	_assert(
+		main.host_player_idx == 0
+		and main.host_picks_questions == true
+		and main._get_host_name() == "Buiu"
+		and main.chars.host_actor["id"] == "buiu-custom"
+		and not main.chars.contestants[0]["container"].visible
+		and not main.stage.vip_chairs[0]["chair_node"].visible,
+		"Jogador como Apresentador (Buiu): boneco 3D assume o palco, oculta clone/cadeira VIP #1 e ativa Modo Host"
+	)
+
+	# 8.3 Testa Essency motorizado como Apresentador (sem erro, is_motorized=true)
+	main._set_host_player(2, true)
+	await process_frame
+	_assert(
+		main.host_player_idx == 2
+		and main.chars.host_actor["id"] == "essency-custom"
+		and bool(main.chars.host_actor.get("is_motorized", false)) == true
+		and not main.chars.contestants[2]["container"].visible
+		and main.chars.contestants[0]["container"].visible,
+		"Jogador motorizado (Essency) como Apresentador assume o palco sem duplicar e restaura VIP #1"
+	)
+
+	# 8.4 Testa Painel de Escolha de Perguntas do Apresentador (4 sugestões + disparo da pergunta escolhida)
+	main._set_host_player(0, true)
+	main.active_idx = 4 # Nynxy
+	main.ladder_idx = 2 # Média (R$ 20 mil)
+	var cands: Array = main._draw_question_candidates("Média", 4, "Todas")
+	_assert(cands.size() == 4, "Painel do Apresentador sorteia 4 perguntas candidatas do nível exato")
+	main._present_current_question(main._session_token)
+	await process_frame
+	_assert(main.phase == "host_pick" and main.modal_backdrop.visible, "Modo Host abre o Painel de Escolha de Perguntas antes da rodada")
+	var chosen_by_host: Dictionary = cands[0]
+	main._close_modal()
+	main.host_question_picked.emit(chosen_by_host)
+	await process_frame
+	await process_frame
+	_assert(
+		main.phase == "question"
+		and main.current_q["id"] == chosen_by_host["id"]
+		and main.game_hud.visible
+		and main.cam_director.preset_name == "answer_closeup"
+		and main.lbl_lapel_name.text == "NYNXY",
+		"Pergunta escolhida pelo Apresentador entra imediatamente no ar no HUD TV 50/50 com close-up em Nynxy"
+	)
+
+	# Restaura padrão antes de sair
+	main._set_host_player(-1, false)
+	main.host_picks_questions = false
+	main._save_settings()
+
 	main.queue_free()
 	await process_frame
 
