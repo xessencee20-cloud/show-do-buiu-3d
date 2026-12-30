@@ -20,6 +20,7 @@ import (
 type LauncherConfig struct {
 	Repo           string `json:"repo"`
 	APIBase        string `json:"api_base,omitempty"`
+	RawBase        string `json:"raw_base,omitempty"`
 	AutoUpdate     bool   `json:"auto_update"`
 	GameExecutable string `json:"game_executable,omitempty"`
 }
@@ -111,7 +112,7 @@ func downloadWithVerify(client *http.Client, url, destPath, expectedSHA string) 
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "ShowDoBuiu-Launcher/2.2")
+	req.Header.Set("User-Agent", "ShowDoBuiu-Launcher/3.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -144,7 +145,6 @@ func downloadWithVerify(client *http.Client, url, destPath, expectedSHA string) 
 		return fmt.Errorf("SHA-256 inválido para %s (esperado %s, recebido %s)", filepath.Base(destPath), expectedSHA, gotSHA)
 	}
 
-	// Em Windows, renomeia o arquivo antigo antes de substituir caso necessário
 	oldPath := destPath + ".old"
 	_ = os.Remove(oldPath)
 	if _, err := os.Stat(destPath); err == nil {
@@ -173,6 +173,27 @@ func safeTargetPath(baseDir, rel string) (string, error) {
 	return full, nil
 }
 
+func fetchManifestJSON(client *http.Client, url string) (UpdateManifest, error) {
+	var manifest UpdateManifest
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return manifest, err
+	}
+	req.Header.Set("User-Agent", "ShowDoBuiu-Launcher/3.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return manifest, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return manifest, fmt.Errorf("manifest HTTP %d (%s)", resp.StatusCode, url)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&manifest); err != nil {
+		return manifest, err
+	}
+	return manifest, nil
+}
+
 func checkAndApplyUpdate(baseDir string, cfg LauncherConfig, interactive bool) (updated bool, newVersion string, err error) {
 	if strings.TrimSpace(cfg.Repo) == "" {
 		return false, "", nil
@@ -187,42 +208,59 @@ func checkAndApplyUpdate(baseDir string, cfg LauncherConfig, interactive bool) (
 	if apiBase == "" {
 		apiBase = "https://api.github.com"
 	}
+	rawBase := cfg.RawBase
+	if rawBase == "" {
+		rawBase = "https://raw.githubusercontent.com"
+	}
+	rawUpdatesBase := fmt.Sprintf("%s/%s/updates", strings.TrimRight(rawBase, "/"), cfg.Repo)
+
+	metaClient := &http.Client{Timeout: 6 * time.Second}
+	dlClient := &http.Client{Timeout: 90 * time.Second}
+
+	var remoteVer string
+	var manifest UpdateManifest
+	assetURLs := map[string]string{}
+
+	// Canal 1: GitHub Releases API (se houver manifest anexado na Release)
 	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(apiBase, "/"), cfg.Repo)
-
-	metaClient := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest("GET", apiURL, nil)
-	if err != nil {
-		return false, "", err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "ShowDoBuiu-Launcher/2.2")
-
-	resp, err := metaClient.Do(req)
-	if err != nil {
-		return false, "", err // Sem internet -> segue direto pro jogo!
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false, "", fmt.Errorf("GitHub API HTTP %d", resp.StatusCode)
-	}
-
-	var rel GHRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return false, "", err
-	}
-
-	remoteVer := normalizeVersion(rel.TagName)
-	if !isNewerVersion(remoteVer, localVer.Version) {
-		return false, localVer.Version, nil
+	if req, rerr := http.NewRequest("GET", apiURL, nil); rerr == nil {
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("User-Agent", "ShowDoBuiu-Launcher/3.0")
+		if resp, derr := metaClient.Do(req); derr == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var rel GHRelease
+				if json.NewDecoder(resp.Body).Decode(&rel) == nil {
+					for _, a := range rel.Assets {
+						assetURLs[a.Name] = a.BrowserDownloadURL
+					}
+					if mURL, ok := assetURLs["update_manifest.json"]; ok {
+						if m, merr := fetchManifestJSON(dlClient, mURL); merr == nil {
+							manifest = m
+							remoteVer = normalizeVersion(rel.TagName)
+						}
+					}
+				}
+			}
+		}
 	}
 
-	assetMap := map[string]GHAsset{}
-	for _, a := range rel.Assets {
-		assetMap[a.Name] = a
+	// Canal 2: Branch oficial "updates" do repositório GitHub (patches leves via git push!)
+	if len(manifest.Files) == 0 {
+		m, merr := fetchManifestJSON(metaClient, rawUpdatesBase+"/update_manifest.json")
+		if merr != nil {
+			return false, localVer.Version, merr
+		}
+		manifest = m
+		remoteVer = normalizeVersion(m.Version)
+		for _, entry := range manifest.Files {
+			if _, exists := assetURLs[entry.AssetName]; !exists {
+				assetURLs[entry.AssetName] = rawUpdatesBase + "/" + entry.AssetName
+			}
+		}
 	}
 
-	manifestAsset, hasManifest := assetMap["update_manifest.json"]
-	if !hasManifest {
+	if remoteVer == "" || !isNewerVersion(remoteVer, localVer.Version) {
 		return false, localVer.Version, nil
 	}
 
@@ -236,40 +274,21 @@ func checkAndApplyUpdate(baseDir string, cfg LauncherConfig, interactive bool) (
 		}
 	}
 
-	// Baixa update_manifest.json
-	dlClient := &http.Client{Timeout: 90 * time.Second}
-	mReq, _ := http.NewRequest("GET", manifestAsset.BrowserDownloadURL, nil)
-	mReq.Header.Set("User-Agent", "ShowDoBuiu-Launcher/2.2")
-	mResp, err := dlClient.Do(mReq)
-	if err != nil {
-		return false, localVer.Version, err
-	}
-	defer mResp.Body.Close()
-	if mResp.StatusCode != http.StatusOK {
-		return false, localVer.Version, fmt.Errorf("manifest HTTP %d", mResp.StatusCode)
-	}
-
-	var manifest UpdateManifest
-	if err := json.NewDecoder(mResp.Body).Decode(&manifest); err != nil {
-		return false, localVer.Version, err
-	}
-
 	// Aplica cada arquivo do patch com validação SHA-256
 	for _, entry := range manifest.Files {
-		asset, ok := assetMap[entry.AssetName]
+		dlURL, ok := assetURLs[entry.AssetName]
 		if !ok {
-			return false, localVer.Version, fmt.Errorf("asset %s não encontrado na release", entry.AssetName)
+			return false, localVer.Version, fmt.Errorf("asset %s não encontrado", entry.AssetName)
 		}
 		destPath, serr := safeTargetPath(baseDir, entry.TargetPath)
 		if serr != nil {
 			return false, localVer.Version, serr
 		}
-		if derr := downloadWithVerify(dlClient, asset.BrowserDownloadURL, destPath, entry.SHA256); derr != nil {
+		if derr := downloadWithVerify(dlClient, dlURL, destPath, entry.SHA256); derr != nil {
 			return false, localVer.Version, derr
 		}
 	}
 
-	// Grava version.json atualizado
 	newVerObj := LocalVersion{
 		Version:   remoteVer,
 		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
