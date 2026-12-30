@@ -155,12 +155,15 @@ const ANIMATIONS := {
 
 # Somente vozes Edge-TTS HD verificadas ao vivo (zero fallback silencioso para robô!)
 const VOICES := [
-	{"id": "pt-BR-ThalitaMultilingualNeural", "label": "Thalita HD — Ultra Fluida PT-BR (Recomendada)"},
-	{"id": "pt-BR-AntonioNeural", "label": "Antônio — Apresentador Clássico PT-BR (Edge-TTS)"},
-	{"id": "en-US-AndrewMultilingualNeural", "label": "Andrew HD — Apresentador Masculino Multilíngue"},
-	{"id": "en-US-BrianMultilingualNeural", "label": "Brian HD — Descontraído Multilíngue"},
-	{"id": "pt-BR-FranciscaNeural", "label": "Francisca — Apresentadora PT-BR (Edge-TTS)"},
-	{"id": "en-US-AvaMultilingualNeural", "label": "Ava HD — Expressiva Multilíngue"},
+	{"id": "pt-BR-AntonioNeural", "label": "Antônio — Apresentador Masculino PT-BR (Nativo)"},
+	{"id": "fr-FR-RemyMultilingualNeural", "label": "Remy HD — Voz Grave de Auditório (Multilíngue PT-BR)"},
+	{"id": "it-IT-GiuseppeMultilingualNeural", "label": "Giuseppe HD — Empolgado de Palco (Multilíngue PT-BR)"},
+	{"id": "en-US-AndrewMultilingualNeural", "label": "Andrew HD — Apresentador Carismático (Multilíngue PT-BR)"},
+	{"id": "en-US-BrianMultilingualNeural", "label": "Brian HD — Descontraído (Multilíngue PT-BR)"},
+	{"id": "de-DE-FlorianMultilingualNeural", "label": "Florian HD — Locutor de Estúdio (Multilíngue PT-BR)"},
+	{"id": "pt-BR-ThalitaMultilingualNeural", "label": "Thalita HD — Ultra Fluida PT-BR (Feminina)"},
+	{"id": "pt-BR-FranciscaNeural", "label": "Francisca — Apresentadora PT-BR (Feminina)"},
+	{"id": "en-US-AvaMultilingualNeural", "label": "Ava HD — Expressiva (Multilíngue PT-BR)"},
 	{"id": "piper-offline", "label": "Faber — Modo 100% Offline (Piper)"},
 ]
 

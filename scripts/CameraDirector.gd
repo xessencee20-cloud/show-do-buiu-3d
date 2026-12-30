@@ -39,26 +39,28 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 
 	match preset:
 		"title_orbit":
-			target_pos = Vector3(0.0, 4.1, 11.4)
-			target_look = Vector3(0.0, 2.25, -2.6)
+			target_pos = Vector3(0.0, 4.10, 12.2)
+			target_look = Vector3(0.0, 2.72, -2.6)
 			speed = 1.8
 			drift_amp = 0.0
-			target_fov = 45.0
+			target_fov = 48.0
 		"locker_showcase":
 			# Close cinematográfico corpo inteiro (1.75m + chapéus e cadeira motorizada) no centro-direita!
-			target_pos = Vector3(0.10, 1.62, 4.55)
-			target_look = Vector3(0.36, 1.24, 0.88)
+			target_pos = Vector3(0.10, 1.58, 4.55)
+			target_look = Vector3(0.36, 1.22, 0.88)
 			speed = 4.6
-			drift_amp = 0.02
+			drift_amp = 0.015
 			target_fov = 40.0
 		"lobby":
-			target_pos = Vector3(0.0, 4.4, 12.2)
-			target_look = Vector3(0.0, 1.75, -2.2)
+			target_pos = Vector3(0.0, 4.4, 12.4)
+			target_look = Vector3(0.0, 2.45, -2.2)
 			drift_amp = 0.10
+			target_fov = 47.0
 		"wide":
-			target_pos = Vector3(0.0, 3.9, 10.6)
-			target_look = Vector3(0.0, 2.15, -2.3)
+			target_pos = Vector3(0.0, 3.95, 11.7)
+			target_look = Vector3(0.0, 2.65, -2.4)
 			drift_amp = 0.08
+			target_fov = 47.5
 		"host_intro":
 			target_pos = Vector3(0.35, 2.05, 4.9)
 			target_look = Vector3(0.0, 1.55, 0.8)
@@ -144,8 +146,8 @@ func _process(delta: float) -> void:
 
 	if preset_name == "title_orbit":
 		var ang := sin(elapsed * 0.22) * 0.42
-		target_pos = Vector3(sin(ang) * 11.4, 3.95 + cos(elapsed * 0.31) * 0.35, cos(ang) * 11.4)
-		target_look = Vector3(0.0, 2.35, -2.6)
+		target_pos = Vector3(sin(ang) * 11.9, 4.15 + cos(elapsed * 0.31) * 0.30, cos(ang) * 11.9)
+		target_look = Vector3(0.0, 2.55, -2.6)
 	elif follow_node != null and is_instance_valid(follow_node):
 		var p: Vector3 = follow_node.global_position
 		target_pos = Vector3(p.x * 0.48, p.y + 2.35, max(4.4, p.z + 4.3))

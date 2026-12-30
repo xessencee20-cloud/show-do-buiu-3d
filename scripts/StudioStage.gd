@@ -11,16 +11,16 @@ const VIP_RISER_Y: float = 0.16
 const VIP_CHAIR_HEIGHT: float = 0.46
 
 const MOODS := {
-	"studio": {"beam": Color("#38bdf8"), "accent": Color("#21c25e"), "energy": 14.5},
-	"intro": {"beam": Color("#22c55e"), "accent": Color("#facc15"), "energy": 18.0},
-	"tension": {"beam": Color("#f59e0b"), "accent": Color("#f59e0b"), "energy": 20.5},
-	"correct": {"beam": Color("#22c55e"), "accent": Color("#34d399"), "energy": 21.5},
-	"wrong": {"beam": Color("#ef4444"), "accent": Color("#f87171"), "energy": 19.5},
-	"million": {"beam": Color("#facc15"), "accent": Color("#fde047"), "energy": 24.5},
-	"heist": {"beam": Color("#f97316"), "accent": Color("#f59e0b"), "energy": 21.0},
-	"duel_x1": {"beam": Color("#ef4444"), "accent": Color("#38bdf8"), "energy": 22.0},
-	"finale": {"beam": Color("#ec4899"), "accent": Color("#a855f7"), "energy": 22.5},
-	"locker": {"beam": Color("#f8fafc"), "accent": Color("#38bdf8"), "energy": 9.5},
+	"studio": {"beam": Color("#38bdf8"), "accent": Color("#21c25e"), "energy": 3.2},
+	"intro": {"beam": Color("#22c55e"), "accent": Color("#facc15"), "energy": 3.8},
+	"tension": {"beam": Color("#f59e0b"), "accent": Color("#f59e0b"), "energy": 4.2},
+	"correct": {"beam": Color("#22c55e"), "accent": Color("#34d399"), "energy": 4.5},
+	"wrong": {"beam": Color("#ef4444"), "accent": Color("#f87171"), "energy": 4.0},
+	"million": {"beam": Color("#facc15"), "accent": Color("#fde047"), "energy": 4.8},
+	"heist": {"beam": Color("#f97316"), "accent": Color("#f59e0b"), "energy": 4.0},
+	"duel_x1": {"beam": Color("#ef4444"), "accent": Color("#38bdf8"), "energy": 4.2},
+	"finale": {"beam": Color("#ec4899"), "accent": Color("#a855f7"), "energy": 4.5},
+	"locker": {"beam": Color("#f8fafc"), "accent": Color("#38bdf8"), "energy": 0.0},
 }
 
 var host_intro_pos := Vector3(0.0, DAIS_HEIGHT, 1.05)
@@ -38,6 +38,9 @@ var hot_chair_node: Node3D = null
 
 var _spot_lights: Array[Dictionary] = []
 var _beam_mats: Array[ShaderMaterial] = []
+var _beam_cones: Array[MeshInstance3D] = []
+var _stage_static_lights: Array[Light3D] = []
+var _locker_lights: Array[Light3D] = []
 var _neon_mats: Array[StandardMaterial3D] = []
 var _pillar_led_mats: Array[StandardMaterial3D] = []
 var _runway_stripes: Array[StandardMaterial3D] = []
@@ -52,6 +55,7 @@ var _audience_cheer_timer: float = 0.0
 var _confetti_emitters: Array[CPUParticles3D] = []
 var _leader_crown: Node3D
 var _crown_target_node: Node3D = null
+var _is_locker_lighting: bool = false
 
 var _elapsed: float = 0.0
 var _mood_name: String = "studio"
@@ -59,7 +63,7 @@ var _target_beam_color := Color("#38bdf8")
 var _current_beam_color := Color("#38bdf8")
 var _target_accent := Color("#21c25e")
 var _current_accent := Color("#21c25e")
-var _target_energy: float = 14.5
+var _target_energy: float = 3.2
 
 
 func _ready() -> void:
@@ -74,7 +78,8 @@ func _ready() -> void:
 	_build_studio_marquee()
 
 	led_wall = LedWall3D.new()
-	led_wall.position = Vector3(0.0, 5.15, -8.4)
+	led_wall.position = Vector3(0.0, 4.15, -8.4)
+	led_wall.scale = Vector3(0.92, 0.84, 1.0)
 	add_child(led_wall)
 
 
@@ -93,10 +98,11 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#a8d1ff")
-	env.ambient_light_energy = 0.52
+	env.ambient_light_color = Color("#b8d4f4")
+	env.ambient_light_energy = 0.30
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.12
+	env.tonemap_exposure = 0.85
+	env.tonemap_white = 6.0
 
 	env.ssr_enabled = true
 	env.ssr_max_steps = 64
@@ -104,19 +110,26 @@ func _build_environment() -> void:
 	env.ssr_fade_out = 1.8
 
 	env.ssao_enabled = true
-	env.ssao_radius = 0.85
-	env.ssao_intensity = 1.1
+	env.ssao_radius = 0.75
+	env.ssao_intensity = 0.85
 
+	# Glow calibrado SOMENTE para neons emissivos (nunca estoura pele ou roupas!)
 	env.glow_enabled = true
-	env.glow_intensity = 0.68
-	env.glow_bloom = 0.26
-	env.glow_hdr_threshold = 1.05
+	env.glow_intensity = 0.35
+	env.glow_strength = 0.70
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.45
+	env.set_glow_level(0, false)
+	env.set_glow_level(1, true)
+	env.set_glow_level(2, true)
+	env.set_glow_level(3, false)
+	env.set_glow_level(4, false)
+	env.set_glow_level(5, false)
+	env.set_glow_level(6, false)
 
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.015
-	env.volumetric_fog_albedo = Color("#a5d8ff")
-	env.volumetric_fog_anisotropy = 0.68
-	env.volumetric_fog_length = 38.0
+	# Névoa e volumetric fog DESATIVADOS para evitar véu branco lavando a câmera/personagens!
+	env.fog_enabled = false
+	env.volumetric_fog_enabled = false
 
 	world_env.environment = env
 	add_child(world_env)
@@ -124,7 +137,7 @@ func _build_environment() -> void:
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(30.0, 14.0, 30.0)
 	probe.position = Vector3(0.0, 4.5, -1.0)
-	probe.intensity = 1.2
+	probe.intensity = 0.85
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	add_child(probe)
 
@@ -135,8 +148,8 @@ func set_ultra_quality(ultra: bool) -> void:
 	var env := world_env.environment
 	env.ssr_enabled = ultra
 	env.ssao_enabled = ultra
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.015 if ultra else 0.007
+	env.fog_enabled = false
+	env.volumetric_fog_enabled = false
 
 
 func _build_reflective_floor() -> void:
@@ -165,7 +178,7 @@ func _build_reflective_floor() -> void:
 		{"r": 10.6, "c": Color("#facc15")},
 	]
 	for spec in ring_specs:
-		var mat := _make_neon_mat(spec["c"], 2.3)
+		var mat := _make_neon_mat(spec["c"], 1.35)
 		_neon_mats.append(mat)
 		var ring := MeshInstance3D.new()
 		var torus := TorusMesh.new()
@@ -185,7 +198,7 @@ func _build_reflective_floor() -> void:
 	_runway_mat.roughness = 0.14
 	_runway_mat.emission_enabled = true
 	_runway_mat.emission = Color("#21c25e")
-	_runway_mat.emission_energy_multiplier = 0.75
+	_runway_mat.emission_energy_multiplier = 0.55
 
 	var runway := MeshInstance3D.new()
 	var rbox := BoxMesh.new()
@@ -196,7 +209,7 @@ func _build_reflective_floor() -> void:
 	add_child(runway)
 
 	for s in range(7):
-		var smat := _make_neon_mat(Color("#facc15"), 1.6)
+		var smat := _make_neon_mat(Color("#facc15"), 1.2)
 		_runway_stripes.append(smat)
 		var stripe := MeshInstance3D.new()
 		var sbox := BoxMesh.new()
@@ -226,7 +239,7 @@ func _build_central_stage() -> void:
 	dais.position = Vector3(0.0, DAIS_HEIGHT * 0.5, -0.35)
 	add_child(dais)
 
-	var dais_trim_mat := _make_neon_mat(Color("#21c25e"), 2.8)
+	var dais_trim_mat := _make_neon_mat(Color("#21c25e"), 1.45)
 	_neon_mats.append(dais_trim_mat)
 	var dais_trim := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -560,7 +573,7 @@ func _build_vip_chairs() -> void:
 		pad.position = Vector3(base_pos.x, riser_y * 0.5, base_pos.z)
 		add_child(pad)
 
-		var ring_mat := _make_neon_mat(accent, 1.8)
+		var ring_mat := _make_neon_mat(accent, 1.25)
 		var ring := MeshInstance3D.new()
 		var rtorus := TorusMesh.new()
 		rtorus.inner_radius = 0.94
@@ -625,14 +638,14 @@ func update_vip_plaque(index: int, player_name: String, balance: int, color: Col
 func highlight_vip_chair(active_idx: int) -> void:
 	for i in range(vip_chairs.size()):
 		var mat: StandardMaterial3D = vip_chairs[i]["ring_mat"]
-		mat.emission_energy_multiplier = 4.0 if i == active_idx else 1.7
+		mat.emission_energy_multiplier = 1.6 if i == active_idx else 1.2
 
 
 func set_follow_spotlight_node(target_node: Node3D) -> void:
 	_follow_target_node = target_node
 	_follow_enabled = (target_node != null)
 	if _follow_spot:
-		_follow_spot.visible = _follow_enabled
+		_follow_spot.visible = _follow_enabled and not _is_locker_lighting
 
 
 func set_follow_spotlight_point(world_pt: Vector3) -> void:
@@ -640,7 +653,7 @@ func set_follow_spotlight_point(world_pt: Vector3) -> void:
 	_follow_target_pos = world_pt
 	_follow_enabled = true
 	if _follow_spot:
-		_follow_spot.visible = true
+		_follow_spot.visible = not _is_locker_lighting
 
 
 func clear_follow_spotlight() -> void:
@@ -651,48 +664,107 @@ func clear_follow_spotlight() -> void:
 
 
 func _build_lighting_and_volumetrics() -> void:
+	# =========================================================================
+	# 1. LUZES PRINCIPAIS DO PALCO (CALIBRADAS — SEM ESTOURAR BRANCO!)
+	# =========================================================================
 	var key := SpotLight3D.new()
-	key.light_color = Color("#fff7ed")
-	key.light_energy = 26.0
-	key.spot_range = 34.0
+	key.name = "StageKeySpot"
+	key.light_color = Color("#fff6eb")
+	key.light_energy = 7.5
+	key.spot_range = 30.0
 	key.spot_angle = 48.0
-	key.spot_attenuation = 1.2
+	key.spot_attenuation = 1.15
 	key.shadow_enabled = true
-	key.shadow_blur = 1.6
-	key.light_volumetric_fog_energy = 1.5
-	key.position = Vector3(0.5, 9.5, 7.6)
+	key.shadow_bias = 0.14
+	key.shadow_normal_bias = 1.6
+	key.shadow_blur = 2.0
+	key.position = Vector3(0.8, 8.8, 7.6)
 	add_child(key)
 	key.look_at(Vector3(0.0, 1.2, -0.5), Vector3.UP)
+	_stage_static_lights.append(key)
+
+	var face_fill := DirectionalLight3D.new()
+	face_fill.name = "StageFaceFill"
+	face_fill.light_color = Color("#eef6ff")
+	face_fill.light_energy = 0.28
+	face_fill.shadow_enabled = false
+	face_fill.position = Vector3(-2.5, 2.2, 6.5)
+	add_child(face_fill)
+	face_fill.look_at(Vector3(0.6, 1.2, -0.35), Vector3.UP)
+	_stage_static_lights.append(face_fill)
 
 	var rim := DirectionalLight3D.new()
-	rim.light_color = Color("#7dd3fc")
-	rim.light_energy = 0.9
+	rim.name = "StageRimDir"
+	rim.light_color = Color("#93c5fd")
+	rim.light_energy = 0.45
 	rim.position = Vector3(0.0, 8.0, -9.0)
 	add_child(rim)
 	rim.look_at(Vector3(0.0, 1.2, 0.0), Vector3.UP)
+	_stage_static_lights.append(rim)
 
 	for side_x in [-5.4, 5.4]:
 		var vl := SpotLight3D.new()
-		vl.light_color = Color("#fff7ed")
-		vl.light_energy = 24.0
-		vl.spot_range = 22.0
+		vl.name = "VIPFill_Left" if side_x < 0.0 else "VIPFill_Right"
+		vl.light_color = Color("#fff6eb")
+		vl.light_energy = 5.8
+		vl.spot_range = 19.0
 		vl.spot_angle = 52.0
-		vl.position = Vector3(side_x * 0.92, 6.4, 4.2)
+		vl.position = Vector3(side_x * 0.92, 6.2, 4.2)
 		add_child(vl)
 		vl.look_at(Vector3(side_x, 0.9, -0.6), Vector3.UP)
+		_stage_static_lights.append(vl)
 
-	# Refletor seguidor de TV (acompanha participante na caminhada ou destaque VIP!)
+	# Refletor seguidor de TV (desligado no Vestiário para nunca estourar o rosto!)
 	_follow_spot_pivot = Node3D.new()
 	_follow_spot_pivot.position = Vector3(0.0, 8.9, 4.8)
 	add_child(_follow_spot_pivot)
 	_follow_spot = SpotLight3D.new()
+	_follow_spot.name = "FollowSpot"
 	_follow_spot.light_color = Color("#fffbeb")
-	_follow_spot.light_energy = 14.5
-	_follow_spot.spot_range = 24.0
+	_follow_spot.light_energy = 5.5
+	_follow_spot.spot_range = 22.0
 	_follow_spot.spot_angle = 18.0
-	_follow_spot.light_volumetric_fog_energy = 3.2
 	_follow_spot.visible = false
 	_follow_spot_pivot.add_child(_follow_spot)
+
+	# =========================================================================
+	# 2. RIG DEDICADO 3-POINT LIGHTING DO VESTIÁRIO 3D (MÁXIMO 3 LUZES LIMPAS!)
+	# =========================================================================
+	var l_key := DirectionalLight3D.new()
+	l_key.name = "LockerKeyDir"
+	l_key.light_color = Color("#fff6eb")
+	l_key.light_energy = 0.90
+	l_key.shadow_enabled = true
+	l_key.shadow_bias = 0.08
+	l_key.position = Vector3(3.2, 4.5, 4.2)
+	add_child(l_key)
+	l_key.look_at(Vector3(1.05, 1.15, 0.85), Vector3.UP)
+	l_key.visible = false
+	_locker_lights.append(l_key)
+
+	var l_fill := DirectionalLight3D.new()
+	l_fill.name = "LockerFillDir"
+	l_fill.light_color = Color("#cfe2ff")
+	l_fill.light_energy = 0.25
+	l_fill.shadow_enabled = false
+	l_fill.position = Vector3(-3.0, 2.8, 3.5)
+	add_child(l_fill)
+	l_fill.look_at(Vector3(1.05, 1.10, 0.85), Vector3.UP)
+	l_fill.visible = false
+	_locker_lights.append(l_fill)
+
+	var l_rim := SpotLight3D.new()
+	l_rim.name = "LockerRimSpot"
+	l_rim.light_color = Color("#e0f2fe")
+	l_rim.light_energy = 0.65
+	l_rim.spot_range = 12.0
+	l_rim.spot_angle = 42.0
+	l_rim.shadow_enabled = false
+	l_rim.position = Vector3(1.05, 3.4, -2.6)
+	add_child(l_rim)
+	l_rim.look_at(Vector3(1.05, 1.25, 0.85), Vector3.UP)
+	l_rim.visible = false
+	_locker_lights.append(l_rim)
 
 	var truss_mat := StandardMaterial3D.new()
 	truss_mat.albedo_color = Color("#1e293b")
@@ -709,30 +781,31 @@ func _build_lighting_and_volumetrics() -> void:
 	truss.position = Vector3(0.0, 8.6, -1.2)
 	add_child(truss)
 
+	# Cones de luz fake sutis (alpha <= 0.03) SOMENTE no fundo do palco — NUNCA cruzando a câmera e OCULTOS no Vestiário!
 	var beam_shader := Shader.new()
 	beam_shader.code = """
 shader_type spatial;
 render_mode blend_add, depth_draw_never, cull_disabled, unshaded;
 uniform vec3 beam_color : source_color = vec3(0.22, 0.74, 0.97);
-uniform float intensity = 0.17;
+uniform float intensity = 0.03;
 void fragment() {
-	float fresnel = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 1.7);
+	float fresnel = pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.2);
 	float vfade = smoothstep(0.0, 0.35, UV.y) * smoothstep(1.0, 0.75, UV.y);
 	ALBEDO = beam_color;
 	ALPHA = fresnel * vfade * intensity;
 }
 """
 
+	# Apenas 4 holofotes traseiros de fundo (os 2 frontais que passavam na frente da câmera foram removidos!)
 	var beam_cfgs := [
-		{"pos": Vector3(-5.8, 8.4, -3.5), "aim": Vector3(-1.4, 0.36, -0.35), "phase": 0.0},
-		{"pos": Vector3(5.8, 8.4, -3.5), "aim": Vector3(1.4, 0.36, -0.35), "phase": 1.1},
-		{"pos": Vector3(-3.2, 8.5, -5.6), "aim": Vector3(-5.0, 0.30, -0.70), "phase": 2.2},
-		{"pos": Vector3(3.2, 8.5, -5.6), "aim": Vector3(5.0, 0.30, -0.70), "phase": 3.3},
-		{"pos": Vector3(-4.4, 8.4, 2.8), "aim": Vector3(0.0, 0.36, -0.35), "phase": 4.4},
-		{"pos": Vector3(4.4, 8.4, 2.8), "aim": Vector3(0.0, 0.36, -0.35), "phase": 5.5},
+		{"pos": Vector3(-5.8, 8.4, -4.2), "aim": Vector3(-2.4, 0.36, -3.2), "phase": 0.0},
+		{"pos": Vector3(5.8, 8.4, -4.2), "aim": Vector3(2.4, 0.36, -3.2), "phase": 1.1},
+		{"pos": Vector3(-3.2, 8.5, -6.2), "aim": Vector3(-5.2, 0.30, -2.5), "phase": 2.2},
+		{"pos": Vector3(3.2, 8.5, -6.2), "aim": Vector3(5.2, 0.30, -2.5), "phase": 3.3},
 	]
 
-	for cfg in beam_cfgs:
+	for b_i in range(beam_cfgs.size()):
+		var cfg: Dictionary = beam_cfgs[b_i]
 		var origin: Vector3 = cfg["pos"]
 		var aim: Vector3 = cfg["aim"]
 		var pivot := Node3D.new()
@@ -741,18 +814,19 @@ void fragment() {
 		pivot.look_at(aim, Vector3.UP)
 
 		var spot := SpotLight3D.new()
+		spot.name = "RearBeamSpot_%d" % b_i
 		spot.light_color = Color("#38bdf8")
-		spot.light_energy = 14.0
-		spot.spot_range = 20.0
+		spot.light_energy = 3.2
+		spot.spot_range = 18.0
 		spot.spot_angle = 22.0
-		spot.light_volumetric_fog_energy = 4.2
 		pivot.add_child(spot)
 
 		var dist: float = origin.distance_to(aim)
 		var cone := MeshInstance3D.new()
+		cone.name = "RearBeamCone_%d" % b_i
 		var cmesh := CylinderMesh.new()
-		cmesh.top_radius = 0.16
-		cmesh.bottom_radius = 1.9
+		cmesh.top_radius = 0.14
+		cmesh.bottom_radius = 1.4
 		cmesh.height = dist
 		cmesh.cap_top = false
 		cmesh.cap_bottom = false
@@ -766,6 +840,7 @@ void fragment() {
 		pivot.add_child(cone)
 
 		_beam_mats.append(smat)
+		_beam_cones.append(cone)
 		_spot_lights.append({
 			"pivot": pivot,
 			"spot": spot,
@@ -933,9 +1008,10 @@ func _build_leader_crown() -> void:
 		_leader_crown.add_child(jewel)
 
 	var crown_light := OmniLight3D.new()
+	crown_light.name = "LeaderCrownOmni"
 	crown_light.light_color = Color("#fde047")
-	crown_light.light_energy = 1.6
-	crown_light.omni_range = 2.6
+	crown_light.light_energy = 0.45
+	crown_light.omni_range = 1.8
 	crown_light.position = Vector3(0.0, 0.15, 0.0)
 	_leader_crown.add_child(crown_light)
 
@@ -948,45 +1024,49 @@ func set_leader_crown_target(target: Node3D) -> void:
 
 func _build_studio_marquee() -> void:
 	var sign_lbl := Label3D.new()
+	sign_lbl.name = "MarqueeSign3D"
 	sign_lbl.text = "★  SHOW DO BUIU  ★"
-	sign_lbl.font_size = 128
-	sign_lbl.outline_size = 22
+	sign_lbl.font_size = 96
+	sign_lbl.outline_size = 18
 	sign_lbl.modulate = Color("#fef08a")
 	sign_lbl.outline_modulate = Color("#15803d")
-	sign_lbl.position = Vector3(0.0, 8.05, -8.15)
-	sign_lbl.pixel_size = 0.0085
+	sign_lbl.position = Vector3(0.0, 6.72, -8.10)
+	sign_lbl.pixel_size = 0.0076
 	add_child(sign_lbl)
 
-	# Iluminação dedicada para a cadeira VIP #4 (centro-traseira elevada)
+	# Iluminação dedicada suave para a cadeira VIP #4 (centro-traseira elevada)
 	var back_vip := SpotLight3D.new()
-	back_vip.light_color = Color("#e0f2fe")
-	back_vip.light_energy = 16.0
+	back_vip.name = "VIPFill_Back"
+	back_vip.light_color = Color("#fff6eb")
+	back_vip.light_energy = 4.5
 	back_vip.spot_range = 16.0
 	back_vip.spot_angle = 36.0
-	back_vip.position = Vector3(0.0, 6.4, -1.6)
+	back_vip.position = Vector3(0.0, 6.2, -1.6)
 	add_child(back_vip)
 	back_vip.look_at(Vector3(0.0, 1.1, -4.85), Vector3.UP)
+	_stage_static_lights.append(back_vip)
 
-	# Partículas atmosféricas douradas flutuando sob os holofotes volumétricos
+	# Partículas atmosféricas sutis (nunca ofuscam o rosto dos personagens)
 	var motes := CPUParticles3D.new()
-	motes.position = Vector3(0.0, 3.6, -0.5)
-	motes.amount = 75
+	motes.name = "StudioMotes"
+	motes.position = Vector3(0.0, 4.2, -2.5)
+	motes.amount = 36
 	motes.lifetime = 8.0
 	motes.preprocess = 4.0
 	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	motes.emission_box_extents = Vector3(8.5, 3.0, 6.5)
+	motes.emission_box_extents = Vector3(8.0, 2.4, 4.5)
 	motes.direction = Vector3(0.0, 1.0, 0.0)
 	motes.spread = 180.0
-	motes.gravity = Vector3(0.0, 0.03, 0.0)
-	motes.initial_velocity_min = 0.04
-	motes.initial_velocity_max = 0.14
+	motes.gravity = Vector3(0.0, 0.02, 0.0)
+	motes.initial_velocity_min = 0.03
+	motes.initial_velocity_max = 0.10
 	var mq := QuadMesh.new()
-	mq.size = Vector2(0.045, 0.045)
+	mq.size = Vector2(0.03, 0.03)
 	var mmat := StandardMaterial3D.new()
 	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mmat.albedo_color = Color(1.0, 0.94, 0.65, 0.45)
+	mmat.albedo_color = Color(1.0, 0.94, 0.65, 0.22)
 	mq.material = mmat
 	motes.mesh = mq
 	add_child(motes)
@@ -1013,6 +1093,71 @@ func set_mood(mood_name: String) -> void:
 	_target_beam_color = m["beam"]
 	_target_accent = m["accent"]
 	_target_energy = float(m["energy"])
+	_is_locker_lighting = (mood_name == "locker")
+
+	# No Vestiário 3D: desliga TODAS as luzes extras/cones do palco e usa SOMENTE o rig limpo de 3 pontos!
+	for l in _stage_static_lights:
+		if is_instance_valid(l):
+			l.visible = not _is_locker_lighting
+	for l in _locker_lights:
+		if is_instance_valid(l):
+			l.visible = _is_locker_lighting
+	for item in _spot_lights:
+		var sp: SpotLight3D = item["spot"]
+		if is_instance_valid(sp):
+			sp.visible = not _is_locker_lighting
+			if _is_locker_lighting:
+				sp.light_energy = 0.0
+	for cone in _beam_cones:
+		if is_instance_valid(cone):
+			cone.visible = not _is_locker_lighting
+	if _follow_spot != null:
+		_follow_spot.visible = _follow_enabled and not _is_locker_lighting
+
+	if world_env != null and world_env.environment != null:
+		var env := world_env.environment
+		env.fog_enabled = false
+		env.volumetric_fog_enabled = false
+		if _is_locker_lighting:
+			env.ambient_light_energy = 0.25
+			env.tonemap_exposure = 0.85
+			env.glow_hdr_threshold = 2.0
+			env.glow_intensity = 0.20
+			env.glow_bloom = 0.04
+		else:
+			env.ambient_light_energy = 0.30
+			env.tonemap_exposure = 0.88
+			env.glow_hdr_threshold = 1.45
+			env.glow_intensity = 0.35
+			env.glow_bloom = 0.08
+
+
+func audit_scene_lights(context_label: String = "") -> void:
+	print("=== AUDITORIA DE LUZES E CONES [%s] (mood=%s) ===" % [context_label, _mood_name])
+	var stack: Array = [self]
+	var active_cnt := 0
+	var hidden_cones := 0
+	var visible_cones := 0
+	while not stack.is_empty():
+		var cur = stack.pop_back()
+		if cur is Light3D:
+			var l := cur as Light3D
+			var eff_vis := l.is_visible_in_tree()
+			if eff_vis:
+				active_cnt += 1
+			print("  [%s] %-16s (%s) energy=%.2f" % ["ON " if eff_vis else "OFF", l.name, l.get_class(), l.light_energy])
+		elif cur is MeshInstance3D and str(cur.name).begins_with("RearBeamCone"):
+			if (cur as MeshInstance3D).is_visible_in_tree():
+				visible_cones += 1
+			else:
+				hidden_cones += 1
+		for ch in cur.get_children():
+			stack.append(ch)
+	var env := world_env.environment
+	print("  RESUMO: %d luzes ativas | cones_visiveis=%d cones_ocultos=%d | fog=%s vol_fog=%s | ambient=%.2f exposure=%.2f glow_thr=%.2f" % [
+		active_cnt, visible_cones, hidden_cones, str(env.fog_enabled), str(env.volumetric_fog_enabled),
+		env.ambient_light_energy, env.tonemap_exposure, env.glow_hdr_threshold
+	])
 
 
 func _make_neon_mat(color: Color, energy: float) -> StandardMaterial3D:
@@ -1033,24 +1178,25 @@ func _process(delta: float) -> void:
 
 	var pulse: float = 1.0
 	if _mood_name == "tension":
-		pulse = 0.72 + 0.35 * absf(sin(_elapsed * 3.8))
+		pulse = 0.78 + 0.24 * absf(sin(_elapsed * 3.8))
 	elif _mood_name == "million" or _mood_name == "finale":
-		pulse = 0.85 + 0.45 * absf(sin(_elapsed * 6.0))
+		pulse = 0.88 + 0.30 * absf(sin(_elapsed * 6.0))
 
-	for i in range(_spot_lights.size()):
-		var item: Dictionary = _spot_lights[i]
-		var pivot: Node3D = item["pivot"]
-		var spot: SpotLight3D = item["spot"]
-		var base_aim: Vector3 = item["base_aim"]
-		var phase: float = item["phase"]
+	if not _is_locker_lighting:
+		for i in range(_spot_lights.size()):
+			var item: Dictionary = _spot_lights[i]
+			var pivot: Node3D = item["pivot"]
+			var spot: SpotLight3D = item["spot"]
+			var base_aim: Vector3 = item["base_aim"]
+			var phase: float = item["phase"]
 
-		spot.light_color = _current_beam_color
-		spot.light_energy = lerpf(spot.light_energy, _target_energy * pulse, alpha)
-		var aim := base_aim + Vector3(sin(_elapsed * 0.45 + phase) * 0.65, 0.0, cos(_elapsed * 0.35 + phase) * 0.45)
-		pivot.look_at(aim, Vector3.UP)
+			spot.light_color = _current_beam_color
+			spot.light_energy = lerpf(spot.light_energy, _target_energy * pulse, alpha)
+			var aim := base_aim + Vector3(sin(_elapsed * 0.45 + phase) * 0.55, 0.0, cos(_elapsed * 0.35 + phase) * 0.35)
+			pivot.look_at(aim, Vector3.UP)
 
-		if i < _beam_mats.size():
-			_beam_mats[i].set_shader_parameter("beam_color", Vector3(_current_beam_color.r, _current_beam_color.g, _current_beam_color.b))
+			if i < _beam_mats.size():
+				_beam_mats[i].set_shader_parameter("beam_color", Vector3(_current_beam_color.r, _current_beam_color.g, _current_beam_color.b))
 
 	# Coroa dourada 3D flutuando acima da cabeça do líder em dinheiro
 	if _leader_crown != null and _crown_target_node != null and is_instance_valid(_crown_target_node):
@@ -1058,29 +1204,29 @@ func _process(delta: float) -> void:
 		_leader_crown.global_position = _leader_crown.global_position.lerp(crown_goal, 1.0 - exp(-6.0 * delta))
 		_leader_crown.rotation.y += delta * 1.45
 
-	# Follow-spot acompanhando participante em tempo real
-	if _follow_enabled and _follow_spot_pivot != null:
+	# Follow-spot acompanhando participante em tempo real (somente fora do Vestiário)
+	if _follow_enabled and not _is_locker_lighting and _follow_spot_pivot != null:
 		var aim_pt := _follow_target_pos
 		if _follow_target_node != null and is_instance_valid(_follow_target_node):
 			aim_pt = _follow_target_node.global_position + Vector3(0.0, 1.0, 0.0)
 		_follow_spot_pivot.look_at(aim_pt, Vector3.UP)
 
-	# Pilares LED acompanhando clima do estúdio
+	# Pilares LED acompanhando clima do estúdio (emissão controlada para não estourar!)
 	for idx in range(_pillar_led_mats.size()):
 		var pmat := _pillar_led_mats[idx]
 		pmat.albedo_color = _current_accent
 		pmat.emission = _current_accent
-		pmat.emission_energy_multiplier = (1.6 + 0.7 * sin(_elapsed * 2.5 + float(idx) * 0.7)) * pulse
+		pmat.emission_energy_multiplier = (1.1 + 0.35 * sin(_elapsed * 2.5 + float(idx) * 0.7)) * pulse
 
 	# Passarela com faixas LED correndo na direção do palco central
 	if _runway_mat:
 		_runway_mat.emission = _current_accent
-		_runway_mat.emission_energy_multiplier = 0.65 + 0.22 * sin(_elapsed * 2.2)
+		_runway_mat.emission_energy_multiplier = 0.45 + 0.15 * sin(_elapsed * 2.2)
 
 	for s in range(_runway_stripes.size()):
 		var wave := 0.5 + 0.5 * sin(_elapsed * 5.0 - float(s) * 0.85)
 		_runway_stripes[s].emission = _current_accent
-		_runway_stripes[s].emission_energy_multiplier = 0.6 + wave * 2.6
+		_runway_stripes[s].emission_energy_multiplier = 0.45 + wave * 1.15
 
 	# Plateia vibrando em comemorações
 	if _audience_cheer_timer > 0.0:

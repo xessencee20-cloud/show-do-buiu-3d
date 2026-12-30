@@ -5,25 +5,25 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.5.0"
+const APP_VERSION := "3.5.1"
 const CONFIG_SCHEMA_VERSION := 350
 
 const HOST_GREETINGS := [
-	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar o Show do Milhão e o Duelo X1 Mata-Mata valendo muito dinheiro!",
-	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, Show do Milhão e Duelo X1 explosivo, e quem terminar com mais dinheiro no cofre leva o troféu!",
+	"Boa noite, Brasil! Tá no ar o Show do Buiu! Hoje nossa turma de sete amigos vai disputar o Show do Milhão e o Duelo X1 Mata-Mata... Quem será que sai milionário hoje?!",
+	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, Show do Milhão e Duelo X1 explosivo... Vamos lá, quem tiver mais dinheiro no cofre leva o troféu!",
 ]
 
 const HOST_CORRECT_LINES := [
-	"Certa resposta!",
-	"Na mosca! Acertou em cheio!",
-	"Mandou muito bem! Resposta exata!",
-	"Isso aí! Auditório aplaude de pé!",
+	"É... resposta... CERTA! Mandou muito bem, tá no bolso!",
+	"Na mosca! Acertou em cheio! A plateia vai à loucura!",
+	"Mandou bem demais! Resposta exata, tá garantido!",
+	"Isso aí! Certa resposta! Auditório aplaude de pé!",
 ]
 
 const HOST_WRONG_LINES := [
-	"Ai, que pena! Passou raspando, mas não foi dessa vez!",
-	"Eita! Essa pegou de surpresa!",
-	"Poxa vida, quase! Mas o jogo segue!",
+	"Eita, que pena! Passou raspando, mas não foi dessa vez!",
+	"Poxa vida! Essa pegou todo mundo de surpresa!",
+	"Aii, quase! Não deu agora, mas o jogo ainda tá longe de acabar!",
 ]
 
 var stage: StudioStage
@@ -2069,7 +2069,7 @@ func _on_test_voice() -> void:
 	lbl_voice_feedback.text = "Sintetizando voz neural HD PT-BR..."
 	lbl_voice_feedback.add_theme_color_override("font_color", Color("#93c5fd"))
 	chars.trigger_host_gesture("two_hand_wave", 2.6)
-	narrator.speak("Boa noite, galera! Está no ar o Show do Buiu com sete amigos disputando um milhão de reais!", "BUIU", "hype")
+	narrator.speak("Boa noite, Brasil! Tá no ar o Show do Buiu! Quem será que sai milionário hoje?!", "BUIU", "abertura")
 	var res: Array = await narrator.speech_finished
 	btn_test_voice.disabled = false
 	if bool(res[0]):
@@ -2893,7 +2893,7 @@ func _on_option_clicked(opt_idx: int) -> void:
 
 	_show_modal_animated()
 	chars.trigger_host_gesture("pointing_forward", 2.2)
-	narrator.speak("Opção %d, %s. Posso perguntar? Você tem certeza?" % [opt_num, choice_text], host_name.to_upper(), "tension")
+	narrator.speak("Paaara tudo! Opção %d, %s... Posso perguntar? Você tem certeza absoluta disso?!" % [opt_num, choice_text], host_name.to_upper(), "suspense")
 
 
 func _resolve_answer(chosen_idx: int) -> void:
@@ -2931,7 +2931,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 		var bonus_speech := ""
 		var bonus_note := ""
 		if not bonus_names.is_empty():
-			bonus_speech = " E bônus de %s para %s nas cadeiras VIP!" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
+			bonus_speech = " E bônus de %s pra %s nas cadeiras VIP!" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
 			bonus_note = "  •  🎓 Bônus 20%% (+%s): %s" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
 
 		lbl_explanation_banner.text = "✅ CERTA RESPOSTA! %s%s" % [exp_txt, bonus_note]
@@ -2954,7 +2954,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 			chars.trigger_host_gesture("cheering", 3.5)
 			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "victory")), 3.8)
 			chars.trigger_all_vip_reaction(active_idx, "victory", 3.5)
-			narrator.speak("Inacreditável! Certa resposta! %s acaba de ganhar R$ 1.000.000 no Show do Buiu!%s" % [p["name"], bonus_speech], "BUIU", "celebrate")
+			narrator.speak("É... resposta... CERTA! Inacreditável! %s acaba de ganhar R$ 1.000.000 no Show do Buiu! Tá no bolso!%s" % [p["name"], bonus_speech], _get_host_name().to_upper(), "vitoria")
 			await _wait_manual_advance("Voltar para Cadeira VIP com R$ 1.000.000")
 			if tok != _session_token:
 				return
@@ -2970,7 +2970,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 			chars.trigger_host_gesture("clapping", 2.5)
 			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "cheering")), 2.5)
 			chars.trigger_all_vip_reaction(active_idx, "clapping", 2.5)
-			narrator.speak("%s %s %s garantiu %s!%s" % [cheer_line, exp_txt, p["name"], GameConfig.format_money(int(step["hit"])), bonus_speech], "BUIU", "celebrate")
+			narrator.speak("%s %s %s garantiu %s!%s" % [cheer_line, exp_txt, p["name"], GameConfig.format_money(int(step["hit"])), bonus_speech], _get_host_name().to_upper(), "acerto")
 			await _wait_manual_advance("Próxima pergunta (%s)" % GameConfig.PRIZE_LADDER[ladder_idx + 1]["label"])
 			if tok != _session_token:
 				return
@@ -2999,9 +2999,9 @@ func _resolve_answer(chosen_idx: int) -> void:
 		narrator.play_sfx("wrong")
 		chars.trigger_contestant_reaction(active_idx, "defeated", 3.0)
 		chars.trigger_all_vip_reaction(active_idx, "clapping", 2.2)
-		var cons_txt := "Mas ainda leva %s de prêmio de consolação!" % GameConfig.format_money(cons) if cons > 0 else "Dessa vez sai zerado desta rodada, mas tem os próximos minigames para virar o jogo!"
+		var cons_txt := "Mas ainda leva %s de prêmio de consolação!" % GameConfig.format_money(cons) if cons > 0 else "Dessa vez sai zerado dessa rodada, mas ainda tem jogo pra virar!"
 		var wline: String = HOST_WRONG_LINES[randi() % HOST_WRONG_LINES.size()]
-		narrator.speak("%s A resposta certa era letra %s, %s. %s" % [wline, GameConfig.LETTERS[ans], str(current_q["options"][ans]), cons_txt], "BUIU", "normal")
+		narrator.speak("%s A resposta certa era letra %s, %s. %s" % [wline, GameConfig.LETTERS[ans], str(current_q["options"][ans]), cons_txt], _get_host_name().to_upper(), "erro")
 		await _wait_manual_advance("Voltar para Cadeira VIP")
 		if tok != _session_token:
 			return

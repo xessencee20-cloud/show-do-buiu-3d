@@ -90,6 +90,30 @@ func _measure_true_height_and_min_y(model: Node3D) -> Vector2:
 	return Vector2(best_h, best_min_y)
 
 
+func _normalize_character_materials(model: Node3D) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(model, meshes)
+	for m in meshes:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if m.mesh == null:
+			continue
+		var surf_cnt: int = m.mesh.get_surface_count()
+		for s in range(surf_cnt):
+			var src_mat: Material = m.get_active_material(s)
+			if src_mat == null:
+				src_mat = m.mesh.surface_get_material(s)
+			if src_mat is StandardMaterial3D:
+				var mat: StandardMaterial3D = (src_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+				mat.emission_enabled = false
+				mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+				mat.roughness = clampf(maxf(mat.roughness, 0.85), 0.72, 0.90)
+				mat.metallic = 0.0
+				mat.metallic_specular = 0.2
+				mat.albedo_color = Color(0.92, 0.92, 0.92, mat.albedo_color.a)
+				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				m.set_surface_override_material(s, mat)
+
+
 func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 	var packed: PackedScene = load(scene_path)
 	var container := Node3D.new()
@@ -100,8 +124,9 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 	var model: Node3D = packed.instantiate() as Node3D
 	container.add_child(model)
 	add_child(container)
+	_normalize_character_materials(model)
 
-	# Escala real exata em metros (1.82m apresentador, 1.42m participantes) e pés alinhados em y = 0
+	# Escala real exata em metros (1.82m apresentador, 1.75m participantes, 1.35m motorizado) e pés alinhados em y = 0
 	var dims := _measure_true_height_and_min_y(model)
 	var raw_height: float = dims.x
 	var raw_min_y: float = dims.y
@@ -666,33 +691,63 @@ func _build_aura_node(aura_id: String) -> Node3D:
 
 	var ring := MeshInstance3D.new()
 	var tor := TorusMesh.new()
-	tor.inner_radius = 0.48
-	tor.outer_radius = 0.54
+	tor.inner_radius = 0.56
+	tor.outer_radius = 0.61
 	ring.mesh = tor
-	ring.material_override = _make_cosmetic_mat(col, 0.6, 0.15, 2.8)
-	ring.position = Vector3(0.0, 0.06, 0.0)
+	ring.material_override = _make_cosmetic_mat(col, 0.35, 0.28, 1.35)
+	ring.position = Vector3(0.0, 0.05, 0.0)
 	root.add_child(ring)
 
+	var orb_shader := Shader.new()
+	orb_shader.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
+uniform vec3 orb_color : source_color = vec3(0.98, 0.80, 0.08);
+uniform float orb_alpha = 0.68;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
+		vec4(normalize(cross(vec3(0.0, 1.0, 0.0), INV_VIEW_MATRIX[2].xyz)), 0.0),
+		vec4(0.0, 1.0, 0.0, 0.0),
+		vec4(normalize(INV_VIEW_MATRIX[2].xyz), 0.0),
+		MODEL_MATRIX[3]
+	);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(
+		vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),
+		vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0),
+		vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0),
+		vec4(0.0, 0.0, 0.0, 1.0)
+	);
+}
+void fragment() {
+	float d = length(UV - vec2(0.5));
+	float mask = smoothstep(0.50, 0.08, d);
+	if (mask < 0.02) discard;
+	float core = smoothstep(0.28, 0.0, d);
+	ALBEDO = mix(orb_color, vec3(1.0), core * 0.45);
+	ALPHA = mask * orb_alpha;
+}
+"""
+	var smat := ShaderMaterial.new()
+	smat.shader = orb_shader
+	smat.set_shader_parameter("orb_color", Vector3(col.r, col.g, col.b))
+	smat.set_shader_parameter("orb_alpha", 0.62)
+
 	var cp := CPUParticles3D.new()
-	cp.position = Vector3(0.0, 0.12, 0.0)
-	cp.amount = 28
-	cp.lifetime = 1.6
+	cp.position = Vector3(0.0, 0.08, 0.0)
+	cp.amount = 22
+	cp.lifetime = 1.5
 	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
-	cp.emission_ring_radius = 0.46
-	cp.emission_ring_inner_radius = 0.34
-	cp.emission_ring_height = 0.1
+	cp.emission_ring_radius = 0.80
+	cp.emission_ring_inner_radius = 0.60
+	cp.emission_ring_height = 0.06
 	cp.direction = Vector3(0.0, 1.0, 0.0)
-	cp.spread = 16.0
-	cp.gravity = Vector3(0.0, 0.35, 0.0)
-	cp.initial_velocity_min = 0.4
-	cp.initial_velocity_max = 0.95
+	cp.spread = 8.0
+	cp.gravity = Vector3(0.0, 0.12, 0.0)
+	cp.initial_velocity_min = 0.25
+	cp.initial_velocity_max = 0.55
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.065, 0.065)
-	var qmat := StandardMaterial3D.new()
-	qmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	qmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	qmat.albedo_color = col
-	quad.material = qmat
+	quad.size = Vector2(0.055, 0.055)
+	quad.material = smat
 	cp.mesh = quad
 	root.add_child(cp)
 	return root

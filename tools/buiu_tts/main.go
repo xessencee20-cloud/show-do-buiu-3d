@@ -22,12 +22,15 @@ import (
 const defaultVoice = "pt-BR-ThalitaMultilingualNeural"
 
 var allowedVoices = map[string]string{
-	"pt-BR-ThalitaMultilingualNeural": "Thalita HD (Multilíngue Natural PT-BR)",
-	"pt-BR-AntonioNeural":             "Antônio (Apresentador Clássico PT-BR)",
-	"en-US-AndrewMultilingualNeural":  "Andrew HD (Apresentador Masculino Multilíngue)",
-	"en-US-BrianMultilingualNeural":   "Brian HD (Descontraído Multilíngue)",
-	"pt-BR-FranciscaNeural":           "Francisca (Apresentadora PT-BR)",
-	"en-US-AvaMultilingualNeural":     "Ava HD (Expressiva Multilíngue)",
+	"pt-BR-AntonioNeural":               "Antônio (Apresentador Clássico PT-BR)",
+	"pt-BR-ThalitaMultilingualNeural":   "Thalita HD (Multilíngue Natural PT-BR)",
+	"en-US-AndrewMultilingualNeural":    "Andrew HD (Apresentador Masculino Multilíngue)",
+	"en-US-BrianMultilingualNeural":     "Brian HD (Descontraído Multilíngue)",
+	"fr-FR-RemyMultilingualNeural":      "Remy HD (Voz Grave de Auditório Multilíngue)",
+	"it-IT-GiuseppeMultilingualNeural":  "Giuseppe HD (Apresentador Empolgado Multilíngue)",
+	"de-DE-FlorianMultilingualNeural":   "Florian HD (Locutor de Estúdio Multilíngue)",
+	"pt-BR-FranciscaNeural":             "Francisca (Apresentadora PT-BR)",
+	"en-US-AvaMultilingualNeural":       "Ava HD (Expressiva Multilíngue)",
 }
 
 var (
@@ -161,7 +164,7 @@ func naturalizeSpeechPTBR(raw string) string {
 		" • ", ", ",
 		" — ", ", ",
 		" | ", ", ",
-		"...", ", ",
+		"...", "... ",
 		"“", "",
 		"”", "",
 		"'", "",
@@ -178,10 +181,10 @@ func resolvePaths() {
 	exeDir := filepath.Dir(exePath)
 
 	if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
-		cacheDir = filepath.Join(localApp, "ShowDoBuiu", "tts_cache_v3")
+		cacheDir = filepath.Join(localApp, "ShowDoBuiu", "tts_cache_v4")
 	} else {
 		home, _ := os.UserHomeDir()
-		cacheDir = filepath.Join(home, ".cache", "show_do_buiu", "tts_cache_v3")
+		cacheDir = filepath.Join(home, ".cache", "show_do_buiu", "tts_cache_v4")
 	}
 	_ = os.MkdirAll(cacheDir, 0o755)
 
@@ -236,6 +239,61 @@ func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func resolveEmotionProsody(emocao string, rate string, pitch string) (string, string) {
+	switch strings.ToLower(strings.TrimSpace(emocao)) {
+	case "abertura", "hype":
+		if rate == "" {
+			rate = "+12%"
+		}
+		if pitch == "" {
+			pitch = "+4Hz"
+		}
+	case "suspense", "tension":
+		if rate == "" {
+			rate = "-8%"
+		}
+		if pitch == "" {
+			pitch = "-2Hz"
+		}
+	case "vitoria", "celebrate":
+		if rate == "" {
+			rate = "+15%"
+		}
+		if pitch == "" {
+			pitch = "+6Hz"
+		}
+	case "acerto", "correct":
+		if rate == "" {
+			rate = "+10%"
+		}
+		if pitch == "" {
+			pitch = "+4Hz"
+		}
+	case "erro", "wrong":
+		if rate == "" {
+			rate = "-6%"
+		}
+		if pitch == "" {
+			pitch = "-3Hz"
+		}
+	case "pergunta", "normal":
+		if rate == "" {
+			rate = "+2%"
+		}
+		if pitch == "" {
+			pitch = "+1Hz"
+		}
+	default:
+		if rate == "" {
+			rate = "+2%"
+		}
+		if pitch == "" {
+			pitch = "+1Hz"
+		}
+	}
+	return rate, pitch
+}
+
 func handleTTS(w http.ResponseWriter, r *http.Request) {
 	rawText := strings.TrimSpace(r.URL.Query().Get("text"))
 	if rawText == "" {
@@ -256,41 +314,13 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 
 	rate := strings.TrimSpace(r.URL.Query().Get("rate"))
 	pitch := strings.TrimSpace(r.URL.Query().Get("pitch"))
-	mood := strings.TrimSpace(r.URL.Query().Get("mood"))
-	if rate == "" || pitch == "" {
-		switch mood {
-		case "hype":
-			if rate == "" {
-				rate = "+2%"
-			}
-			if pitch == "" {
-				pitch = "+2Hz"
-			}
-		case "tension":
-			if rate == "" {
-				rate = "-4%"
-			}
-			if pitch == "" {
-				pitch = "-2Hz"
-			}
-		case "celebrate":
-			if rate == "" {
-				rate = "+3%"
-			}
-			if pitch == "" {
-				pitch = "+3Hz"
-			}
-		default:
-			if rate == "" {
-				rate = "+0%"
-			}
-			if pitch == "" {
-				pitch = "+0Hz"
-			}
-		}
+	emocao := strings.TrimSpace(r.URL.Query().Get("emocao"))
+	if emocao == "" {
+		emocao = strings.TrimSpace(r.URL.Query().Get("mood"))
 	}
+	rate, pitch = resolveEmotionProsody(emocao, rate, pitch)
 
-	sum := sha256.Sum256([]byte(fmt.Sprintf("v3|%s|%s|%s|%s", voice, rate, pitch, text)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("v4|%s|%s|%s|%s", voice, rate, pitch, text)))
 	key := hex.EncodeToString(sum[:14])
 	mp3Path := filepath.Join(cacheDir, key+".mp3")
 	wavPath := filepath.Join(cacheDir, key+".wav")
@@ -319,7 +349,7 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	defer mu.Unlock()
 
-	// 1. Tenta Edge-TTS HD na voz escolhida, com fallback automático para Thalita HD / Antonio online
+	// 1. Tenta Edge-TTS HD na voz escolhida, com fallback automático online
 	if !forceOffline {
 		tryVoices := []string{voice}
 		if voice != defaultVoice {
@@ -341,7 +371,7 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 2. Fallback de emergência 100% offline via Piper TTS (somente se sem internet)
+	// 2. Fallback de emergência 100% offline via Piper TTS (somente se sem internet — sinalizado no header!)
 	if wavData, err := os.ReadFile(wavPath); err == nil && len(wavData) > 256 {
 		w.Header().Set("Content-Type", "audio/wav")
 		w.Header().Set("X-TTS-Engine", "piper-offline")
@@ -362,21 +392,25 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 }
 
 func prewarmCommonPhrases() {
-	phrases := []string{
-		"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu!",
-		"Posso perguntar? Você tem certeza?",
-		"Certa resposta!",
-		"Que pena, não foi dessa vez!",
+	samples := []struct {
+		text   string
+		emocao string
+	}{
+		{"Boa noite, Brasil! Tá no ar o Show do Buiu!", "abertura"},
+		{"Paaara tudo! Posso perguntar? Você tem certeza absoluta disso?", "suspense"},
+		{"É... resposta... CERTA! Mandou muito bem, tá no bolso!", "vitoria"},
+		{"Eita, que pena! Passou raspando, mas não foi dessa vez!", "erro"},
 	}
-	for _, raw := range phrases {
-		text := naturalizeSpeechPTBR(raw)
-		sum := sha256.Sum256([]byte(fmt.Sprintf("v3|%s|+0%%|+0Hz|%s", defaultVoice, text)))
+	for _, s := range samples {
+		text := naturalizeSpeechPTBR(s.text)
+		rate, pitch := resolveEmotionProsody(s.emocao, "", "")
+		sum := sha256.Sum256([]byte(fmt.Sprintf("v4|%s|%s|%s|%s", defaultVoice, rate, pitch, text)))
 		key := hex.EncodeToString(sum[:14])
 		mp3Path := filepath.Join(cacheDir, key+".mp3")
 		if st, err := os.Stat(mp3Path); err == nil && st.Size() > 256 {
 			continue
 		}
-		if audio, err := synthesizeEdgeTTS(text, defaultVoice, "+0%", "+0Hz"); err == nil && len(audio) > 256 {
+		if audio, err := synthesizeEdgeTTS(text, defaultVoice, rate, pitch); err == nil && len(audio) > 256 {
 			_ = os.WriteFile(mp3Path, audio, 0o644)
 		}
 	}
@@ -385,20 +419,29 @@ func prewarmCommonPhrases() {
 func main() {
 	port := flag.Int("port", 18765, "HTTP port")
 	parentPID := flag.Int("parent-pid", 0, "Optional parent game PID to monitor")
-	testText := flag.String("test", "", "Synthesize one phrase to stdout check and exit")
+	testText := flag.String("test", "", "Synthesize one phrase and exit")
 	testVoice := flag.String("voice", defaultVoice, "Voice for --test")
+	testRate := flag.String("rate", "+0%", "Rate for --test (e.g. +12%, -8%)")
+	testPitch := flag.String("pitch", "+0Hz", "Pitch for --test (e.g. +4Hz, -2Hz)")
+	testOut := flag.String("out", "", "Optional MP3 output path for --test")
 	flag.Parse()
 
 	resolvePaths()
 
 	if *testText != "" {
 		clean := naturalizeSpeechPTBR(*testText)
-		audio, err := synthesizeEdgeTTS(clean, *testVoice, "+0%", "+0Hz")
+		audio, err := synthesizeEdgeTTS(clean, *testVoice, *testRate, *testPitch)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "EDGE_ERR: %v\n", err)
 			os.Exit(1)
 		}
-		fmt.Printf("EDGE_OK voice=%s bytes=%d header=%x text=%q\n", *testVoice, len(audio), audio[:4], clean)
+		if *testOut != "" {
+			if werr := os.WriteFile(*testOut, audio, 0o644); werr != nil {
+				fmt.Fprintf(os.Stderr, "WRITE_ERR: %v\n", werr)
+				os.Exit(1)
+			}
+		}
+		fmt.Printf("EDGE_OK voice=%s rate=%s pitch=%s bytes=%d\n", *testVoice, *testRate, *testPitch, len(audio))
 		return
 	}
 

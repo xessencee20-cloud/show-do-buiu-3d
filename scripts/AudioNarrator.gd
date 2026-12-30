@@ -30,11 +30,18 @@ var _active_seq: int = 0
 var _sfx_bank: Dictionary = {}
 var _bgm_bank: Dictionary = {}
 var _current_bgm_mood: String = "off"
+var _bgm_duck_tween: Tween = null
+var _health_failures: int = 0
+var _relaunch_attempts: int = 0
+var _last_engine_label: String = ""
 
 
 func _ready() -> void:
+	_setup_studio_audio_buses()
+
 	_voice_player = AudioStreamPlayer.new()
-	_voice_player.volume_db = 2.5
+	_voice_player.bus = "Voice"
+	_voice_player.volume_db = 2.0
 	_voice_player.finished.connect(_on_voice_finished)
 	add_child(_voice_player)
 
@@ -43,6 +50,7 @@ func _ready() -> void:
 	add_child(_sfx_player)
 
 	_bgm_player = AudioStreamPlayer.new()
+	_bgm_player.bus = "BGM"
 	_bgm_player.volume_db = -17.0
 	add_child(_bgm_player)
 
@@ -60,23 +68,70 @@ func _ready() -> void:
 	_launch_native_tts_helper()
 
 
+func _setup_studio_audio_buses() -> void:
+	# Bus "Voice" com compressão leve e EQ de rádio/TV para voz encorpada e presente por cima da trilha
+	var v_idx: int = AudioServer.get_bus_index("Voice")
+	if v_idx == -1:
+		AudioServer.add_bus()
+		v_idx = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(v_idx, "Voice")
+		AudioServer.set_bus_send(v_idx, "Master")
+
+		var comp := AudioEffectCompressor.new()
+		comp.threshold = -14.0
+		comp.ratio = 3.2
+		comp.gain = 2.5
+		comp.attack_us = 12.0
+		comp.release_ms = 140.0
+		AudioServer.add_bus_effect(v_idx, comp)
+
+		var eq := AudioEffectEQ6.new()
+		eq.set_band_gain_db(0, -4.0)  # 32 Hz: limpa graves sub-sônicos
+		eq.set_band_gain_db(1, 1.5)   # 100 Hz: corpo de estúdio
+		eq.set_band_gain_db(2, -1.0)  # 320 Hz: evita voz abafada
+		eq.set_band_gain_db(3, 1.0)   # 1 kHz: clareza de dicção
+		eq.set_band_gain_db(4, 2.5)   # 3.2 kHz: presença de apresentador de TV
+		eq.set_band_gain_db(5, 1.5)   # 10 kHz: brilho natural
+		AudioServer.add_bus_effect(v_idx, eq)
+
+	# Bus "BGM" dedicado para ducking automático suave (-8 dB enquanto o apresentador fala)
+	if AudioServer.get_bus_index("BGM") == -1:
+		AudioServer.add_bus()
+		var b_idx: int = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(b_idx, "BGM")
+		AudioServer.set_bus_send(b_idx, "Master")
+
+
 func _exit_tree() -> void:
 	if helper_pid > 0:
 		OS.kill(helper_pid)
 		helper_pid = -1
 
 
-func _launch_native_tts_helper() -> void:
+func _find_native_tts_helper() -> String:
 	var exe_dir: String = OS.get_executable_path().get_base_dir()
 	var helper_name: String = "buiu_tts.exe" if OS.get_name() == "Windows" else "buiu_tts"
 	var candidates := [
 		exe_dir.path_join(helper_name),
 		ProjectSettings.globalize_path("res://build/win64").path_join(helper_name),
+		ProjectSettings.globalize_path("res://tools/buiu_tts").path_join(helper_name),
 	]
 	for path in candidates:
 		if FileAccess.file_exists(path):
-			helper_pid = OS.create_process(path, ["--port", str(TTS_PORT), "--parent-pid", str(OS.get_process_id())], false)
-			break
+			return path
+	return ""
+
+
+func _launch_native_tts_helper() -> void:
+	var path := _find_native_tts_helper()
+	if not path.is_empty():
+		if helper_pid > 0:
+			OS.kill(helper_pid)
+			helper_pid = -1
+		helper_pid = OS.create_process(path, ["--port", str(TTS_PORT), "--parent-pid", str(OS.get_process_id())], false)
+		print("[AudioNarrator] Iniciando motor de voz nativo: %s (pid=%d, porta=%d)" % [path, helper_pid, TTS_PORT])
+	else:
+		print("[AudioNarrator] Aviso: binário nativo buiu_tts não encontrado localmente — verificando porta %d." % TTS_PORT)
 
 	var timer := get_tree().create_timer(0.6)
 	timer.timeout.connect(check_health)
@@ -96,13 +151,23 @@ func _on_health_completed(result: int, response_code: int, _headers: PackedStrin
 		var data: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if typeof(data) == TYPE_DICTIONARY and data.get("status") == "ok":
 			backend_ready = true
+			_health_failures = 0
 			piper_offline_ready = bool(data.get("piperOffline", false))
-			var label := "Voz Neural HD PT-BR (Edge-TTS 96kbps + Offline)" if piper_offline_ready else "Voz Neural HD PT-BR (Edge-TTS 96kbps)"
+			var label := "Voz Neural HD PT-BR (Edge-TTS + Estúdio)" if piper_offline_ready else "Voz Neural HD PT-BR (Edge-TTS)"
+			_last_engine_label = label
 			tts_status_changed.emit(true, label)
 			return
 	backend_ready = false
-	tts_status_changed.emit(false, "Aguardando motor de voz...")
-	get_tree().create_timer(1.5).timeout.connect(check_health)
+	_health_failures += 1
+	if _health_failures >= 3 and _relaunch_attempts < 3:
+		_health_failures = 0
+		_relaunch_attempts += 1
+		tts_status_changed.emit(false, "Reconectando motor de voz (%d/3)..." % _relaunch_attempts)
+		_launch_native_tts_helper()
+		return
+	var hint := "Sem motor de voz (porta %d)" % TTS_PORT if _relaunch_attempts >= 3 else "Aguardando motor de voz..."
+	tts_status_changed.emit(false, hint)
+	get_tree().create_timer(2.0).timeout.connect(check_health)
 
 
 func set_voice(v_id: String) -> void:
@@ -133,6 +198,16 @@ func set_bgm_enabled(flag: bool) -> void:
 		set_bgm_mood(mood)
 
 
+func _get_bgm_base_db() -> float:
+	match _current_bgm_mood:
+		"tension":
+			return -12.0
+		"million":
+			return -14.0
+		_:
+			return -18.5
+
+
 func set_bgm_mood(mood: String) -> void:
 	if _current_bgm_mood == mood and _bgm_player.playing:
 		return
@@ -141,7 +216,7 @@ func set_bgm_mood(mood: String) -> void:
 		_bgm_player.stop()
 		return
 	_bgm_player.stream = _bgm_bank[mood]
-	_bgm_player.volume_db = -12.0 if mood == "tension" else (-14.0 if mood == "million" else -19.0)
+	_bgm_player.volume_db = _get_bgm_base_db() - (8.0 if is_speaking else 0.0)
 	_bgm_player.play()
 
 
@@ -160,8 +235,11 @@ func _set_speaking(flag: bool) -> void:
 	if is_speaking != flag:
 		is_speaking = flag
 		if _bgm_player != null and _bgm_player.playing:
-			var base_db := -12.0 if _current_bgm_mood == "tension" else -19.0
-			_bgm_player.volume_db = base_db - (5.0 if flag else 0.0)
+			var target_db := _get_bgm_base_db() - (8.0 if flag else 0.0)
+			if _bgm_duck_tween != null and _bgm_duck_tween.is_running():
+				_bgm_duck_tween.kill()
+			_bgm_duck_tween = create_tween()
+			_bgm_duck_tween.tween_property(_bgm_player, "volume_db", target_db, 0.14 if flag else 0.45)
 		speaking_changed.emit(flag)
 
 
@@ -184,10 +262,11 @@ func speak(text: String, speaker: String = "BUIU", mood: String = "normal") -> v
 		_voice_player.stop()
 	_set_speaking(false)
 
-	var url := "%s/tts?text=%s&voice=%s&mood=%s" % [
+	var url := "%s/tts?text=%s&voice=%s&emocao=%s&mood=%s" % [
 		TTS_BASE,
 		clean.uri_encode(),
 		voice_id.uri_encode(),
+		mood.uri_encode(),
 		mood.uri_encode(),
 	]
 	var err := _http_tts.request(url)
@@ -202,17 +281,34 @@ func _on_tts_http_completed(result: int, response_code: int, headers: PackedStri
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or body.size() < 256:
 		_set_speaking(false)
 		var msg := "HTTP %d" % response_code if result == HTTPRequest.RESULT_SUCCESS else "Falha de conexão local (%d)" % result
+		tts_status_changed.emit(false, "⚠ Voz offline/indisponível (%s)" % msg)
 		speech_finished.emit(false, "error", 0.0, msg)
+		if result != HTTPRequest.RESULT_SUCCESS:
+			check_health()
 		return
 
 	var content_type := ""
-	var engine_used := "edge-tts"
+	var engine_used := "edge-tts-hd"
+	var voice_used := voice_id
 	for h in headers:
 		var lower := h.to_lower()
 		if lower.begins_with("content-type:"):
 			content_type = lower.substr(13).strip_edges()
 		elif lower.begins_with("x-tts-engine:"):
 			engine_used = h.substr(13).strip_edges()
+		elif lower.begins_with("x-tts-voice:"):
+			voice_used = h.substr(12).strip_edges()
+
+	# Aviso explícito caso caia em modo offline Piper (zero fallback robótico silencioso!)
+	var next_label := ""
+	if engine_used.contains("piper"):
+		next_label = "⚠ Modo Offline (Piper — sem Edge-TTS)"
+	else:
+		var short_v := voice_used.replace("pt-BR-", "").replace("en-US-", "").replace("fr-FR-", "").replace("it-IT-", "").replace("de-DE-", "").replace("MultilingualNeural", " HD").replace("Neural", "")
+		next_label = "Voz Neural HD: %s" % short_v
+	if next_label != _last_engine_label:
+		_last_engine_label = next_label
+		tts_status_changed.emit(not engine_used.contains("piper"), next_label)
 
 	var stream: AudioStream = null
 	if content_type.contains("wav") or (body.size() >= 4 and body.slice(0, 4).get_string_from_ascii() == "RIFF"):
@@ -236,7 +332,7 @@ func _on_tts_http_completed(result: int, response_code: int, headers: PackedStri
 func _on_voice_finished() -> void:
 	_set_speaking(false)
 	var dur: float = _voice_player.stream.get_length() if _voice_player.stream != null else 0.0
-	var eng: String = str(_voice_player.get_meta("engine_used", "edge-tts"))
+	var eng: String = str(_voice_player.get_meta("engine_used", "edge-tts-hd"))
 	speech_finished.emit(true, eng, dur, "")
 
 

@@ -196,7 +196,7 @@ func _build_curved_mesh() -> void:
 	trim_mat.albedo_color = Color("#21c25e")
 	trim_mat.emission_enabled = true
 	trim_mat.emission = Color("#21c25e")
-	trim_mat.emission_energy_multiplier = 2.6
+	trim_mat.emission_energy_multiplier = 1.45
 
 	var edge_z: float = ((width * 0.5) * (width * 0.5)) * 0.017
 	for side in [-1.0, 1.0]:
