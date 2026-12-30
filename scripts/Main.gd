@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.5.1"
+const APP_VERSION := "3.5.2"
 const CONFIG_SCHEMA_VERSION := 350
 
 const HOST_GREETINGS := [

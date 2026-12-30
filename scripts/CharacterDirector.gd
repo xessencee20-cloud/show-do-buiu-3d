@@ -149,7 +149,13 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 		"r_upleg": -1,
 		"l_leg": -1,
 		"r_leg": -1,
+		"l_arm": -1,
+		"r_arm": -1,
+		"l_forearm": -1,
+		"r_forearm": -1,
 		"hips_height": target_height * 0.52,
+		"head_crown_y": 0.21 if target_height >= 1.65 else 0.26,
+		"head_scale": 0.78 if target_height >= 1.65 else 1.0,
 	}
 
 	if skel != null:
@@ -169,10 +175,21 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 				bones["l_leg"] = b
 			elif norm == "rightleg":
 				bones["r_leg"] = b
+			elif norm == "leftarm":
+				bones["l_arm"] = b
+			elif norm == "rightarm":
+				bones["r_arm"] = b
+			elif norm == "leftforearm":
+				bones["l_forearm"] = b
+			elif norm == "rightforearm":
+				bones["r_forearm"] = b
 
 		if int(bones["hips"]) >= 0:
 			var hips_world_y: float = (skel.global_transform * skel.get_bone_global_rest(int(bones["hips"])).origin).y - container.global_position.y
 			bones["hips_height"] = clampf(hips_world_y, 0.35, 1.25)
+		if int(bones["head"]) >= 0:
+			var head_world_y: float = (skel.global_transform * skel.get_bone_global_rest(int(bones["head"])).origin).y - container.global_position.y
+			bones["head_crown_y"] = clampf(target_height - head_world_y, 0.14, 0.32)
 
 		# Retarget das 10 animações Mixamo
 		var lib := AnimationLibrary.new()
@@ -283,6 +300,24 @@ func _on_actor_mixer_applied(actor: Dictionary) -> void:
 			var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
 			var axis_local: Vector3 = (p_basis.inverse() * (-thigh_axis_skel)).normalized()
 			skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 1.46 * blend) * skel.get_bone_pose_rotation(bidx))
+
+	# Quando sentado em repouso, pousa suavemente os braços para frente sobre o colo (postura natural de auditório!)
+	var cur_a: String = str(actor.get("current_anim", ""))
+	if cur_a == "buiu/breathing_idle" or cur_a.is_empty():
+		for b_key in ["l_arm", "r_arm"]:
+			var bidx: int = int(bones.get(b_key, -1))
+			if bidx >= 0:
+				var p_idx := skel.get_bone_parent(bidx)
+				var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+				var axis_local: Vector3 = (p_basis.inverse() * thigh_axis_skel).normalized()
+				skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 0.34 * blend) * skel.get_bone_pose_rotation(bidx))
+		for b_key in ["l_forearm", "r_forearm"]:
+			var bidx: int = int(bones.get(b_key, -1))
+			if bidx >= 0:
+				var p_idx := skel.get_bone_parent(bidx)
+				var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+				var axis_local: Vector3 = (p_basis.inverse() * thigh_axis_skel).normalized()
+				skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 0.42 * blend) * skel.get_bone_pose_rotation(bidx))
 
 	var seated_y: float = ground_y + float(actor["seat_surface_offset"])
 	model.position.y = lerpf(ground_y, seated_y, blend)
@@ -469,23 +504,25 @@ func _apply_cosmetics_to_actor(rig: Dictionary, hat_id: String, aura_id: String)
 		rig["aura_node"].queue_free()
 		rig["aura_node"] = null
 
-	# 1. Acessório 3D na Cabeça (BoneAttachment3D no osso Head do Mixamo, ou âncora direta para cadeira motorizada!)
+	# 1. Acessório 3D na Cabeça (BoneAttachment3D no osso Head do Mixamo, ajustado ao topo real do crânio!)
 	var skel: Skeleton3D = rig.get("skeleton", null)
 	var head_idx: int = int(rig["bones"].get("head", -1))
+	var crown_y: float = float(rig["bones"].get("head_crown_y", 0.21))
+	var h_scale: float = float(rig["bones"].get("head_scale", 0.78))
 	if hat_id != "none":
 		if skel != null and head_idx >= 0:
 			var att := BoneAttachment3D.new()
 			att.bone_name = skel.get_bone_name(head_idx)
 			skel.add_child(att)
-			var prop := _build_hat_mesh(hat_id)
+			var prop := _build_hat_mesh(hat_id, crown_y, h_scale)
 			var head_scale_y: float = maxf(0.15, skel.global_transform.basis.get_scale().y)
 			prop.scale = Vector3.ONE * (1.0 / head_scale_y)
 			att.add_child(prop)
 			rig["hat_node"] = att
 		elif bool(rig.get("is_motorized", false)) and is_instance_valid(rig["model"]):
 			var anchor := Node3D.new()
-			anchor.position = Vector3(0.0, 1.07, -0.10)
-			var prop := _build_hat_mesh(hat_id)
+			anchor.position = Vector3(0.0, 1.12, -0.04)
+			var prop := _build_hat_mesh(hat_id, 0.21, 0.78)
 			anchor.add_child(prop)
 			rig["model"].add_child(anchor)
 			rig["hat_node"] = anchor
@@ -509,174 +546,183 @@ func _make_cosmetic_mat(col: Color, metallic: float = 0.25, rough: float = 0.35,
 	return m
 
 
-func _build_hat_mesh(hat_id: String) -> Node3D:
+func _build_hat_mesh(hat_id: String, crown_y: float = 0.21, h_scale: float = 0.78) -> Node3D:
+	# Todos os chapéus ficam ancorados rentes ao topo real do crânio (crown_y) sem flutuar!
 	var root := Node3D.new()
+	var s := h_scale
 	match hat_id:
 		"top_hat":
 			var black := _make_cosmetic_mat(Color("#0f172a"), 0.2, 0.45)
 			var gold := _make_cosmetic_mat(Color("#facc15"), 0.92, 0.18, 0.45)
 			var brim := MeshInstance3D.new()
 			var bc := CylinderMesh.new()
-			bc.top_radius = 0.22
-			bc.bottom_radius = 0.22
-			bc.height = 0.028
+			bc.top_radius = 0.20 * s
+			bc.bottom_radius = 0.20 * s
+			bc.height = 0.024 * s
 			brim.mesh = bc
 			brim.material_override = black
-			brim.position = Vector3(0.0, 0.25, 0.0)
+			brim.position = Vector3(0.0, crown_y - 0.022, 0.0)
 			root.add_child(brim)
 			var body := MeshInstance3D.new()
 			var tc := CylinderMesh.new()
-			tc.top_radius = 0.155
-			tc.bottom_radius = 0.135
-			tc.height = 0.24
+			tc.top_radius = 0.145 * s
+			tc.bottom_radius = 0.130 * s
+			tc.height = 0.22 * s
 			body.mesh = tc
 			body.material_override = black
-			body.position = Vector3(0.0, 0.37, 0.0)
+			body.position = Vector3(0.0, crown_y + 0.09 * s - 0.02, 0.0)
 			root.add_child(body)
 			var ribbon := MeshInstance3D.new()
 			var rc := CylinderMesh.new()
-			rc.top_radius = 0.142
-			rc.bottom_radius = 0.140
-			rc.height = 0.045
+			rc.top_radius = 0.136 * s
+			rc.bottom_radius = 0.134 * s
+			rc.height = 0.04 * s
 			ribbon.mesh = rc
 			ribbon.material_override = gold
-			ribbon.position = Vector3(0.0, 0.29, 0.0)
+			ribbon.position = Vector3(0.0, crown_y + 0.01 * s, 0.0)
 			root.add_child(ribbon)
 		"crown_mini":
 			var gold := _make_cosmetic_mat(Color("#facc15"), 0.96, 0.14, 0.75)
-			var gem := _make_cosmetic_mat(Color("#22c55e"), 0.5, 0.1, 2.2)
+			var gem := _make_cosmetic_mat(Color("#22c55e"), 0.5, 0.1, 1.8)
 			var band := MeshInstance3D.new()
 			var tor := TorusMesh.new()
-			tor.inner_radius = 0.115
-			tor.outer_radius = 0.155
+			tor.inner_radius = 0.105 * s
+			tor.outer_radius = 0.140 * s
 			band.mesh = tor
 			band.material_override = gold
-			band.position = Vector3(0.0, 0.26, 0.0)
+			band.position = Vector3(0.0, crown_y - 0.018, 0.0)
 			root.add_child(band)
 			for i in range(5):
 				var ang := float(i) * TAU / 5.0
 				var sp := MeshInstance3D.new()
 				var cm := CylinderMesh.new()
-				cm.top_radius = 0.008
-				cm.bottom_radius = 0.038
-				cm.height = 0.13
+				cm.top_radius = 0.008 * s
+				cm.bottom_radius = 0.034 * s
+				cm.height = 0.115 * s
 				sp.mesh = cm
 				sp.material_override = gold
-				sp.position = Vector3(sin(ang) * 0.13, 0.33, cos(ang) * 0.13)
+				sp.position = Vector3(sin(ang) * 0.12 * s, crown_y + 0.04 * s, cos(ang) * 0.12 * s)
 				root.add_child(sp)
 				var j := MeshInstance3D.new()
 				var sm := SphereMesh.new()
-				sm.radius = 0.022
-				sm.height = 0.044
+				sm.radius = 0.018 * s
+				sm.height = 0.036 * s
 				j.mesh = sm
 				j.material_override = gem
-				j.position = Vector3(sin(ang) * 0.13, 0.40, cos(ang) * 0.13)
+				j.position = Vector3(sin(ang) * 0.12 * s, crown_y + 0.10 * s, cos(ang) * 0.12 * s)
 				root.add_child(j)
 		"party_cone":
-			var cone_mat := _make_cosmetic_mat(Color("#ec4899"), 0.2, 0.3, 0.65)
-			var pom_mat := _make_cosmetic_mat(Color("#facc15"), 0.3, 0.3, 1.4)
+			var cone_mat := _make_cosmetic_mat(Color("#ec4899"), 0.18, 0.42, 0.35)
+			var pom_mat := _make_cosmetic_mat(Color("#facc15"), 0.25, 0.35, 1.1)
+			var cone_h: float = 0.25 * s
 			var c := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
-			cm.top_radius = 0.01
-			cm.bottom_radius = 0.14
-			cm.height = 0.30
+			cm.top_radius = 0.008 * s
+			cm.bottom_radius = 0.115 * s
+			cm.height = cone_h
 			c.mesh = cm
 			c.material_override = cone_mat
-			c.position = Vector3(0.0, 0.39, 0.0)
+			# Base encaixada rente no cabelo (sem flutuar!)
+			c.position = Vector3(0.0, crown_y + cone_h * 0.5 - 0.032, -0.01)
+			c.rotation.x = -0.07
 			root.add_child(c)
 			var pom := MeshInstance3D.new()
 			var sm := SphereMesh.new()
-			sm.radius = 0.045
-			sm.height = 0.09
+			sm.radius = 0.036 * s
+			sm.height = 0.072 * s
 			pom.mesh = sm
 			pom.material_override = pom_mat
-			pom.position = Vector3(0.0, 0.54, 0.0)
+			pom.position = Vector3(0.0, crown_y + cone_h - 0.030, -0.025)
 			root.add_child(pom)
 		"halo_gold":
-			var halo_mat := _make_cosmetic_mat(Color("#fde047"), 0.85, 0.1, 2.8)
+			var halo_mat := _make_cosmetic_mat(Color("#fde047"), 0.85, 0.15, 2.0)
 			var h := MeshInstance3D.new()
 			var tor := TorusMesh.new()
-			tor.inner_radius = 0.16
-			tor.outer_radius = 0.195
+			tor.inner_radius = 0.145 * s
+			tor.outer_radius = 0.175 * s
 			h.mesh = tor
 			h.material_override = halo_mat
-			h.position = Vector3(0.0, 0.42, 0.0)
+			h.position = Vector3(0.0, crown_y + 0.10, 0.0)
 			root.add_child(h)
 		"visor_cyber":
 			var frame := _make_cosmetic_mat(Color("#0f172a"), 0.9, 0.2)
-			var lens := _make_cosmetic_mat(Color("#06b6d4"), 0.5, 0.1, 2.6)
+			var lens := _make_cosmetic_mat(Color("#06b6d4"), 0.5, 0.1, 2.0)
+			var eye_y: float = crown_y - 0.105 * s
 			var v := MeshInstance3D.new()
 			var vb := BoxMesh.new()
-			vb.size = Vector3(0.27, 0.085, 0.07)
+			vb.size = Vector3(0.24 * s, 0.072 * s, 0.06 * s)
 			v.mesh = vb
 			v.material_override = lens
-			v.position = Vector3(0.0, 0.12, 0.16)
+			v.position = Vector3(0.0, eye_y, 0.135 * s)
 			root.add_child(v)
 			var f := MeshInstance3D.new()
 			var fb := BoxMesh.new()
-			fb.size = Vector3(0.29, 0.10, 0.05)
+			fb.size = Vector3(0.26 * s, 0.086 * s, 0.045 * s)
 			f.mesh = fb
 			f.material_override = frame
-			f.position = Vector3(0.0, 0.12, 0.145)
+			f.position = Vector3(0.0, eye_y, 0.122 * s)
 			root.add_child(f)
 		"cap_flame":
-			var red := _make_cosmetic_mat(Color("#dc2626"), 0.2, 0.4, 0.3)
-			var blk := _make_cosmetic_mat(Color("#09090b"), 0.25, 0.35)
+			var red := _make_cosmetic_mat(Color("#dc2626"), 0.15, 0.55, 0.12)
+			var blk := _make_cosmetic_mat(Color("#09090b"), 0.20, 0.45)
 			var dome := MeshInstance3D.new()
 			var sm := SphereMesh.new()
-			sm.radius = 0.175
-			sm.height = 0.21
+			sm.radius = 0.168 * s
+			sm.height = 0.160 * s
 			dome.mesh = sm
+			dome.scale = Vector3(1.0, 1.0, 1.22)
 			dome.material_override = red
-			dome.position = Vector3(0.0, 0.25, -0.01)
+			# Copa do boné envolve todo o topete/cabelo sem atravessar e sem flutuar!
+			dome.position = Vector3(0.0, crown_y + 0.048, 0.014)
 			root.add_child(dome)
 			var stripe := MeshInstance3D.new()
 			var stc := CylinderMesh.new()
-			stc.top_radius = 0.176
-			stc.bottom_radius = 0.178
-			stc.height = 0.045
+			stc.top_radius = 0.169 * s
+			stc.bottom_radius = 0.171 * s
+			stc.height = 0.032 * s
 			stripe.mesh = stc
+			stripe.scale = Vector3(1.0, 1.0, 1.22)
 			stripe.material_override = blk
-			stripe.position = Vector3(0.0, 0.22, -0.01)
+			stripe.position = Vector3(0.0, crown_y + 0.022, 0.014)
 			root.add_child(stripe)
 			var bill := MeshInstance3D.new()
 			var bb := BoxMesh.new()
-			bb.size = Vector3(0.24, 0.025, 0.18)
+			bb.size = Vector3(0.205 * s, 0.016 * s, 0.145 * s)
 			bill.mesh = bb
 			bill.material_override = blk
-			bill.position = Vector3(0.0, 0.20, 0.17)
-			bill.rotation.x = 0.14
+			bill.position = Vector3(0.0, crown_y + 0.010, 0.170 * s)
+			bill.rotation.x = 0.10
 			root.add_child(bill)
 		"wizard_hat":
-			var purp := _make_cosmetic_mat(Color("#7c3aed"), 0.25, 0.35, 0.45)
-			var star := _make_cosmetic_mat(Color("#facc15"), 0.9, 0.15, 2.0)
+			var purp := _make_cosmetic_mat(Color("#7c3aed"), 0.25, 0.42, 0.35)
+			var star := _make_cosmetic_mat(Color("#facc15"), 0.9, 0.15, 1.6)
 			var brim := MeshInstance3D.new()
 			var bc := CylinderMesh.new()
-			bc.top_radius = 0.27
-			bc.bottom_radius = 0.29
-			bc.height = 0.026
+			bc.top_radius = 0.24 * s
+			bc.bottom_radius = 0.26 * s
+			bc.height = 0.024 * s
 			brim.mesh = bc
 			brim.material_override = purp
-			brim.position = Vector3(0.0, 0.25, 0.0)
+			brim.position = Vector3(0.0, crown_y - 0.025, 0.0)
 			root.add_child(brim)
 			var tip := MeshInstance3D.new()
 			var tc := CylinderMesh.new()
-			tc.top_radius = 0.015
-			tc.bottom_radius = 0.16
-			tc.height = 0.38
+			tc.top_radius = 0.012 * s
+			tc.bottom_radius = 0.145 * s
+			tc.height = 0.34 * s
 			tip.mesh = tc
 			tip.material_override = purp
-			tip.position = Vector3(0.0, 0.43, -0.03)
-			tip.rotation.x = -0.22
+			tip.position = Vector3(0.0, crown_y + 0.14 * s - 0.02, -0.025)
+			tip.rotation.x = -0.20
 			root.add_child(tip)
 			var band := MeshInstance3D.new()
 			var rc := CylinderMesh.new()
-			rc.top_radius = 0.162
-			rc.bottom_radius = 0.168
-			rc.height = 0.04
+			rc.top_radius = 0.148 * s
+			rc.bottom_radius = 0.154 * s
+			rc.height = 0.036 * s
 			band.mesh = rc
 			band.material_override = star
-			band.position = Vector3(0.0, 0.28, 0.0)
+			band.position = Vector3(0.0, crown_y + 0.005, 0.0)
 			root.add_child(band)
 	return root
 

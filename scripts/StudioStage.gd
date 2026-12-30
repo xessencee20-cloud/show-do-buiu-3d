@@ -413,7 +413,7 @@ func _create_studio_chair(accent: Color, seat_height: float, is_hot: bool) -> No
 
 	var cushion := MeshInstance3D.new()
 	var cbox := BoxMesh.new()
-	cbox.size = Vector3(0.64, 0.10, 0.58)
+	cbox.size = Vector3(0.68, 0.10, 0.58)
 	cushion.mesh = cbox
 	cushion.material_override = leather
 	cushion.position = Vector3(0.0, seat_height - 0.05, 0.02)
@@ -422,30 +422,31 @@ func _create_studio_chair(accent: Color, seat_height: float, is_hot: bool) -> No
 	var back_h: float = 0.88 if is_hot else 0.78
 	var back := MeshInstance3D.new()
 	var bbox := BoxMesh.new()
-	bbox.size = Vector3(0.62, back_h, 0.11)
+	bbox.size = Vector3(0.66, back_h, 0.10)
 	back.mesh = bbox
 	back.material_override = leather
-	back.position = Vector3(0.0, seat_height + back_h * 0.5 - 0.02, -0.25)
-	back.rotation.x = -0.08
+	back.position = Vector3(0.0, seat_height + back_h * 0.5 - 0.02, -0.27)
+	back.rotation.x = -0.09
 	group.add_child(back)
 
-	for sx in [-0.31, 0.31]:
+	for sx in [-0.33, 0.33]:
 		var strip := MeshInstance3D.new()
 		var stbox := BoxMesh.new()
 		stbox.size = Vector3(0.036, back_h * 0.84, 0.045)
 		strip.mesh = stbox
 		strip.material_override = neon
-		strip.position = Vector3(sx, seat_height + back_h * 0.5 - 0.02, -0.22)
-		strip.rotation.x = -0.08
+		strip.position = Vector3(sx, seat_height + back_h * 0.5 - 0.02, -0.24)
+		strip.rotation.x = -0.09
 		group.add_child(strip)
 
-		var arm := MeshInstance3D.new()
+		# Aba lateral baixa estilo poltrona de estúdio de TV (nunca atravessa os braços dos participantes!)
+		var bolster := MeshInstance3D.new()
 		var abox := BoxMesh.new()
-		abox.size = Vector3(0.08, 0.06, 0.44)
-		arm.mesh = abox
-		arm.material_override = leather
-		arm.position = Vector3(sx * 1.05, seat_height + 0.22, -0.02)
-		group.add_child(arm)
+		abox.size = Vector3(0.055, 0.09, 0.42)
+		bolster.mesh = abox
+		bolster.material_override = leather
+		bolster.position = Vector3(sx * 1.07, seat_height + 0.02, -0.05)
+		group.add_child(bolster)
 
 	return group
 
