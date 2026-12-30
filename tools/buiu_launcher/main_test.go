@@ -85,3 +85,48 @@ func TestAutoUpdaterDownloadsAndVerifiesPatch(t *testing.T) {
 		t.Fatalf("expected second check to be up-to-date, got updated=%v err=%v", updated2, err)
 	}
 }
+
+func TestAutoUpdaterRawBranchChannel(t *testing.T) {
+	tmpDir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(tmpDir, "version.json"), []byte(`{"version":"3.0.0"}`), 0o644)
+
+	patchContent := []byte("GDPC_RAW_BRANCH_PATCH_V3_1_0")
+	sum := sha256.Sum256(patchContent)
+	patchSHA := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/user/show-do-buiu-3d/updates/update_manifest.json":
+			_ = json.NewEncoder(w).Encode(UpdateManifest{
+				Version: "3.1.0",
+				Files: []PatchFileEntry{
+					{AssetName: "ShowDoBuiu_Patch.pck", TargetPath: "patches/update.pck", SHA256: patchSHA},
+				},
+			})
+		case "/user/show-do-buiu-3d/updates/ShowDoBuiu_Patch.pck":
+			_, _ = w.Write(patchContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := LauncherConfig{
+		Repo:       "user/show-do-buiu-3d",
+		APIBase:    srv.URL,
+		RawBase:    srv.URL,
+		AutoUpdate: true,
+	}
+
+	updated, newVer, err := checkAndApplyUpdate(tmpDir, cfg, false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !updated || newVer != "3.1.0" {
+		t.Fatalf("expected updated=true, newVer=3.1.0; got updated=%v newVer=%s", updated, newVer)
+	}
+	gotPatch, err := os.ReadFile(filepath.Join(tmpDir, "patches", "update.pck"))
+	if err != nil || string(gotPatch) != string(patchContent) {
+		t.Fatalf("raw channel patch mismatch: err=%v content=%q", err, string(gotPatch))
+	}
+}
