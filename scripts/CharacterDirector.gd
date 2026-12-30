@@ -1,0 +1,566 @@
+class_name CharacterDirector
+extends Node3D
+
+## Gerencia apresentador 3D (Julian/Rodrigo/Kojo), 6 participantes fofinhos (OpenGame GCD),
+## retargeting das 10 animações Mixamo, escala real em metros, alinhamento de pés no piso,
+## pose sentada real aplicada pós-AnimationPlayer (mixer_applied) e caminhada no palco.
+
+signal walk_completed(player_idx: int)
+
+var stage: StudioStage
+var raw_clips: Dictionary = {} # anim_key -> Animation
+var host_actor: Dictionary = {}
+var contestants: Array[Dictionary] = []
+
+
+func setup(studio_stage: StudioStage) -> void:
+	stage = studio_stage
+	_load_mixamo_animations()
+
+
+func _exit_tree() -> void:
+	raw_clips.clear()
+
+
+static func _norm_bone(name_str: String) -> String:
+	var s := name_str.to_lower()
+	for pref in ["mixamorig:", "mixamorig_", "mixamorig1:", "mixamorig1_", "mixamorig"]:
+		if s.begins_with(pref):
+			s = s.substr(pref.length())
+	var out := ""
+	for i in range(s.length()):
+		var ch := s[i]
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+	return out
+
+
+func _find_first_of_type(node: Node, type_name: String) -> Node:
+	if node.get_class() == type_name:
+		return node
+	for child in node.get_children():
+		var found := _find_first_of_type(child, type_name)
+		if found != null:
+			return found
+	return null
+
+
+func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
+	if node is MeshInstance3D:
+		out.append(node)
+	for c in node.get_children():
+		_collect_meshes(c, out)
+
+
+func _load_mixamo_animations() -> void:
+	for key in GameConfig.ANIMATIONS.keys():
+		var res_path: String = GameConfig.ANIMATIONS[key]
+		var packed: PackedScene = load(res_path)
+		if packed == null:
+			push_warning("Animação não encontrada: %s" % res_path)
+			continue
+		var inst := packed.instantiate()
+		var ap: AnimationPlayer = _find_first_of_type(inst, "AnimationPlayer") as AnimationPlayer
+		if ap != null:
+			for anim_name in ap.get_animation_list():
+				if anim_name == "RESET":
+					continue
+				var clip: Animation = ap.get_animation(anim_name)
+				if clip != null and clip.get_track_count() > 0:
+					raw_clips[key] = clip.duplicate(true)
+					break
+		inst.free()
+
+
+func _measure_true_height_and_min_y(model: Node3D) -> Vector2:
+	# Mede altura real em metros usando o maior MeshInstance3D (aabb.size.y * escala acumulada)
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(model, meshes)
+	var best_h: float = 0.0
+	var best_min_y: float = 0.0
+	for m in meshes:
+		var aabb: AABB = m.get_aabb()
+		var sc_y: float = m.global_transform.basis.get_scale().y
+		var h: float = aabb.size.y * sc_y
+		if h > best_h:
+			best_h = h
+			best_min_y = aabb.position.y * sc_y
+	if best_h < 0.2:
+		return Vector2(1.5, 0.0)
+	return Vector2(best_h, best_min_y)
+
+
+func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
+	var packed: PackedScene = load(scene_path)
+	var container := Node3D.new()
+	if packed == null:
+		push_error("Modelo GLB não encontrado: %s" % scene_path)
+		return {"container": container}
+
+	var model: Node3D = packed.instantiate() as Node3D
+	container.add_child(model)
+	add_child(container)
+
+	# Escala real exata em metros (1.82m apresentador, 1.42m participantes) e pés alinhados em y = 0
+	var dims := _measure_true_height_and_min_y(model)
+	var raw_height: float = dims.x
+	var raw_min_y: float = dims.y
+	var sc: float = clampf(target_height / maxf(raw_height, 0.5), 0.65, 1.35)
+	model.scale = Vector3.ONE * sc
+	var ground_offset_y: float = -raw_min_y * sc
+	model.position.y = ground_offset_y
+
+	var skel: Skeleton3D = _find_first_of_type(model, "Skeleton3D") as Skeleton3D
+	var anim_player: AnimationPlayer = _find_first_of_type(model, "AnimationPlayer") as AnimationPlayer
+	if anim_player == null:
+		anim_player = AnimationPlayer.new()
+		model.add_child(anim_player)
+
+	var bone_map := {}
+	var bones := {
+		"hips": -1,
+		"head": -1,
+		"l_upleg": -1,
+		"r_upleg": -1,
+		"l_leg": -1,
+		"r_leg": -1,
+		"hips_height": target_height * 0.52,
+	}
+
+	if skel != null:
+		for b in range(skel.get_bone_count()):
+			var bname := skel.get_bone_name(b)
+			var norm := _norm_bone(bname)
+			bone_map[norm] = bname
+			if norm == "hips":
+				bones["hips"] = b
+			elif norm == "head":
+				bones["head"] = b
+			elif norm == "leftupleg":
+				bones["l_upleg"] = b
+			elif norm == "rightupleg":
+				bones["r_upleg"] = b
+			elif norm == "leftleg":
+				bones["l_leg"] = b
+			elif norm == "rightleg":
+				bones["r_leg"] = b
+
+		if int(bones["hips"]) >= 0:
+			var hips_world_y: float = (skel.global_transform * skel.get_bone_global_rest(int(bones["hips"])).origin).y - container.global_position.y
+			bones["hips_height"] = clampf(hips_world_y, 0.35, 1.25)
+
+		# Retarget das 10 animações Mixamo
+		var lib := AnimationLibrary.new()
+		var root_node: Node = anim_player.get_node(anim_player.root_node)
+		var rel_skel: String = str(root_node.get_path_to(skel))
+		var looping_keys := ["breathing_idle", "happy_walk", "sad_walk"]
+
+		for clip_key in raw_clips.keys():
+			var src: Animation = raw_clips[clip_key]
+			var dst := Animation.new()
+			dst.length = src.length
+			dst.loop_mode = Animation.LOOP_LINEAR if looping_keys.has(clip_key) else Animation.LOOP_NONE
+
+			for t in range(src.get_track_count()):
+				var ttype := src.track_get_type(t)
+				if ttype == Animation.TYPE_SCALE_3D:
+					continue
+				var tpath := src.track_get_path(t)
+				if tpath.get_subname_count() == 0:
+					continue
+				var raw_bname := str(tpath.get_subname(0))
+				var norm := _norm_bone(raw_bname)
+				if not bone_map.has(norm):
+					continue
+				var target_bname: String = bone_map[norm]
+				var nt := dst.add_track(ttype)
+				dst.track_set_path(nt, NodePath("%s:%s" % [rel_skel, target_bname]))
+				dst.track_set_interpolation_type(nt, src.track_get_interpolation_type(t))
+
+				var kcount := src.track_get_key_count(t)
+				var base_pos := Vector3.ZERO
+				if norm == "hips" and ttype == Animation.TYPE_POSITION_3D and kcount > 0:
+					base_pos = src.track_get_key_value(t, 0)
+
+				for k in range(kcount):
+					var ktime := src.track_get_key_time(t, k)
+					var kval: Variant = src.track_get_key_value(t, k)
+					if norm == "hips" and ttype == Animation.TYPE_POSITION_3D and kval is Vector3:
+						var v: Vector3 = kval
+						kval = Vector3(base_pos.x, v.y, base_pos.z)
+					dst.track_insert_key(nt, ktime, kval)
+
+			if dst.get_track_count() > 0:
+				lib.add_animation(clip_key, dst)
+
+		if anim_player.has_animation_library("buiu"):
+			anim_player.remove_animation_library("buiu")
+		anim_player.add_animation_library("buiu", lib)
+
+	var rig := {
+		"container": container,
+		"model": model,
+		"skeleton": skel,
+		"anim_player": anim_player,
+		"ground_offset_y": ground_offset_y,
+		"bones": bones,
+		"current_anim": "",
+		"sit_blend": 0.0,
+		"sit_target": 0.0,
+		"seat_surface_offset": 0.0,
+		"is_talking": false,
+	}
+
+	# Aplica pose sentada / gestos de fala IMEDIATAMENTE APÓS o AnimationPlayer cada frame!
+	anim_player.mixer_applied.connect(_on_actor_mixer_applied.bind(rig))
+	return rig
+
+
+func _on_actor_mixer_applied(actor: Dictionary) -> void:
+	if not is_instance_valid(actor.get("model")) or actor.get("skeleton") == null:
+		return
+	var skel: Skeleton3D = actor["skeleton"]
+	var model: Node3D = actor["model"]
+	var bones: Dictionary = actor["bones"]
+
+	# Movimento sutil de cabeça enquanto apresentador fala
+	if bool(actor.get("is_talking", false)):
+		var head_idx: int = int(bones["head"])
+		if head_idx >= 0:
+			var t_sec: float = float(Time.get_ticks_msec()) * 0.001
+			var qh: Quaternion = skel.get_bone_pose_rotation(head_idx)
+			var q_nod := Quaternion(Vector3.UP, sin(t_sec * 5.0) * 0.08) * Quaternion(Vector3.RIGHT, sin(t_sec * 7.4) * 0.045)
+			skel.set_bone_pose_rotation(head_idx, q_nod * qh)
+
+	# Pose sentada real dobrando coxas para frente (+Z) e canelas para baixo (-Y)
+	var blend: float = float(actor.get("sit_blend", 0.0))
+	var ground_y: float = float(actor["ground_offset_y"])
+	if blend <= 0.001:
+		model.position.y = ground_y
+		model.position.z = 0.0
+		return
+
+	var skel_from_model: Basis = (model.global_transform.basis.inverse() * skel.global_transform.basis).orthonormalized().inverse()
+	var thigh_axis_skel: Vector3 = (skel_from_model * Vector3(-1.0, 0.0, 0.0)).normalized()
+
+	for b_key in ["l_upleg", "r_upleg"]:
+		var bidx: int = int(bones[b_key])
+		if bidx >= 0:
+			var p_idx := skel.get_bone_parent(bidx)
+			var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+			var axis_local: Vector3 = (p_basis.inverse() * thigh_axis_skel).normalized()
+			skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 1.48 * blend) * skel.get_bone_pose_rotation(bidx))
+
+	for b_key in ["l_leg", "r_leg"]:
+		var bidx: int = int(bones[b_key])
+		if bidx >= 0:
+			var p_idx := skel.get_bone_parent(bidx)
+			var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+			var axis_local: Vector3 = (p_basis.inverse() * (-thigh_axis_skel)).normalized()
+			skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 1.46 * blend) * skel.get_bone_pose_rotation(bidx))
+
+	var seated_y: float = ground_y + float(actor["seat_surface_offset"])
+	model.position.y = lerpf(ground_y, seated_y, blend)
+	model.position.z = lerpf(0.0, 0.08, blend)
+
+
+func load_host(host_id: String = "julian-ashworth") -> void:
+	if host_actor.has("container") and is_instance_valid(host_actor["container"]):
+		host_actor["container"].queue_free()
+
+	var def: Dictionary = GameConfig.HOSTS[0]
+	for h in GameConfig.HOSTS:
+		if h["id"] == host_id:
+			def = h
+			break
+
+	var rig := _prepare_rig(def["path"], 1.82)
+	var container: Node3D = rig["container"]
+	container.position = stage.host_intro_pos
+	container.rotation.y = 0.0
+
+	host_actor = rig
+	host_actor["id"] = def["id"]
+	host_actor["target_pos"] = stage.host_intro_pos
+	host_actor["target_rot_y"] = 0.0
+	host_actor["gesture_timer"] = 0.0
+	play_actor_anim(host_actor, "breathing_idle")
+
+
+func load_contestants(players: Array) -> void:
+	for c in contestants:
+		if c.has("container") and is_instance_valid(c["container"]):
+			c["container"].queue_free()
+	contestants.clear()
+
+	for idx in range(players.size()):
+		var p: Dictionary = players[idx]
+		var model_path: String = GameConfig.get_avatar_path(str(p.get("avatar_id", "")))
+		var rig := _prepare_rig(model_path, 1.44)
+		var chair: Dictionary = stage.vip_chairs[idx]
+		var container: Node3D = rig["container"]
+		container.position = chair["seat_anchor"]
+		container.rotation.y = float(chair["facing_rot_y"])
+
+		rig["index"] = idx
+		rig["state"] = "seated_vip"
+		rig["sit_blend"] = 1.0
+		rig["sit_target"] = 1.0
+		rig["seat_surface_offset"] = float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05
+		rig["walk_path"] = []
+		rig["walk_seg"] = 0
+		rig["walk_anim"] = "happy_walk"
+		rig["reaction_timer"] = 0.0
+		play_actor_anim(rig, "breathing_idle")
+		contestants.append(rig)
+
+
+func swap_contestant_avatar(idx: int, avatar_id: String) -> void:
+	if idx < 0 or idx >= contestants.size():
+		return
+	var model_path: String = GameConfig.get_avatar_path(avatar_id)
+	var old: Dictionary = contestants[idx]
+	if old.has("container") and is_instance_valid(old["container"]):
+		old["container"].queue_free()
+
+	var rig := _prepare_rig(model_path, 1.44)
+	var chair: Dictionary = stage.vip_chairs[idx]
+	var container: Node3D = rig["container"]
+	container.position = chair["seat_anchor"]
+	container.rotation.y = float(chair["facing_rot_y"])
+
+	rig["index"] = idx
+	rig["state"] = "seated_vip"
+	rig["sit_blend"] = 1.0
+	rig["sit_target"] = 1.0
+	rig["seat_surface_offset"] = float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05
+	rig["walk_path"] = []
+	rig["walk_seg"] = 0
+	rig["walk_anim"] = "happy_walk"
+	rig["reaction_timer"] = 0.0
+	play_actor_anim(rig, "breathing_idle")
+	contestants[idx] = rig
+
+
+func get_contestant_node(idx: int) -> Node3D:
+	if idx < 0 or idx >= contestants.size():
+		return null
+	var c: Variant = contestants[idx].get("container", null)
+	if c != null and is_instance_valid(c):
+		return c as Node3D
+	return null
+
+
+func play_actor_anim(actor: Dictionary, clip_key: String, blend: float = 0.24) -> void:
+	if actor.is_empty() or not actor.has("anim_player"):
+		return
+	var ap: AnimationPlayer = actor["anim_player"]
+	var full_name := "buiu/" + clip_key
+	if not ap.has_animation(full_name):
+		full_name = "buiu/breathing_idle"
+	if not ap.has_animation(full_name):
+		return
+	if actor.get("current_anim", "") == full_name and ap.is_playing():
+		return
+	ap.play(full_name, blend)
+	actor["current_anim"] = full_name
+
+
+func trigger_host_gesture(clip_key: String, duration: float = 2.4) -> void:
+	if host_actor.is_empty():
+		return
+	play_actor_anim(host_actor, clip_key, 0.2)
+	host_actor["gesture_timer"] = duration
+
+
+func move_host_to(pos: Vector3, rot_y: float) -> void:
+	if host_actor.is_empty():
+		return
+	host_actor["target_pos"] = pos
+	host_actor["target_rot_y"] = rot_y
+
+
+func face_host_toward(point: Vector3) -> void:
+	if host_actor.is_empty():
+		return
+	var p: Vector3 = host_actor["target_pos"]
+	host_actor["target_rot_y"] = atan2(point.x - p.x, point.z - p.z)
+
+
+func set_host_talking(flag: bool) -> void:
+	if not host_actor.is_empty():
+		host_actor["is_talking"] = flag
+
+
+func trigger_contestant_reaction(idx: int, clip_key: String, duration: float = 2.4) -> void:
+	if idx < 0 or idx >= contestants.size():
+		return
+	play_actor_anim(contestants[idx], clip_key, 0.2)
+	contestants[idx]["reaction_timer"] = duration
+
+
+func trigger_all_vip_reaction(except_idx: int, clip_key: String, duration: float = 2.5) -> void:
+	for i in range(contestants.size()):
+		if i == except_idx:
+			continue
+		var st: String = str(contestants[i].get("state", ""))
+		if st == "seated_vip":
+			play_actor_anim(contestants[i], clip_key, 0.22)
+			contestants[i]["reaction_timer"] = duration
+
+
+func walk_contestant_to_hot_seat(idx: int) -> void:
+	if idx < 0 or idx >= contestants.size():
+		walk_completed.emit(idx)
+		return
+	var actor: Dictionary = contestants[idx]
+	var chair: Dictionary = stage.vip_chairs[idx]
+	var seat_p: Vector3 = chair["seat_anchor"]
+	var dais_step := Vector3(1.65, StudioStage.DAIS_HEIGHT, 1.55)
+
+	var path: Array = [chair["stand_anchor"]]
+	if absf(seat_p.x) < 1.2 and seat_p.z < -3.5:
+		# Cadeira central traseira contorna o palco pela direita com elegância
+		path.append(Vector3(3.45, 0.04, -2.55))
+		path.append(Vector3(3.25, 0.04, 1.85))
+		path.append(Vector3(1.9, 0.04, 2.55))
+	else:
+		var runway_entry := Vector3(-1.4 if seat_p.x < 0.0 else 1.9, 0.04, 2.65)
+		path.append(runway_entry)
+	path.append(dais_step)
+	path.append(stage.hot_seat_stand_anchor)
+	path.append(stage.hot_seat_anchor)
+
+	actor["state"] = "walking_in"
+	actor["sit_target"] = 0.0
+	actor["walk_anim"] = "happy_walk"
+	actor["walk_path"] = path
+	actor["walk_seg"] = 0
+	play_actor_anim(actor, "happy_walk", 0.2)
+	move_host_to(stage.host_duel_pos, stage.host_duel_rot_y)
+
+
+func walk_contestant_back_to_vip(idx: int, happy: bool) -> void:
+	if idx < 0 or idx >= contestants.size():
+		walk_completed.emit(idx)
+		return
+	var actor: Dictionary = contestants[idx]
+	var chair: Dictionary = stage.vip_chairs[idx]
+	var seat_p: Vector3 = chair["seat_anchor"]
+	var dais_step := Vector3(1.65, StudioStage.DAIS_HEIGHT, 1.55)
+
+	var path: Array = [stage.hot_seat_stand_anchor, dais_step]
+	if absf(seat_p.x) < 1.2 and seat_p.z < -3.5:
+		path.append(Vector3(1.9, 0.04, 2.55))
+		path.append(Vector3(3.25, 0.04, 1.85))
+		path.append(Vector3(3.45, 0.04, -2.55))
+	else:
+		var runway_entry := Vector3(-1.4 if seat_p.x < 0.0 else 1.9, 0.04, 2.65)
+		path.append(runway_entry)
+	path.append(chair["stand_anchor"])
+	path.append(chair["seat_anchor"])
+
+	actor["state"] = "walking_out"
+	actor["sit_target"] = 0.0
+	actor["walk_anim"] = "happy_walk" if happy else "sad_walk"
+	actor["walk_path"] = path
+	actor["walk_seg"] = 0
+	play_actor_anim(actor, actor["walk_anim"], 0.22)
+
+
+func reset_all_to_vip() -> void:
+	for idx in range(contestants.size()):
+		var actor: Dictionary = contestants[idx]
+		var chair: Dictionary = stage.vip_chairs[idx]
+		actor["state"] = "seated_vip"
+		actor["sit_target"] = 1.0
+		actor["sit_blend"] = 1.0
+		actor["walk_path"] = []
+		actor["container"].position = chair["seat_anchor"]
+		actor["container"].rotation.y = float(chair["facing_rot_y"])
+		actor["seat_surface_offset"] = float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05
+		play_actor_anim(actor, "breathing_idle")
+
+	if not host_actor.is_empty():
+		host_actor["container"].position = stage.host_intro_pos
+		host_actor["target_pos"] = stage.host_intro_pos
+		host_actor["container"].rotation.y = 0.0
+		host_actor["target_rot_y"] = 0.0
+		play_actor_anim(host_actor, "breathing_idle")
+
+
+func _process(delta: float) -> void:
+	# Atualiza movimentação do apresentador
+	if not host_actor.is_empty() and is_instance_valid(host_actor["container"]):
+		var c: Node3D = host_actor["container"]
+		var tpos: Vector3 = host_actor["target_pos"]
+		var dist := c.position.distance_to(tpos)
+		if dist > 0.04:
+			var dir := (tpos - c.position).normalized()
+			c.position += dir * minf(dist, 2.5 * delta)
+			c.rotation.y = lerp_angle(c.rotation.y, atan2(dir.x, dir.z), minf(1.0, 7.0 * delta))
+			play_actor_anim(host_actor, "happy_walk", 0.18)
+		else:
+			c.position = tpos
+			c.rotation.y = lerp_angle(c.rotation.y, float(host_actor["target_rot_y"]), minf(1.0, 5.5 * delta))
+			if host_actor.get("current_anim", "") == "buiu/happy_walk":
+				play_actor_anim(host_actor, "breathing_idle", 0.22)
+
+		var gt: float = float(host_actor["gesture_timer"])
+		if gt > 0.0:
+			gt -= delta
+			host_actor["gesture_timer"] = gt
+			if gt <= 0.0 and dist <= 0.04:
+				play_actor_anim(host_actor, "breathing_idle", 0.26)
+
+	# Atualiza os 6 participantes (sit_blend + caminhada pelos waypoints)
+	for actor in contestants:
+		if not is_instance_valid(actor["container"]):
+			continue
+
+		var sit_speed: float = 7.5 if float(actor["sit_target"]) < 0.5 else 5.5
+		actor["sit_blend"] = lerpf(float(actor["sit_blend"]), float(actor["sit_target"]), 1.0 - exp(-sit_speed * delta))
+
+		var st: String = actor["state"]
+		if (st == "walking_in" or st == "walking_out") and actor["walk_path"].size() > 0:
+			var path: Array = actor["walk_path"]
+			var seg: int = int(actor["walk_seg"])
+			var target: Vector3 = path[seg]
+			var c: Node3D = actor["container"]
+			var diff: Vector3 = target - c.position
+			var dist: float = diff.length()
+			if dist < 0.08:
+				c.position = target
+				seg += 1
+				actor["walk_seg"] = seg
+				if seg >= path.size():
+					actor["walk_path"] = []
+					var idx: int = int(actor["index"])
+					if st == "walking_in":
+						actor["state"] = "seated_hotseat"
+						actor["sit_target"] = 1.0
+						c.position = stage.hot_seat_anchor
+						c.rotation.y = stage.hot_seat_facing_rot_y
+						actor["seat_surface_offset"] = StudioStage.HOT_SEAT_HEIGHT - float(actor["bones"]["hips_height"]) + 0.05
+					else:
+						var chair: Dictionary = stage.vip_chairs[idx]
+						actor["state"] = "seated_vip"
+						actor["sit_target"] = 1.0
+						c.position = chair["seat_anchor"]
+						c.rotation.y = float(chair["facing_rot_y"])
+						actor["seat_surface_offset"] = float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05
+					play_actor_anim(actor, "breathing_idle", 0.24)
+					walk_completed.emit(idx)
+			else:
+				var spd: float = 1.75 if actor["walk_anim"] == "sad_walk" else 2.35
+				c.position += diff.normalized() * minf(dist, spd * delta)
+				var hdist := Vector2(diff.x, diff.z).length()
+				if hdist > 0.04:
+					c.rotation.y = lerp_angle(c.rotation.y, atan2(diff.x, diff.z), minf(1.0, 8.5 * delta))
+
+		var rt: float = float(actor["reaction_timer"])
+		if rt > 0.0:
+			rt -= delta
+			actor["reaction_timer"] = rt
+			if rt <= 0.0 and st != "walking_in" and st != "walking_out":
+				play_actor_anim(actor, "breathing_idle", 0.25)

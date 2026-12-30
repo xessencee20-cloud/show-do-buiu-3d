@@ -1,0 +1,2922 @@
+extends Node3D
+
+## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.0.0 — Temporada Brain Show).
+## 7 Participantes Oficiais: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho.
+## 3 Minigames em Dinheiro: 1) Show do Buiu (Escada Progressiva)  2) Roubo do Cofre  3) Tudo ou Nada (2x).
+
+const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
+const APP_VERSION := "3.0.0"
+
+const HOST_GREETINGS := [
+	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar uma temporada inteira valendo muito dinheiro!",
+	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, três minigames explosivos, e quem terminar com mais dinheiro no cofre leva o troféu!",
+]
+
+const HOST_CORRECT_LINES := [
+	"Certa resposta!",
+	"Na mosca! Acertou em cheio!",
+	"Mandou muito bem! Resposta exata!",
+	"Isso aí! Auditório aplaude de pé!",
+]
+
+const HOST_WRONG_LINES := [
+	"Ai, que pena! Passou raspando, mas não foi dessa vez!",
+	"Eita! Essa pegou de surpresa!",
+	"Poxa vida, quase! Mas o jogo segue!",
+]
+
+var stage: StudioStage
+var cam_director: CameraDirector
+var chars: CharacterDirector
+var narrator: AudioNarrator
+
+var questions: Array = []
+var used_q_ids: Dictionary = {}
+var players: Array[Dictionary] = []
+
+# Estado global de Temporada & Minigame
+var season_mode: bool = true
+var current_minigame: int = 1 # 1 = Show do Buiu | 2 = Roubo do Cofre | 3 = Tudo ou Nada
+var phase: String = "title" # title | lobby | intro | splash | walking_in | question | confirm | result | walking_out | transition | heist_setup | heist_question | finale_wager | finale_answer | scoreboard | podium
+var _session_token: int = 0
+var selected_host_id: String = "julian-ashworth"
+var ultra_quality: bool = true
+var timer_enabled: bool = false
+var timer_left: float = 0.0
+var timer_active: bool = false
+
+# Estado do Minigame 1 (Show do Buiu)
+var active_idx: int = 0
+var ladder_idx: int = 0
+var current_q: Dictionary = {}
+var selected_opt: int = -1
+var eliminated_opts: Array[int] = []
+var univ_votes: Array[Dictionary] = []
+var intro_skipped: bool = false
+var waiting_advance: bool = false
+var _confirm_yes_cb: Callable = Callable()
+var _confirm_no_cb: Callable = Callable()
+
+# Estado do Minigame 2 (Roubo do Cofre)
+var heist_turn_idx: int = 0
+var heist_category: String = ""
+var heist_target_idx: int = -1 # -1 = Jogar Seguro (+R$ 60 mil), >=0 = Roubar amigo!
+
+# Estado do Minigame 3 (Grande Final: Tudo ou Nada)
+var finale_round: int = 0
+var finale_wagers: Dictionary = {} # player_idx -> int
+var finale_answers: Dictionary = {} # player_idx -> int
+
+# Referências UI
+var hud_layer: CanvasLayer
+var lbl_bank: Label
+var lbl_tts_status: Label
+var lbl_season_badge: Label
+var btn_cam: Button
+var btn_bgm: Button
+var btn_mute: Button
+var btn_skip_intro_live: Button
+
+var title_screen: Control
+var lobby_panel: PanelContainer
+var opt_host: OptionButton
+var opt_voice: OptionButton
+var chk_timer: CheckBox
+var opt_quality: OptionButton
+var btn_test_voice: Button
+var lbl_voice_feedback: Label
+var lobby_grid: GridContainer
+
+var game_hud: Control
+var ladder_panel_wrap: Control
+var ladder_vbox: VBoxContainer
+var lbl_active_player: Label
+var lbl_q_meta: Label
+var lbl_diff_badge: Label
+var lbl_timer: Label
+var univ_banner: PanelContainer
+var lbl_univ_banner: Label
+var explanation_banner: PanelContainer
+var lbl_explanation_banner: Label
+var lbl_question: Label
+var opt_buttons: Array[Button] = []
+var stakes_footer_row: Control
+var lbl_val_hit: Label
+var lbl_val_stop: Label
+var lbl_val_err: Label
+var btn_univ: Button
+var btn_cards: Button
+var btn_skip: Button
+var btn_stop: Button
+var btn_read_opts: Button
+
+var modal_backdrop: ColorRect
+var modal_box: VBoxContainer
+var toast_layer: Control
+
+var subtitle_panel: PanelContainer
+var lbl_speaker: Label
+var lbl_subtitle: Label
+var btn_skip_speech: Button
+var btn_advance: Button
+var vip_strip: HBoxContainer
+
+var _cam_cycle_idx: int = 0
+const CAM_PRESETS := [
+	{"id": "wide", "label": "Palco"},
+	{"id": "led_close", "label": "Telão LED"},
+	{"id": "duel", "label": "Duelo"},
+	{"id": "vip_gallery", "label": "VIPs"},
+	{"id": "host_close", "label": "Apresentador"},
+]
+
+signal manual_advance_pressed
+
+
+func _ready() -> void:
+	randomize()
+	questions = GameConfig.load_questions()
+	_init_players_data()
+	_load_saved_settings()
+
+	stage = StudioStage.new()
+	add_child(stage)
+	stage.set_ultra_quality(ultra_quality)
+
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.current = true
+	cam_director = CameraDirector.new()
+	add_child(cam_director)
+	cam_director.setup(cam)
+
+	chars = CharacterDirector.new()
+	add_child(chars)
+	chars.setup(stage)
+	chars.load_host(selected_host_id)
+	chars.load_contestants(players)
+
+	narrator = AudioNarrator.new()
+	add_child(narrator)
+	narrator.subtitle_changed.connect(_on_subtitle_changed)
+	narrator.speaking_changed.connect(_on_speaking_changed)
+	narrator.tts_status_changed.connect(_on_tts_status_changed)
+	_apply_saved_audio_settings()
+
+	_build_ui()
+	_sync_all_vip_plaques(-1)
+	_show_title_screen()
+	narrator.set_bgm_mood("studio")
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused is LineEdit:
+		if event.keycode == KEY_F11:
+			_toggle_fullscreen()
+		return
+
+	match event.keycode:
+		KEY_F11:
+			_toggle_fullscreen()
+		KEY_V:
+			_on_cycle_camera()
+		KEY_M:
+			_on_toggle_mute()
+		KEY_SPACE:
+			if waiting_advance:
+				_trigger_manual_advance()
+		KEY_ENTER, KEY_KP_ENTER:
+			if phase == "confirm" and modal_backdrop.visible and _confirm_yes_cb.is_valid():
+				_confirm_yes_cb.call()
+			elif waiting_advance:
+				_trigger_manual_advance()
+		KEY_ESCAPE:
+			if phase == "confirm" and modal_backdrop.visible and _confirm_no_cb.is_valid():
+				_confirm_no_cb.call()
+		KEY_A, KEY_1:
+			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(0):
+				_on_option_clicked(0)
+		KEY_B, KEY_2:
+			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(1):
+				_on_option_clicked(1)
+		KEY_C, KEY_3:
+			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(2):
+				_on_option_clicked(2)
+		KEY_D, KEY_4:
+			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(3):
+				_on_option_clicked(3)
+
+
+func _process(delta: float) -> void:
+	if timer_active and (phase == "question" or phase == "heist_question"):
+		timer_left -= delta
+		lbl_timer.text = "⏱ %ds" % max(0, int(ceil(timer_left)))
+		if timer_left <= 10.0:
+			lbl_timer.add_theme_color_override("font_color", Color("#f87171"))
+		if timer_left <= 0.0:
+			timer_active = false
+			_close_modal()
+			if phase == "heist_question":
+				_resolve_heist_answer(-1)
+			else:
+				_resolve_answer(-1)
+
+
+func _init_players_data() -> void:
+	players.clear()
+	for i in range(GameConfig.CONTESTANTS.size()):
+		var c: Dictionary = GameConfig.CONTESTANTS[i]
+		players.append({
+			"id": i,
+			"name": c["name"],
+			"avatar_id": c["id"],
+			"color": c["color"],
+			"is_bot": false,
+			"balance": 0,
+			"round_earned": 0,
+			"bonus": 0,
+			"steals_count": 0,
+			"biggest_wager_win": 0,
+			"finished": false,
+			"used_univ": false,
+			"used_cards": false,
+			"skips_left": 2,
+			"correct_count": 0,
+		})
+
+
+func _reset_match() -> void:
+	used_q_ids.clear()
+	for p in players:
+		p["balance"] = 0
+		p["round_earned"] = 0
+		p["bonus"] = 0
+		p["steals_count"] = 0
+		p["biggest_wager_win"] = 0
+		p["finished"] = false
+		p["used_univ"] = false
+		p["used_cards"] = false
+		p["skips_left"] = 2
+		p["correct_count"] = 0
+	stage.set_leader_crown_target(null)
+
+
+# =============================================================================
+# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES DOS 7 AMIGOS (v3)
+# =============================================================================
+var _saved_voice_id: String = "pt-BR-ThalitaMultilingualNeural"
+var _saved_bgm_enabled: bool = true
+
+func _load_saved_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	selected_host_id = str(cfg.get_value("studio", "host_id", selected_host_id))
+	_saved_voice_id = str(cfg.get_value("studio", "voice_id", _saved_voice_id))
+	ultra_quality = bool(cfg.get_value("studio", "ultra_quality", true))
+	timer_enabled = bool(cfg.get_value("studio", "timer_enabled", false))
+	_saved_bgm_enabled = bool(cfg.get_value("studio", "bgm_enabled", true))
+
+	for i in range(players.size()):
+		var sec := "player_%d" % i
+		if cfg.has_section(sec):
+			players[i]["name"] = str(cfg.get_value(sec, "name", players[i]["name"]))
+			players[i]["avatar_id"] = str(cfg.get_value(sec, "avatar_id", players[i]["avatar_id"]))
+			players[i]["is_bot"] = bool(cfg.get_value(sec, "is_bot", false))
+
+
+func _apply_saved_audio_settings() -> void:
+	narrator.set_voice(_saved_voice_id)
+	narrator.set_bgm_enabled(_saved_bgm_enabled)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("studio", "host_id", selected_host_id)
+	cfg.set_value("studio", "voice_id", narrator.voice_id)
+	cfg.set_value("studio", "ultra_quality", ultra_quality)
+	cfg.set_value("studio", "timer_enabled", timer_enabled)
+	cfg.set_value("studio", "bgm_enabled", narrator.bgm_enabled)
+	for i in range(players.size()):
+		var sec := "player_%d" % i
+		cfg.set_value(sec, "name", players[i]["name"])
+		cfg.set_value(sec, "avatar_id", players[i]["avatar_id"])
+		cfg.set_value(sec, "is_bot", players[i]["is_bot"])
+	cfg.save(SETTINGS_PATH)
+
+
+# =============================================================================
+# CONSTRUÇÃO DA INTERFACE STEAM PC & BROADCAST DE TV
+# =============================================================================
+func _make_panel_style(bg: Color, border: Color, radius: int = 14, border_w: int = 2) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(border_w)
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = 13
+	s.content_margin_right = 13
+	s.content_margin_top = 9
+	s.content_margin_bottom = 9
+	return s
+
+
+func _style_button(btn: Button, bg: Color, hover: Color, border: Color, text_col: Color = Color.WHITE, font_sz: int = 14) -> void:
+	var n := _make_panel_style(bg, border, 11, 2)
+	var h := _make_panel_style(hover, border.lightened(0.25), 11, 2)
+	var d := _make_panel_style(Color(0.08, 0.12, 0.2, 0.5), Color(0.3, 0.35, 0.45, 0.3), 11, 1)
+	btn.add_theme_stylebox_override("normal", n)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", h)
+	btn.add_theme_stylebox_override("disabled", d)
+	btn.add_theme_color_override("font_color", text_col)
+	btn.add_theme_color_override("font_hover_color", text_col)
+	btn.add_theme_color_override("font_disabled_color", Color(0.6, 0.65, 0.72, 0.45))
+	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _build_ui() -> void:
+	hud_layer = CanvasLayer.new()
+	add_child(hud_layer)
+
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(root)
+
+	var main_vbox := VBoxContainer.new()
+	main_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	main_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_theme_constant_override("separation", 5)
+	root.add_child(main_vbox)
+
+	# 1. BARRA SUPERIOR DE TRANSMISSÃO
+	var top_bar := PanelContainer.new()
+	top_bar.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.05, 0.12, 0.88), Color(0.2, 0.4, 0.6, 0.35), 0, 1))
+	main_vbox.add_child(top_bar)
+
+	var top_hbox := HBoxContainer.new()
+	top_hbox.add_theme_constant_override("separation", 10)
+	top_bar.add_child(top_hbox)
+
+	var lbl_brand := Label.new()
+	lbl_brand.text = "★ SHOW DO BUIU 3D  v%s" % APP_VERSION
+	lbl_brand.add_theme_font_size_override("font_size", 17)
+	lbl_brand.add_theme_color_override("font_color", Color("#fef08a"))
+	top_hbox.add_child(lbl_brand)
+
+	lbl_season_badge = Label.new()
+	lbl_season_badge.text = "TEMPORADA • 3 MINIGAMES"
+	lbl_season_badge.add_theme_font_size_override("font_size", 12)
+	lbl_season_badge.add_theme_color_override("font_color", Color("#38bdf8"))
+	top_hbox.add_child(lbl_season_badge)
+
+	lbl_bank = Label.new()
+	lbl_bank.text = "%d perguntas PT-BR" % questions.size()
+	lbl_bank.add_theme_font_size_override("font_size", 12)
+	lbl_bank.add_theme_color_override("font_color", Color("#86efac"))
+	top_hbox.add_child(lbl_bank)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_hbox.add_child(spacer)
+
+	lbl_tts_status = Label.new()
+	lbl_tts_status.text = "Conectando voz neural HD PT-BR..."
+	lbl_tts_status.add_theme_font_size_override("font_size", 12)
+	lbl_tts_status.add_theme_color_override("font_color", Color("#bae6fd"))
+	top_hbox.add_child(lbl_tts_status)
+
+	btn_cam = Button.new()
+	btn_cam.text = "🎥 Câmera (V)"
+	_style_button(btn_cam, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
+	btn_cam.pressed.connect(_on_cycle_camera)
+	top_hbox.add_child(btn_cam)
+
+	var btn_fs := Button.new()
+	btn_fs.text = "🖥️ Tela Cheia (F11)"
+	_style_button(btn_fs, Color("#0f172a"), Color("#1e293b"), Color("#64748b"), Color.WHITE, 12)
+	btn_fs.pressed.connect(_toggle_fullscreen)
+	top_hbox.add_child(btn_fs)
+
+	btn_bgm = Button.new()
+	btn_bgm.text = "🎵 Trilha: ON" if narrator.bgm_enabled else "🎵 Trilha: OFF"
+	_style_button(btn_bgm, Color("#0f172a"), Color("#1e293b"), Color("#a78bfa"), Color.WHITE, 12)
+	btn_bgm.pressed.connect(_on_toggle_bgm)
+	top_hbox.add_child(btn_bgm)
+
+	btn_mute = Button.new()
+	btn_mute.text = "🔊 Som (M)"
+	_style_button(btn_mute, Color("#0f172a"), Color("#1e293b"), Color("#21c25e"), Color.WHITE, 12)
+	btn_mute.pressed.connect(_on_toggle_mute)
+	top_hbox.add_child(btn_mute)
+
+	var btn_menu := Button.new()
+	btn_menu.text = "🏠 Menu"
+	_style_button(btn_menu, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color.WHITE, 12)
+	btn_menu.pressed.connect(_show_title_screen)
+	top_hbox.add_child(btn_menu)
+
+	# Botão flutuante de pular abertura
+	var intro_row := HBoxContainer.new()
+	intro_row.alignment = BoxContainer.ALIGNMENT_END
+	intro_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(intro_row)
+
+	btn_skip_intro_live = Button.new()
+	btn_skip_intro_live.text = "⏭ Pular abertura e iniciar Minigame 1"
+	btn_skip_intro_live.visible = false
+	_style_button(btn_skip_intro_live, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color("#fef08a"), 14)
+	btn_skip_intro_live.pressed.connect(func():
+		intro_skipped = true
+		narrator.stop_speech()
+	)
+	intro_row.add_child(btn_skip_intro_live)
+
+	# Área central expansível
+	var center_area := Control.new()
+	center_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(center_area)
+
+	_build_title_screen(center_area)
+	_build_lobby_panel(center_area)
+	_build_game_hud(center_area)
+
+	# 4. RODAPÉ: LEGENDAS + PLACAR VIP DOS 7 JOGADORES
+	var bottom_vbox := VBoxContainer.new()
+	bottom_vbox.add_theme_constant_override("separation", 5)
+	main_vbox.add_child(bottom_vbox)
+
+	subtitle_panel = PanelContainer.new()
+	subtitle_panel.visible = false
+	subtitle_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.05, 0.13, 0.92), Color("#21c25e"), 12, 2))
+	bottom_vbox.add_child(subtitle_panel)
+
+	var sub_hbox := HBoxContainer.new()
+	sub_hbox.add_theme_constant_override("separation", 10)
+	subtitle_panel.add_child(sub_hbox)
+
+	lbl_speaker = Label.new()
+	lbl_speaker.text = "BUIU"
+	lbl_speaker.add_theme_font_size_override("font_size", 14)
+	lbl_speaker.add_theme_color_override("font_color", Color("#4ade80"))
+	sub_hbox.add_child(lbl_speaker)
+
+	lbl_subtitle = Label.new()
+	lbl_subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_subtitle.add_theme_font_size_override("font_size", 15)
+	lbl_subtitle.add_theme_color_override("font_color", Color.WHITE)
+	sub_hbox.add_child(lbl_subtitle)
+
+	btn_skip_speech = Button.new()
+	btn_skip_speech.text = "⏭ Pular Fala"
+	btn_skip_speech.visible = false
+	_style_button(btn_skip_speech, Color("#1e293b"), Color("#334155"), Color("#64748b"), Color("#e2e8f0"), 12)
+	btn_skip_speech.pressed.connect(func(): narrator.stop_speech())
+	sub_hbox.add_child(btn_skip_speech)
+
+	btn_advance = Button.new()
+	btn_advance.text = "Continuar ▶ (Espaço)"
+	btn_advance.visible = false
+	_style_button(btn_advance, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 14)
+	btn_advance.pressed.connect(_trigger_manual_advance)
+	sub_hbox.add_child(btn_advance)
+
+	vip_strip = HBoxContainer.new()
+	vip_strip.add_theme_constant_override("separation", 6)
+	bottom_vbox.add_child(vip_strip)
+
+	# Camada de popups animados de dinheiro (+R$ / Roubo)
+	toast_layer = Control.new()
+	toast_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	toast_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(toast_layer)
+
+	# 5. MODAL CENTRAL
+	modal_backdrop = ColorRect.new()
+	modal_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal_backdrop.color = Color(0.01, 0.03, 0.08, 0.72)
+	modal_backdrop.visible = false
+	root.add_child(modal_backdrop)
+
+	var center_mod := CenterContainer.new()
+	center_mod.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal_backdrop.add_child(center_mod)
+
+	var modal_card := PanelContainer.new()
+	modal_card.custom_minimum_size = Vector2(680, 0)
+	modal_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.08, 0.18, 0.97), Color("#facc15"), 18, 3))
+	center_mod.add_child(modal_card)
+
+	modal_box = VBoxContainer.new()
+	modal_box.add_theme_constant_override("separation", 10)
+	modal_card.add_child(modal_box)
+
+
+# =============================================================================
+# TELA INICIAL ESTILO STEAM PC (SOBRE O ESTÚDIO 3D AO VIVO)
+# =============================================================================
+func _build_title_screen(parent: Control) -> void:
+	title_screen = Control.new()
+	title_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	title_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(title_screen)
+
+	var layout := HBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_screen.add_child(layout)
+
+	var left_margin := MarginContainer.new()
+	left_margin.add_theme_constant_override("margin_left", 36)
+	left_margin.add_theme_constant_override("margin_top", 24)
+	left_margin.add_theme_constant_override("margin_bottom", 16)
+	layout.add_child(left_margin)
+
+	var menu_card := PanelContainer.new()
+	menu_card.custom_minimum_size = Vector2(460, 0)
+	menu_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	menu_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.15, 0.90), Color("#facc15"), 20, 3))
+	left_margin.add_child(menu_card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	menu_card.add_child(col)
+
+	var badge := Label.new()
+	badge.text = "★ EDIÇÃO STEAM PC  •  PARTY SHOW 3D ★"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 12)
+	badge.add_theme_color_override("font_color", Color("#4ade80"))
+	col.add_child(badge)
+
+	var logo := Label.new()
+	logo.text = "SHOW DO BUIU"
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	logo.add_theme_font_size_override("font_size", 42)
+	logo.add_theme_color_override("font_color", Color("#fef08a"))
+	logo.add_theme_color_override("font_shadow_color", Color(0.0, 0.45, 0.2, 0.9))
+	logo.add_theme_constant_override("shadow_offset_y", 4)
+	col.add_child(logo)
+
+	var tagline := Label.new()
+	tagline.text = "7 Amigos • 3 Minigames em Dinheiro • Quem tiver mais R$ vence!"
+	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tagline.add_theme_font_size_override("font_size", 13)
+	tagline.add_theme_color_override("font_color", Color("#cbd5e1"))
+	col.add_child(tagline)
+
+	var roster_lbl := Label.new()
+	roster_lbl.text = "Turma: Buiu • Windust • Essency • Juju • Nynxy • Remix • Fainho"
+	roster_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	roster_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	roster_lbl.add_theme_font_size_override("font_size", 12)
+	roster_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
+	col.add_child(roster_lbl)
+
+	var btn_season := Button.new()
+	btn_season.text = "🏆 TEMPORADA COMPLETA (3 MINIGAMES)"
+	btn_season.custom_minimum_size = Vector2(0, 52)
+	_style_button(btn_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 16)
+	btn_season.pressed.connect(func(): _start_season(false))
+	col.add_child(btn_season)
+
+	var btn_quick := Button.new()
+	btn_quick.text = "⚡ Temporada Direta (Pular Abertura)"
+	btn_quick.custom_minimum_size = Vector2(0, 40)
+	_style_button(btn_quick, Color("#123154"), Color("#1b4778"), Color("#38bdf8"), Color.WHITE, 14)
+	btn_quick.pressed.connect(func(): _start_season(true))
+	col.add_child(btn_quick)
+
+	var mg_lbl := Label.new()
+	mg_lbl.text = "OU ESCOLHA UM MINIGAME AVULSO:"
+	mg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mg_lbl.add_theme_font_size_override("font_size", 11)
+	mg_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+	col.add_child(mg_lbl)
+
+	var mg_row := HBoxContainer.new()
+	mg_row.add_theme_constant_override("separation", 6)
+	col.add_child(mg_row)
+
+	var b1 := Button.new()
+	b1.text = "1️⃣ Show do Buiu"
+	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(b1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 12)
+	b1.pressed.connect(func(): _start_single_minigame(1))
+	mg_row.add_child(b1)
+
+	var b2 := Button.new()
+	b2.text = "2️⃣ Roubo do Cofre"
+	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(b2, Color("#3b1f08"), Color("#5c310d"), Color("#f59e0b"), Color("#fef08a"), 12)
+	b2.pressed.connect(func(): _start_single_minigame(2))
+	mg_row.add_child(b2)
+
+	var b3 := Button.new()
+	b3.text = "3️⃣ Tudo ou Nada"
+	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(b3, Color("#3b0e2a"), Color("#5c1641"), Color("#ec4899"), Color("#fbcfe8"), 12)
+	b3.pressed.connect(func(): _start_single_minigame(3))
+	mg_row.add_child(b3)
+
+	var foot_row := HBoxContainer.new()
+	foot_row.add_theme_constant_override("separation", 8)
+	col.add_child(foot_row)
+
+	var btn_cfg := Button.new()
+	btn_cfg.text = "⚙️ Personalizar Turma & Voz HD"
+	btn_cfg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_cfg, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color("#fef08a"), 13)
+	btn_cfg.pressed.connect(_open_lobby_editor)
+	foot_row.add_child(btn_cfg)
+
+	var btn_quit := Button.new()
+	btn_quit.text = "🚪 Sair"
+	_style_button(btn_quit, Color("#2a0f18"), Color("#451a28"), Color("#f87171"), Color("#fecaca"), 13)
+	btn_quit.pressed.connect(func(): get_tree().quit())
+	foot_row.add_child(btn_quit)
+
+
+func _show_title_screen() -> void:
+	_session_token += 1
+	timer_active = false
+	intro_skipped = true
+	narrator.stop_speech()
+	narrator.set_bgm_mood("studio")
+	_trigger_manual_advance()
+	_close_modal()
+	stage.clear_follow_spotlight()
+	chars.reset_all_to_vip()
+	stage.set_mood("studio")
+	cam_director.set_preset("title_orbit")
+	stage.led_wall.show_title("SHOW DO BUIU", "TEMPORADA OFICIAL • 3 MINIGAMES EM DINHEIRO!", Color("#21c25e"))
+	game_hud.visible = false
+	lobby_panel.visible = false
+	btn_skip_intro_live.visible = false
+	subtitle_panel.visible = false
+	title_screen.visible = true
+	lbl_season_badge.text = "MENU PRINCIPAL • 7 AMIGOS"
+	phase = "title"
+	_update_leader_crown()
+
+
+func _open_lobby_editor() -> void:
+	title_screen.visible = false
+	game_hud.visible = false
+	lobby_panel.visible = true
+	cam_director.set_preset("lobby")
+	stage.set_mood("studio")
+	stage.led_wall.show_title("ESTÚDIO SHOW DO BUIU", "PERSONALIZE OS 7 AMIGOS, BONECOS E VOZ HD", Color("#38bdf8"))
+	lbl_season_badge.text = "CONFIGURAR ESTÚDIO"
+	phase = "lobby"
+
+
+func _build_lobby_panel(parent: Control) -> void:
+	var align := VBoxContainer.new()
+	align.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	align.alignment = BoxContainer.ALIGNMENT_END
+	align.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(align)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	align.add_child(margin)
+
+	lobby_panel = PanelContainer.new()
+	lobby_panel.visible = false
+	lobby_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.07, 0.16, 0.90), Color("#21c25e"), 16, 2))
+	margin.add_child(lobby_panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	lobby_panel.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	col.add_child(head)
+
+	var title := Label.new()
+	title.text = "⚙️ CONFIGURAR TURMA (7 PARTICIPANTES VIP), APRESENTADOR E VOZ NEURAL HD PT-BR"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color("#fef08a"))
+	head.add_child(title)
+
+	var btn_shuffle := Button.new()
+	btn_shuffle.text = "🎲 Sortear Ordem"
+	_style_button(btn_shuffle, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
+	btn_shuffle.pressed.connect(_on_shuffle_players)
+	head.add_child(btn_shuffle)
+
+	var btn_reset_names := Button.new()
+	btn_reset_names.text = "↺ Restaurar Turma Oficial"
+	_style_button(btn_reset_names, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
+	btn_reset_names.pressed.connect(func():
+		_init_players_data()
+		chars.load_contestants(players)
+		_populate_lobby_players()
+		_sync_all_vip_plaques(-1)
+		_save_settings()
+	)
+	head.add_child(btn_reset_names)
+
+	var cfg_row := HBoxContainer.new()
+	cfg_row.add_theme_constant_override("separation", 8)
+	col.add_child(cfg_row)
+
+	opt_host = OptionButton.new()
+	opt_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(GameConfig.HOSTS.size()):
+		var h: Dictionary = GameConfig.HOSTS[i]
+		opt_host.add_item("%s — %s" % [h["name"], h["subtitle"]])
+		if h["id"] == selected_host_id:
+			opt_host.selected = i
+	opt_host.item_selected.connect(func(idx: int):
+		selected_host_id = GameConfig.HOSTS[idx]["id"]
+		chars.load_host(selected_host_id)
+		chars.trigger_host_gesture("two_hand_wave", 2.0)
+		_save_settings()
+	)
+	cfg_row.add_child(opt_host)
+
+	opt_voice = OptionButton.new()
+	opt_voice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(GameConfig.VOICES.size()):
+		var v: Dictionary = GameConfig.VOICES[i]
+		opt_voice.add_item(v["label"])
+		if v["id"] == narrator.voice_id:
+			opt_voice.selected = i
+	opt_voice.item_selected.connect(func(idx: int):
+		narrator.set_voice(GameConfig.VOICES[idx]["id"])
+		_save_settings()
+	)
+	cfg_row.add_child(opt_voice)
+
+	btn_test_voice = Button.new()
+	btn_test_voice.text = "🎙️ Testar Voz HD"
+	_style_button(btn_test_voice, Color("#133054"), Color("#1e497a"), Color("#38bdf8"), Color.WHITE, 13)
+	btn_test_voice.pressed.connect(_on_test_voice)
+	cfg_row.add_child(btn_test_voice)
+
+	opt_quality = OptionButton.new()
+	opt_quality.add_item("Gráficos: Ultra PC")
+	opt_quality.add_item("Gráficos: Alto")
+	opt_quality.selected = 0 if ultra_quality else 1
+	opt_quality.item_selected.connect(func(idx: int):
+		ultra_quality = (idx == 0)
+		stage.set_ultra_quality(ultra_quality)
+		_save_settings()
+	)
+	cfg_row.add_child(opt_quality)
+
+	chk_timer = CheckBox.new()
+	chk_timer.text = "Cronômetro 35s"
+	chk_timer.button_pressed = timer_enabled
+	chk_timer.toggled.connect(func(on: bool):
+		timer_enabled = on
+		_save_settings()
+	)
+	cfg_row.add_child(chk_timer)
+
+	lbl_voice_feedback = Label.new()
+	lbl_voice_feedback.text = "Dica: Thalita HD e Antônio usam áudio 96kbps naturalizado PT-BR! Atalhos: A/B/C/D ou 1-4 respondem, Espaço avança, F11 tela cheia."
+	lbl_voice_feedback.add_theme_font_size_override("font_size", 12)
+	lbl_voice_feedback.add_theme_color_override("font_color", Color("#94a3b8"))
+	col.add_child(lbl_voice_feedback)
+
+	lobby_grid = GridContainer.new()
+	lobby_grid.columns = 7
+	lobby_grid.add_theme_constant_override("h_separation", 6)
+	col.add_child(lobby_grid)
+	_populate_lobby_players()
+
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	col.add_child(foot)
+
+	var btn_back := Button.new()
+	btn_back.text = "← Menu Principal"
+	_style_button(btn_back, Color("#0f172a"), Color("#1e293b"), Color("#94a3b8"), Color.WHITE, 14)
+	btn_back.pressed.connect(_show_title_screen)
+	foot.add_child(btn_back)
+
+	var btn_start := Button.new()
+	btn_start.text = "🏆 INICIAR TEMPORADA COMPLETA (3 MINIGAMES)"
+	btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_start, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	btn_start.pressed.connect(func(): _start_season(false))
+	foot.add_child(btn_start)
+
+
+func _on_shuffle_players() -> void:
+	players.shuffle()
+	for i in range(players.size()):
+		players[i]["id"] = i
+		players[i]["color"] = GameConfig.CONTESTANTS[i]["color"]
+	chars.load_contestants(players)
+	_populate_lobby_players()
+	_sync_all_vip_plaques(-1)
+	_save_settings()
+	narrator.play_sfx("select")
+
+
+func _populate_lobby_players() -> void:
+	for c in lobby_grid.get_children():
+		c.queue_free()
+
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.11, 0.22, 0.90), p["color"], 10, 2))
+		lobby_grid.add_child(card)
+
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 4)
+		card.add_child(vb)
+
+		var hb := HBoxContainer.new()
+		vb.add_child(hb)
+		var tag := Label.new()
+		tag.text = "VIP #%d" % (i + 1)
+		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tag.add_theme_font_size_override("font_size", 11)
+		tag.add_theme_color_override("font_color", p["color"])
+		hb.add_child(tag)
+
+		var bot_btn := Button.new()
+		bot_btn.text = "🤖" if p["is_bot"] else "🧑"
+		bot_btn.tooltip_text = "Alternar Humano / Bot"
+		_style_button(bot_btn, Color("#1e293b"), Color("#334155"), Color("#475569"), Color.WHITE, 10)
+		var idx_cap := i
+		bot_btn.pressed.connect(func():
+			players[idx_cap]["is_bot"] = not bool(players[idx_cap]["is_bot"])
+			bot_btn.text = "🤖" if players[idx_cap]["is_bot"] else "🧑"
+			_save_settings()
+		)
+		hb.add_child(bot_btn)
+
+		var edit := LineEdit.new()
+		edit.text = p["name"]
+		edit.max_length = 14
+		edit.text_changed.connect(func(new_txt: String):
+			var clean := new_txt.strip_edges()
+			players[idx_cap]["name"] = clean if not clean.is_empty() else "Jogador %d" % (idx_cap + 1)
+			_sync_all_vip_plaques(-1)
+			_save_settings()
+		)
+		vb.add_child(edit)
+
+		var av_opt := OptionButton.new()
+		for cat_idx in range(GameConfig.AVATAR_CATALOG.size()):
+			var cat: Dictionary = GameConfig.AVATAR_CATALOG[cat_idx]
+			av_opt.add_item(cat["label"])
+			if cat["id"] == p["avatar_id"]:
+				av_opt.selected = cat_idx
+		av_opt.item_selected.connect(func(sel_i: int):
+			var av_id: String = GameConfig.AVATAR_CATALOG[sel_i]["id"]
+			players[idx_cap]["avatar_id"] = av_id
+			chars.swap_contestant_avatar(idx_cap, av_id)
+			_save_settings()
+		)
+		vb.add_child(av_opt)
+
+
+func _build_game_hud(parent: Control) -> void:
+	game_hud = Control.new()
+	game_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	game_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game_hud.visible = false
+	parent.add_child(game_hud)
+
+	var hbox := HBoxContainer.new()
+	hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_theme_constant_override("separation", 14)
+	game_hud.add_child(hbox)
+
+	ladder_panel_wrap = VBoxContainer.new()
+	(ladder_panel_wrap as VBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
+	ladder_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(ladder_panel_wrap)
+
+	var ladder_margin := MarginContainer.new()
+	ladder_margin.add_theme_constant_override("margin_left", 16)
+	ladder_panel_wrap.add_child(ladder_margin)
+
+	var ladder_panel := PanelContainer.new()
+	ladder_panel.custom_minimum_size = Vector2(205, 0)
+	ladder_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.07, 0.16, 0.90), Color(0.3, 0.45, 0.65, 0.45), 14, 2))
+	ladder_margin.add_child(ladder_panel)
+
+	var lcol := VBoxContainer.new()
+	lcol.add_theme_constant_override("separation", 5)
+	ladder_panel.add_child(lcol)
+
+	var ltitle := Label.new()
+	ltitle.text = "ESCADA PROGRESSIVA"
+	ltitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ltitle.add_theme_font_size_override("font_size", 11)
+	ltitle.add_theme_color_override("font_color", Color("#facc15"))
+	lcol.add_child(ltitle)
+
+	ladder_vbox = VBoxContainer.new()
+	ladder_vbox.add_theme_constant_override("separation", 4)
+	lcol.add_child(ladder_vbox)
+
+	var q_wrap := VBoxContainer.new()
+	q_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	q_wrap.alignment = BoxContainer.ALIGNMENT_END
+	q_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(q_wrap)
+
+	var q_margin := MarginContainer.new()
+	q_margin.add_theme_constant_override("margin_left", 14)
+	q_margin.add_theme_constant_override("margin_right", 22)
+	q_margin.add_theme_constant_override("margin_bottom", 6)
+	q_wrap.add_child(q_margin)
+
+	var q_panel := PanelContainer.new()
+	q_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.14, 0.93), Color("#21c25e"), 16, 2))
+	q_margin.add_child(q_panel)
+
+	var qcol := VBoxContainer.new()
+	qcol.add_theme_constant_override("separation", 9)
+	q_panel.add_child(qcol)
+
+	var top_meta := HBoxContainer.new()
+	top_meta.add_theme_constant_override("separation", 10)
+	qcol.add_child(top_meta)
+
+	lbl_active_player = Label.new()
+	lbl_active_player.add_theme_font_size_override("font_size", 14)
+	lbl_active_player.add_theme_color_override("font_color", Color("#fef08a"))
+	top_meta.add_child(lbl_active_player)
+
+	var msp := Control.new()
+	msp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_meta.add_child(msp)
+
+	lbl_diff_badge = Label.new()
+	lbl_diff_badge.add_theme_font_size_override("font_size", 13)
+	top_meta.add_child(lbl_diff_badge)
+
+	lbl_q_meta = Label.new()
+	lbl_q_meta.add_theme_font_size_override("font_size", 13)
+	lbl_q_meta.add_theme_color_override("font_color", Color("#93c5fd"))
+	top_meta.add_child(lbl_q_meta)
+
+	btn_read_opts = Button.new()
+	btn_read_opts.text = "🔊 Ler Opções"
+	_style_button(btn_read_opts, Color("#0f2442"), Color("#193966"), Color("#38bdf8"), Color("#e0f2fe"), 11)
+	btn_read_opts.pressed.connect(_on_read_question_and_options)
+	top_meta.add_child(btn_read_opts)
+
+	lbl_timer = Label.new()
+	lbl_timer.visible = false
+	lbl_timer.add_theme_font_size_override("font_size", 15)
+	lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
+	top_meta.add_child(lbl_timer)
+
+	univ_banner = PanelContainer.new()
+	univ_banner.visible = false
+	univ_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.22, 0.18, 0.90), Color("#34d399"), 10, 1))
+	qcol.add_child(univ_banner)
+
+	lbl_univ_banner = Label.new()
+	lbl_univ_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_univ_banner.add_theme_font_size_override("font_size", 13)
+	lbl_univ_banner.add_theme_color_override("font_color", Color("#d1fae5"))
+	univ_banner.add_child(lbl_univ_banner)
+
+	explanation_banner = PanelContainer.new()
+	explanation_banner.visible = false
+	explanation_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.10, 0.14, 0.26, 0.95), Color("#facc15"), 10, 2))
+	qcol.add_child(explanation_banner)
+
+	lbl_explanation_banner = Label.new()
+	lbl_explanation_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_explanation_banner.add_theme_font_size_override("font_size", 14)
+	lbl_explanation_banner.add_theme_color_override("font_color", Color("#fef9c3"))
+	explanation_banner.add_child(lbl_explanation_banner)
+
+	lbl_question = Label.new()
+	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_question.add_theme_font_size_override("font_size", 21)
+	lbl_question.add_theme_color_override("font_color", Color.WHITE)
+	qcol.add_child(lbl_question)
+
+	var opts_grid := GridContainer.new()
+	opts_grid.columns = 2
+	opts_grid.add_theme_constant_override("h_separation", 10)
+	opts_grid.add_theme_constant_override("v_separation", 8)
+	qcol.add_child(opts_grid)
+
+	opt_buttons.clear()
+	for i in range(4):
+		var b := Button.new()
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(0, 46)
+		_style_button(b, Color("#0d1e40"), Color("#123952"), Color("#475569"), Color.WHITE, 16)
+		var opt_cap := i
+		b.pressed.connect(func(): _on_option_clicked(opt_cap))
+		opts_grid.add_child(b)
+		opt_buttons.append(b)
+
+	stakes_footer_row = HBoxContainer.new()
+	(stakes_footer_row as HBoxContainer).add_theme_constant_override("separation", 9)
+	qcol.add_child(stakes_footer_row)
+
+	lbl_val_hit = _make_mini_stake(stakes_footer_row as HBoxContainer, "SE ACERTAR", Color("#4ade80"))
+	lbl_val_stop = _make_mini_stake(stakes_footer_row as HBoxContainer, "SE PARAR", Color("#facc15"))
+	lbl_val_err = _make_mini_stake(stakes_footer_row as HBoxContainer, "SE ERRAR", Color("#f87171"))
+
+	var bsp := Control.new()
+	bsp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stakes_footer_row.add_child(bsp)
+
+	btn_univ = Button.new()
+	btn_univ.text = "🎓 Universitários (6 VIPs)"
+	_style_button(btn_univ, Color("#0e2444"), Color("#153a66"), Color("#38bdf8"), Color("#e0f2fe"), 13)
+	btn_univ.pressed.connect(_open_universitarios)
+	stakes_footer_row.add_child(btn_univ)
+
+	btn_cards = Button.new()
+	btn_cards.text = "🃏 Cartas"
+	_style_button(btn_cards, Color("#0e2444"), Color("#153a66"), Color("#38bdf8"), Color("#e0f2fe"), 13)
+	btn_cards.pressed.connect(_open_cartas)
+	stakes_footer_row.add_child(btn_cards)
+
+	btn_skip = Button.new()
+	btn_skip.text = "⏭ Pular (2)"
+	_style_button(btn_skip, Color("#0e2444"), Color("#153a66"), Color("#38bdf8"), Color("#e0f2fe"), 13)
+	btn_skip.pressed.connect(_use_skip)
+	stakes_footer_row.add_child(btn_skip)
+
+	btn_stop = Button.new()
+	btn_stop.text = "💰 Parar"
+	_style_button(btn_stop, Color("#4c2b0a"), Color("#713f12"), Color("#facc15"), Color("#fef08a"), 13)
+	btn_stop.pressed.connect(_confirm_stop)
+	stakes_footer_row.add_child(btn_stop)
+
+
+func _make_mini_stake(parent: HBoxContainer, title: String, col: Color) -> Label:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.09, 0.19, 0.9), col, 9, 1))
+	parent.add_child(p)
+	var vb := VBoxContainer.new()
+	p.add_child(vb)
+	var t := Label.new()
+	t.text = title
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_font_size_override("font_size", 10)
+	t.add_theme_color_override("font_color", col)
+	vb.add_child(t)
+	var v := Label.new()
+	v.text = "R$ 0"
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_theme_font_size_override("font_size", 14)
+	v.add_theme_color_override("font_color", Color.WHITE)
+	vb.add_child(v)
+	return v
+
+
+func _show_money_toast(msg: String, accent: Color = Color("#4ade80")) -> void:
+	if toast_layer == null:
+		return
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.07, 0.16, 0.95), accent, 16, 3))
+	var lbl := Label.new()
+	lbl.text = msg
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 24)
+	lbl.add_theme_color_override("font_color", accent)
+	panel.add_child(lbl)
+	toast_layer.add_child(panel)
+
+	var vp_sz := get_viewport().get_visible_rect().size
+	panel.position = Vector2(vp_sz.x * 0.5 - 240.0, vp_sz.y * 0.28)
+	panel.modulate.a = 0.0
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(panel, "modulate:a", 1.0, 0.25)
+	tw.tween_property(panel, "position:y", panel.position.y - 52.0, 2.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(panel, "modulate:a", 0.0, 0.45)
+	tw.chain().tween_callback(panel.queue_free)
+
+
+func _get_leader_index() -> int:
+	var best_idx := -1
+	var best_val := 0
+	for i in range(players.size()):
+		var b := int(players[i]["balance"])
+		if b > best_val:
+			best_val = b
+			best_idx = i
+	return best_idx
+
+
+var _last_leader_idx: int = -1
+func _update_leader_crown() -> void:
+	var lid := _get_leader_index()
+	if lid >= 0:
+		stage.set_leader_crown_target(chars.get_contestant_node(lid))
+		if lid != _last_leader_idx and _last_leader_idx != -1:
+			narrator.play_sfx("crown_shift")
+	else:
+		stage.set_leader_crown_target(null)
+	_last_leader_idx = lid
+
+
+func _sync_all_vip_plaques(highlight_idx: int) -> void:
+	var leader_idx := _get_leader_index()
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var disp_name: String = ("👑 " + str(p["name"])) if i == leader_idx else str(p["name"])
+		stage.update_vip_plaque(i, disp_name, int(p["balance"]), p["color"], i == highlight_idx)
+	stage.highlight_vip_chair(highlight_idx)
+	_update_leader_crown()
+
+	for c in vip_strip.get_children():
+		c.queue_free()
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var chip := PanelContainer.new()
+		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var border_col: Color = Color("#facc15") if (i == highlight_idx or i == leader_idx) else p["color"]
+		chip.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.07, 0.16, 0.90), border_col, 9, 2 if i == highlight_idx else 1))
+		vip_strip.add_child(chip)
+
+		var hb := HBoxContainer.new()
+		chip.add_child(hb)
+		var nl := Label.new()
+		nl.text = "%s%s" % ["👑 " if i == leader_idx else "#%d " % (i + 1), p["name"]]
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.add_theme_font_size_override("font_size", 12)
+		nl.add_theme_color_override("font_color", Color("#fef08a") if i == leader_idx else Color.WHITE)
+		hb.add_child(nl)
+
+		var ml := Label.new()
+		ml.text = GameConfig.format_money(int(p["balance"]))
+		ml.add_theme_font_size_override("font_size", 12)
+		ml.add_theme_color_override("font_color", Color("#4ade80"))
+		hb.add_child(ml)
+
+
+# =============================================================================
+# CONTROLES GERAIS E VOZ HD
+# =============================================================================
+func _on_cycle_camera() -> void:
+	_cam_cycle_idx = (_cam_cycle_idx + 1) % CAM_PRESETS.size()
+	var preset: Dictionary = CAM_PRESETS[_cam_cycle_idx]
+	cam_director.set_preset(preset["id"])
+	btn_cam.text = "🎥 Câmera: %s" % preset["label"]
+
+
+func _toggle_fullscreen() -> void:
+	var mode := DisplayServer.window_get_mode()
+	if mode == DisplayServer.WINDOW_MODE_FULLSCREEN:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func _on_toggle_bgm() -> void:
+	narrator.set_bgm_enabled(not narrator.bgm_enabled)
+	btn_bgm.text = "🎵 Trilha: ON" if narrator.bgm_enabled else "🎵 Trilha: OFF"
+	_save_settings()
+
+
+func _on_toggle_mute() -> void:
+	narrator.set_muted(not narrator.muted)
+	btn_mute.text = "🔇 Mudo (M)" if narrator.muted else "🔊 Som (M)"
+
+
+func _on_subtitle_changed(speaker: String, text: String) -> void:
+	subtitle_panel.visible = true
+	lbl_speaker.text = speaker
+	lbl_subtitle.text = text
+
+
+func _on_speaking_changed(flag: bool) -> void:
+	chars.set_host_talking(flag)
+	if btn_skip_speech != null:
+		btn_skip_speech.visible = flag
+	if flag and btn_test_voice != null and btn_test_voice.disabled:
+		lbl_voice_feedback.text = "🔊 Reproduzindo voz neural HD PT-BR..."
+		lbl_voice_feedback.add_theme_color_override("font_color", Color("#4ade80"))
+
+
+func _on_tts_status_changed(ready: bool, label: String) -> void:
+	lbl_tts_status.text = ("● " if ready else "○ ") + label
+	lbl_tts_status.add_theme_color_override("font_color", Color("#4ade80") if ready else Color("#fbbf24"))
+
+
+func _on_test_voice() -> void:
+	btn_test_voice.disabled = true
+	lbl_voice_feedback.text = "Sintetizando voz neural HD PT-BR..."
+	lbl_voice_feedback.add_theme_color_override("font_color", Color("#93c5fd"))
+	chars.trigger_host_gesture("two_hand_wave", 2.6)
+	narrator.speak("Boa noite, galera! Está no ar o Show do Buiu com sete amigos disputando um milhão de reais!", "BUIU", "hype")
+	var res: Array = await narrator.speech_finished
+	btn_test_voice.disabled = false
+	if bool(res[0]):
+		lbl_voice_feedback.text = "✅ Voz HD reproduzida via %s (%.1fs)" % [str(res[1]), float(res[2])]
+		lbl_voice_feedback.add_theme_color_override("font_color", Color("#4ade80"))
+	elif str(res[1]) == "canceled":
+		lbl_voice_feedback.text = ""
+	else:
+		lbl_voice_feedback.text = "Falha na voz neural: %s" % str(res[3])
+		lbl_voice_feedback.add_theme_color_override("font_color", Color("#f87171"))
+
+
+func _on_read_question_and_options() -> void:
+	if current_q.is_empty():
+		return
+	var opts: Array = current_q["options"]
+	var parts: Array[String] = [str(current_q["question"])]
+	for i in range(4):
+		if not eliminated_opts.has(i):
+			parts.append("Letra %s, %s." % [GameConfig.LETTERS[i], str(opts[i])])
+	chars.trigger_host_gesture("pointing_forward", 2.2)
+	narrator.speak(" ".join(parts), "BUIU", "normal")
+
+
+func _speak_and_wait(text: String, mood: String = "normal") -> void:
+	narrator.speak(text, "BUIU", mood)
+	if narrator.muted:
+		await get_tree().create_timer(1.1).timeout
+		return
+	await narrator.speech_finished
+
+
+# =============================================================================
+# GERENCIADOR DE TEMPORADA (3 MINIGAMES EM DINHEIRO)
+# =============================================================================
+func _start_season(skip_intro: bool) -> void:
+	_session_token += 1
+	var tok := _session_token
+	season_mode = true
+	current_minigame = 1
+	_save_settings()
+	_reset_match()
+	chars.reset_all_to_vip()
+	_sync_all_vip_plaques(-1)
+	title_screen.visible = false
+	lobby_panel.visible = false
+	game_hud.visible = false
+	_close_modal()
+	intro_skipped = false
+
+	if not skip_intro:
+		await _run_auditorium_opening(tok)
+		if tok != _session_token:
+			return
+
+	await _launch_minigame(1, tok)
+
+
+func _start_single_minigame(mg_num: int) -> void:
+	_session_token += 1
+	var tok := _session_token
+	season_mode = false
+	current_minigame = mg_num
+	_save_settings()
+	_reset_match()
+	# Em modo avulso para Minigame 2 ou 3, dá um cofre inicial de R$ 100.000 para todo mundo roubar/apostar!
+	if mg_num >= 2:
+		for p in players:
+			p["balance"] = 100000
+	chars.reset_all_to_vip()
+	_sync_all_vip_plaques(-1)
+	title_screen.visible = false
+	lobby_panel.visible = false
+	game_hud.visible = false
+	_close_modal()
+	await _launch_minigame(mg_num, tok)
+
+
+func _launch_minigame(mg_num: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	current_minigame = mg_num
+	var mg_info: Dictionary = GameConfig.MINIGAMES[mg_num - 1]
+	lbl_season_badge.text = "MINIGAME %d/3 • %s" % [mg_num, str(mg_info["name"]).to_upper()]
+	await _show_minigame_splash(mg_info, tok)
+	if tok != _session_token:
+		return
+
+	match mg_num:
+		1:
+			await _start_player_turn(0, tok)
+		2:
+			await _start_heist_minigame(tok)
+		3:
+			await _start_finale_minigame(tok)
+
+
+func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
+	phase = "splash"
+	game_hud.visible = false
+	chars.reset_all_to_vip()
+	var idx: int = int(mg_info["index"])
+	var accent: Color = mg_info["accent"]
+	stage.set_mood("intro" if idx == 1 else ("heist" if idx == 2 else "finale"))
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("minigame_fanfare")
+	stage.trigger_audience_cheer(3.2)
+	cam_director.set_preset("wide")
+	stage.led_wall.show_minigame_banner(idx, mg_info["name"], mg_info["subtitle"], accent)
+	chars.trigger_host_gesture("two_hand_wave", 2.8)
+	chars.trigger_all_vip_reaction(-1, "cheering", 2.8)
+
+	_clear_modal()
+	_add_modal_title("★ MINIGAME %d DE 3 ★" % idx, accent, 15)
+	_add_modal_title(str(mg_info["name"]).to_upper(), Color("#fef08a"), 28)
+	_add_modal_title(str(mg_info["subtitle"]), Color.WHITE, 16)
+
+	var go_btn := Button.new()
+	go_btn.text = "🎬 COMEÇAR %s! (Espaço)" % str(mg_info["name"]).to_upper()
+	go_btn.custom_minimum_size = Vector2(0, 48)
+	_style_button(go_btn, accent.darkened(0.25), accent, Color("#fef08a"), Color.WHITE, 16)
+	go_btn.pressed.connect(_trigger_manual_advance)
+	modal_box.add_child(go_btn)
+	modal_backdrop.visible = true
+
+	var line := ""
+	if idx == 1:
+		line = "Chegou a hora do primeiro minigame: Show do Buiu! As perguntas começam fáceis e vão ficando cada vez mais difíceis até a pergunta de um milhão de reais!"
+	elif idx == 2:
+		line = "Preparem os cofres! Começa agora o segundo minigame: Roubo do Cofre! Escolha sua categoria favorita e decida se vai garantir sessenta mil reais ou invadir o cofre de um amigo para roubar cinquenta mil!"
+	else:
+		line = "É a grande final da temporada! Terceiro minigame: Tudo ou Nada! Três rodadas de aposta secreta, com direito a All In, e a última rodada vale o dobro!"
+	narrator.speak(line, "BUIU", "hype")
+
+	await _wait_manual_advance("Começar Minigame %d" % idx)
+	_close_modal()
+	if tok != _session_token:
+		return
+
+
+func _show_season_scoreboard(next_mg: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	phase = "scoreboard"
+	game_hud.visible = false
+	chars.reset_all_to_vip()
+	stage.set_mood("intro")
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("applause")
+	cam_director.set_preset("vip_gallery")
+
+	var ranked := players.duplicate()
+	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]))
+	var leader: Dictionary = ranked[0]
+	stage.led_wall.show_title("PLACAR DA TEMPORADA", "LÍDER: %s COM %s!" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color("#facc15"))
+
+	_clear_modal()
+	_add_modal_title("💰 PLACAR PARCIAL DA TEMPORADA", Color("#facc15"), 16)
+	_add_modal_title("Líder atual: 👑 %s (%s)" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color.WHITE, 22)
+
+	for i in range(ranked.size()):
+		var rp: Dictionary = ranked[i]
+		var rlbl := Label.new()
+		rlbl.text = "%s   %s  —  %s" % ["👑 1º" if i == 0 else "#%d" % (i + 1), rp["name"], GameConfig.format_money(int(rp["balance"]))]
+		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rlbl.add_theme_font_size_override("font_size", 16 if i == 0 else 14)
+		rlbl.add_theme_color_override("font_color", Color("#fef08a") if i == 0 else rp["color"])
+		modal_box.add_child(rlbl)
+
+	var next_info: Dictionary = GameConfig.MINIGAMES[next_mg - 1]
+	var next_btn := Button.new()
+	next_btn.text = "▶ IR PARA O MINIGAME %d: %s (Espaço)" % [next_mg, str(next_info["name"]).to_upper()]
+	next_btn.custom_minimum_size = Vector2(0, 48)
+	_style_button(next_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	next_btn.pressed.connect(_trigger_manual_advance)
+	modal_box.add_child(next_btn)
+	modal_backdrop.visible = true
+
+	narrator.speak("Fim do minigame! No placar geral, quem lidera com a coroa é %s, somando %s no cofre! Mas nada está decidido, porque vem aí o minigame %s!" % [
+		leader["name"], GameConfig.format_money(int(leader["balance"])), next_info["name"]
+	], "BUIU", "hype")
+
+	await _wait_manual_advance("Avançar para Minigame %d" % next_mg)
+	_close_modal()
+	if tok != _session_token:
+		return
+	await _launch_minigame(next_mg, tok)
+
+
+func _run_auditorium_opening(tok: int) -> void:
+	phase = "intro"
+	btn_skip_intro_live.visible = true
+	stage.set_mood("intro")
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("fanfare")
+	stage.trigger_audience_cheer(3.0)
+	stage.led_wall.show_title("SHOW DO BUIU", "AO VIVO COM OS 7 AMIGOS!", Color("#21c25e"))
+	cam_director.set_preset("host_intro")
+	chars.move_host_to(stage.host_intro_pos, 0.0)
+	chars.trigger_host_gesture("two_hand_wave", 2.8)
+	chars.trigger_all_vip_reaction(-1, "clapping", 3.0)
+
+	await _speak_and_wait(HOST_GREETINGS[randi() % HOST_GREETINGS.size()], "hype")
+	if tok != _session_token or intro_skipped or phase != "intro":
+		btn_skip_intro_live.visible = false
+		stage.clear_follow_spotlight()
+		return
+
+	chars.trigger_host_gesture("formal_bow", 2.2)
+	await _speak_and_wait("Vamos dar um salve para quem está nas nossas sete cadeiras VIP!", "hype")
+	if tok != _session_token or intro_skipped or phase != "intro":
+		btn_skip_intro_live.visible = false
+		stage.clear_follow_spotlight()
+		return
+
+	for i in range(players.size()):
+		if tok != _session_token or intro_skipped or phase != "intro":
+			break
+		var p: Dictionary = players[i]
+		var chair: Dictionary = stage.vip_chairs[i]
+		_sync_all_vip_plaques(i)
+		stage.set_follow_spotlight_point(chair["seat_anchor"] + Vector3(0.0, 0.8, 0.0))
+		chars.face_host_toward(chair["seat_anchor"])
+		chars.trigger_host_gesture("pointing_forward", 2.0)
+		chars.trigger_contestant_reaction(i, "two_hand_wave", 2.4)
+		cam_director.set_preset("vip_chair", {"seat_pos": chair["seat_anchor"]})
+		stage.led_wall.show_spotlight(p["name"], i + 1, GameConfig.format_money(int(p["balance"])), p["color"])
+		narrator.play_sfx("applause")
+		await _speak_and_wait("Na cadeira VIP número %d, fortes aplausos para %s!" % [i + 1, p["name"]], "hype")
+
+	stage.clear_follow_spotlight()
+	btn_skip_intro_live.visible = false
+	_sync_all_vip_plaques(-1)
+
+
+# =============================================================================
+# SORTEIO DE PERGUNTAS COM PROGRESSÃO REAL DE DIFICULDADE E CATEGORIA
+# =============================================================================
+func _draw_question(diff: String, category_filter: String = "") -> Dictionary:
+	var pool: Array = []
+	for q in questions:
+		if used_q_ids.has(q["id"]):
+			continue
+		if not category_filter.is_empty() and q["category"] != category_filter:
+			continue
+		if not diff.is_empty() and q["difficulty"] != diff:
+			continue
+		pool.append(q)
+
+	# Fallback 1: mesma categoria em qualquer dificuldade não usada
+	if pool.is_empty() and not category_filter.is_empty():
+		for q in questions:
+			if not used_q_ids.has(q["id"]) and q["category"] == category_filter:
+				pool.append(q)
+
+	# Fallback 2: mesma dificuldade em qualquer categoria não usada
+	if pool.is_empty() and not diff.is_empty():
+		for q in questions:
+			if not used_q_ids.has(q["id"]) and q["difficulty"] == diff:
+				pool.append(q)
+
+	# Fallback 3: qualquer pergunta não usada
+	if pool.is_empty():
+		for q in questions:
+			if not used_q_ids.has(q["id"]):
+				pool.append(q)
+
+	if pool.is_empty():
+		used_q_ids.clear()
+		pool = questions
+
+	var picked: Dictionary = pool[randi() % pool.size()]
+	used_q_ids[picked["id"]] = true
+	return picked
+
+
+func _get_random_categories(count: int = 4) -> Array[String]:
+	var cat_map := {}
+	for q in questions:
+		cat_map[str(q["category"])] = true
+	var cats: Array[String] = []
+	for k in cat_map.keys():
+		cats.append(str(k))
+	cats.shuffle()
+	return cats.slice(0, min(count, cats.size()))
+
+
+# =============================================================================
+# MINIGAME 1: SHOW DO BUIU (ESCADA PROGRESSIVA ATÉ R$ 1.000.000)
+# =============================================================================
+func _start_player_turn(p_idx: int, tok: int = -1) -> void:
+	if tok == -1:
+		tok = _session_token
+	if tok != _session_token:
+		return
+	if p_idx >= players.size():
+		if season_mode:
+			await _show_season_scoreboard(2, tok)
+		else:
+			await _show_final_podium()
+		return
+
+	active_idx = p_idx
+	ladder_idx = 0
+	selected_opt = -1
+	eliminated_opts.clear()
+	univ_votes.clear()
+
+	var p: Dictionary = players[p_idx]
+	var chair: Dictionary = stage.vip_chairs[p_idx]
+	phase = "walking_in"
+	game_hud.visible = false
+	_sync_all_vip_plaques(p_idx)
+	stage.set_mood("intro")
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("walk")
+	stage.trigger_audience_cheer(2.8)
+	stage.led_wall.show_title("VEM PRO PALCO, %s!" % p["name"], "CADEIRA QUENTE • SHOW DO BUIU", Color("#21c25e"))
+
+	chars.face_host_toward(chair["seat_anchor"])
+	chars.trigger_host_gesture("pointing_forward", 2.4)
+	chars.trigger_all_vip_reaction(p_idx, "clapping", 3.2)
+	cam_director.set_preset("vip_chair", {"seat_pos": chair["seat_anchor"]})
+	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
+
+	narrator.speak("Pode levantar da cadeira VIP número %d e caminhar até a cadeira quente! É a sua vez no Show do Buiu, %s!" % [p_idx + 1, p["name"]], "BUIU", "hype")
+
+	await get_tree().create_timer(0.55).timeout
+	if tok != _session_token or phase != "walking_in":
+		return
+	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
+	chars.walk_contestant_to_hot_seat(p_idx)
+	await chars.walk_completed
+	if tok != _session_token or phase != "walking_in":
+		return
+
+	stage.clear_follow_spotlight()
+	cam_director.set_preset("duel")
+	chars.trigger_host_gesture("clapping", 1.8)
+	await _present_current_question(tok)
+
+
+func _present_current_question(tok: int = -1) -> void:
+	if tok == -1:
+		tok = _session_token
+	if tok != _session_token:
+		return
+	timer_active = false
+	var p: Dictionary = players[active_idx]
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	current_q = _draw_question(step["difficulty"])
+	selected_opt = -1
+	eliminated_opts.clear()
+	univ_votes.clear()
+	phase = "question"
+
+	ladder_panel_wrap.visible = true
+	stakes_footer_row.visible = true
+	explanation_banner.visible = false
+	var is_mil := bool(step["is_million"])
+	stage.set_mood("million" if is_mil else ("tension" if ladder_idx >= 4 else "studio"))
+	narrator.set_bgm_mood("million" if is_mil else ("tension" if ladder_idx >= 4 else "studio"))
+	cam_director.set_preset("duel")
+	stage.led_wall.show_question(
+		p["name"],
+		current_q["category"],
+		step["label"],
+		current_q["question"],
+		GameConfig.format_money(int(step["hit"])),
+		GameConfig.format_money(int(step["stop"])),
+		GameConfig.format_money(int(step["err"])),
+		Color("#facc15") if is_mil else GameConfig.get_difficulty_color(step["difficulty"]),
+		ladder_idx,
+		step["difficulty"]
+	)
+
+	_render_question_hud()
+	game_hud.visible = true
+
+	if timer_enabled:
+		timer_left = 35.0
+		timer_active = true
+		lbl_timer.visible = true
+		lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
+	else:
+		lbl_timer.visible = false
+
+	chars.trigger_host_gesture("pointing_forward", 2.0)
+	var intro_p := ""
+	if is_mil:
+		intro_p = "Segura o coração, %s! Chegou a pergunta de nível máximo, valendo R$ 1.000.000!" % p["name"]
+	elif step["difficulty"] == "Difícil":
+		intro_p = "Agora o nível apertou, %s! Pergunta difícil valendo %s!" % [p["name"], GameConfig.format_money(int(step["hit"]))]
+	else:
+		intro_p = "Valendo %s, %s!" % [GameConfig.format_money(int(step["hit"])), p["name"]]
+	narrator.speak("%s %s" % [intro_p, current_q["question"]], "BUIU", "tension" if ladder_idx >= 4 else "normal")
+
+	if bool(p["is_bot"]):
+		await get_tree().create_timer(2.0).timeout
+		if tok == _session_token and phase == "question":
+			var avail: Array[int] = []
+			for i in range(4):
+				if not eliminated_opts.has(i):
+					avail.append(i)
+			var ans: int = int(current_q["answer"])
+			var acc := 0.82 if step["difficulty"] == "Fácil" else (0.70 if step["difficulty"] == "Média" else (0.55 if step["difficulty"] == "Difícil" else 0.42))
+			var pick: int = ans if randf() < acc else avail[randi() % avail.size()]
+			_resolve_answer(pick)
+
+
+func _render_question_hud() -> void:
+	var p: Dictionary = players[active_idx]
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	var diff_str: String = str(step["difficulty"])
+
+	for c in ladder_vbox.get_children():
+		c.queue_free()
+	for i in range(GameConfig.PRIZE_LADDER.size() - 1, -1, -1):
+		var rung: Dictionary = GameConfig.PRIZE_LADDER[i]
+		var box := PanelContainer.new()
+		var bg := Color(0.06, 0.11, 0.22, 0.8)
+		var brd := Color(0.25, 0.32, 0.45, 0.4)
+		var tcol := Color("#94a3b8")
+		if i == ladder_idx:
+			bg = Color(0.18, 0.32, 0.18, 0.95)
+			brd = Color("#facc15")
+			tcol = Color.WHITE
+		elif i < ladder_idx:
+			bg = Color(0.07, 0.22, 0.16, 0.8)
+			tcol = Color("#86efac")
+		box.add_theme_stylebox_override("panel", _make_panel_style(bg, brd, 7, 1))
+		ladder_vbox.add_child(box)
+
+		var lbl := Label.new()
+		lbl.text = "#%d %s (%s)" % [int(rung["step"]), rung["label"], rung["difficulty"]]
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color("#facc15") if bool(rung["is_million"]) else tcol)
+		box.add_child(lbl)
+
+	lbl_active_player.text = "● %s  •  Garantido se parar: %s  •  Cofre VIP: %s" % [
+		p["name"],
+		GameConfig.format_money(int(step["stop"])),
+		GameConfig.format_money(int(p["balance"])),
+	]
+	lbl_diff_badge.text = "● NÍVEL %s" % diff_str.to_upper()
+	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(diff_str))
+	lbl_q_meta.text = "%s  •  Pergunta %d/%d" % [current_q["category"], int(step["step"]), GameConfig.PRIZE_LADDER.size()]
+	lbl_question.text = current_q["question"]
+
+	lbl_val_hit.text = GameConfig.format_money(int(step["hit"]))
+	lbl_val_stop.text = GameConfig.format_money(int(step["stop"]))
+	lbl_val_err.text = GameConfig.format_money(int(step["err"]))
+
+	if not univ_votes.is_empty():
+		var parts: Array[String] = []
+		for v in univ_votes:
+			var fp: Dictionary = players[int(v["player_idx"])]
+			parts.append("%s: %s" % [fp["name"], GameConfig.LETTERS[int(v["opt_idx"])]])
+		lbl_univ_banner.text = "🎓 Universitários (bônus 20%% = +%s se acertarem!):  %s" % [
+			GameConfig.format_money(GameConfig.get_universitarios_bonus(step)),
+			"   |   ".join(parts),
+		]
+		univ_banner.visible = true
+	else:
+		univ_banner.visible = false
+
+	var opts: Array = current_q["options"]
+	for i in range(4):
+		var b := opt_buttons[i]
+		b.text = "  %s)  %s" % [GameConfig.LETTERS[i], str(opts[i])]
+		var is_elim := eliminated_opts.has(i)
+		b.disabled = is_elim
+		if is_elim:
+			_style_button(b, Color(0.06, 0.08, 0.14, 0.3), Color(0.06, 0.08, 0.14, 0.3), Color(0.25, 0.3, 0.35, 0.25), Color(0.5, 0.55, 0.6, 0.4), 16)
+		elif i == selected_opt:
+			_style_button(b, Color("#713f12"), Color("#854d0e"), Color("#facc15"), Color("#fef08a"), 16)
+		else:
+			_style_button(b, Color("#0d1e40"), Color("#123952"), Color("#475569"), Color.WHITE, 16)
+
+	var is_mil := bool(step["is_million"])
+	btn_univ.disabled = bool(p["used_univ"]) or is_mil
+	btn_cards.disabled = bool(p["used_cards"]) or is_mil
+	btn_skip.disabled = int(p["skips_left"]) <= 0 or is_mil
+	btn_skip.text = "⏭ Pular (%d)" % int(p["skips_left"])
+	btn_stop.disabled = int(step["stop"]) <= 0
+	btn_stop.text = "💰 Parar (%s)" % GameConfig.format_money(int(step["stop"]))
+
+
+func _on_option_clicked(opt_idx: int) -> void:
+	if phase == "heist_question":
+		_on_heist_option_clicked(opt_idx)
+		return
+	if phase != "question":
+		return
+	phase = "confirm"
+	selected_opt = opt_idx
+	narrator.play_sfx("select")
+	narrator.play_sfx("suspense")
+	narrator.set_bgm_mood("tension")
+	stage.set_mood("tension")
+	cam_director.set_preset("tension")
+	_render_question_hud()
+
+	var letter: String = GameConfig.LETTERS[opt_idx]
+	var choice_text: String = str(current_q["options"][opt_idx])
+
+	var on_yes := func():
+		_close_modal()
+		_resolve_answer(opt_idx)
+	var on_no := func():
+		_close_modal()
+		selected_opt = -1
+		phase = "question"
+		var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+		stage.set_mood("million" if bool(step["is_million"]) else "studio")
+		narrator.set_bgm_mood("million" if bool(step["is_million"]) else "studio")
+		cam_director.set_preset("duel")
+		_render_question_hud()
+
+	_confirm_yes_cb = on_yes
+	_confirm_no_cb = on_no
+
+	_clear_modal()
+	_add_modal_title("🎙️ CONFIRMAÇÃO OFICIAL DO BUIU", Color("#4ade80"), 14)
+	_add_modal_title("Você marcou a letra %s:" % letter, Color.WHITE, 22)
+	_add_modal_title('"%s"' % choice_text, Color("#facc15"), 20)
+	_add_modal_title("Posso perguntar? Você tem certeza?", Color("#cbd5e1"), 16)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	modal_box.add_child(row)
+
+	var yes_btn := Button.new()
+	yes_btn.text = "✅ Sim, pode perguntar! (Enter)"
+	_style_button(yes_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	yes_btn.pressed.connect(on_yes)
+	row.add_child(yes_btn)
+
+	var no_btn := Button.new()
+	no_btn.text = "↩️ Trocar resposta (Esc)"
+	_style_button(no_btn, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
+	no_btn.pressed.connect(on_no)
+	row.add_child(no_btn)
+
+	modal_backdrop.visible = true
+	chars.trigger_host_gesture("pointing_forward", 2.2)
+	narrator.speak("Letra %s, %s. Posso perguntar? Você tem certeza?" % [letter, choice_text], "BUIU", "tension")
+
+
+func _resolve_answer(chosen_idx: int) -> void:
+	var tok := _session_token
+	timer_active = false
+	phase = "result"
+	var p: Dictionary = players[active_idx]
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	var ans: int = int(current_q["answer"])
+	var is_correct := (chosen_idx == ans)
+	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
+
+	for i in range(4):
+		var b := opt_buttons[i]
+		b.disabled = true
+		if i == ans:
+			_style_button(b, Color("#065f46"), Color("#065f46"), Color("#34d399"), Color.WHITE, 16)
+		elif i == chosen_idx:
+			_style_button(b, Color("#7f1d1d"), Color("#7f1d1d"), Color("#f87171"), Color.WHITE, 16)
+
+	if is_correct:
+		p["correct_count"] = int(p["correct_count"]) + 1
+		var bonus_each: int = GameConfig.get_universitarios_bonus(step)
+		var bonus_names: Array[String] = []
+		for v in univ_votes:
+			if int(v["opt_idx"]) == ans:
+				var fidx: int = int(v["player_idx"])
+				players[fidx]["balance"] = int(players[fidx]["balance"]) + bonus_each
+				players[fidx]["bonus"] = int(players[fidx]["bonus"]) + bonus_each
+				bonus_names.append(str(players[fidx]["name"]))
+				chars.trigger_contestant_reaction(fidx, "cheering", 3.0)
+		if not bonus_names.is_empty():
+			_sync_all_vip_plaques(active_idx)
+
+		var bonus_speech := ""
+		var bonus_note := ""
+		if not bonus_names.is_empty():
+			bonus_speech = " E bônus de %s para %s nas cadeiras VIP!" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
+			bonus_note = "  •  🎓 Bônus 20%% (+%s): %s" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
+
+		lbl_explanation_banner.text = "✅ CERTA RESPOSTA! %s%s" % [exp_txt, bonus_note]
+		explanation_banner.visible = true
+		var cheer_line: String = HOST_CORRECT_LINES[randi() % HOST_CORRECT_LINES.size()]
+
+		if bool(step["is_million"]):
+			p["balance"] = int(p["balance"]) + int(step["hit"])
+			p["round_earned"] = int(p["round_earned"]) + int(step["hit"])
+			p["finished"] = true
+			_sync_all_vip_plaques(active_idx)
+			_show_money_toast("🏆 +R$ 1.000.000 PARA %s!" % str(p["name"]).to_upper(), Color("#facc15"))
+			stage.set_mood("million")
+			stage.burst_confetti(true)
+			narrator.set_bgm_mood("studio")
+			cam_director.set_preset("celebration")
+			stage.led_wall.show_title("UM MILHÃO DE REAIS!", "%s ZEROU O SHOW DO BUIU!" % p["name"], Color("#facc15"))
+			narrator.play_sfx("million")
+			chars.trigger_host_gesture("cheering", 3.5)
+			chars.trigger_contestant_reaction(active_idx, "victory", 3.8)
+			chars.trigger_all_vip_reaction(active_idx, "victory", 3.5)
+			narrator.speak("Inacreditável! Certa resposta! %s acaba de ganhar R$ 1.000.000 no Show do Buiu!%s" % [p["name"], bonus_speech], "BUIU", "celebrate")
+			await _wait_manual_advance("Voltar para Cadeira VIP com R$ 1.000.000")
+			if tok != _session_token:
+				return
+			await _finish_player_turn(true, tok)
+		else:
+			_show_money_toast("✅ %s garantiu %s!" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#4ade80"))
+			stage.set_mood("correct")
+			stage.burst_confetti(false)
+			narrator.set_bgm_mood("studio")
+			cam_director.set_preset("hotseat_close")
+			stage.led_wall.show_title("CERTA RESPOSTA!", "%s GARANTIU %s" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#21c25e"))
+			narrator.play_sfx("correct")
+			chars.trigger_host_gesture("clapping", 2.5)
+			chars.trigger_contestant_reaction(active_idx, "cheering", 2.5)
+			chars.trigger_all_vip_reaction(active_idx, "clapping", 2.5)
+			narrator.speak("%s %s %s garantiu %s!%s" % [cheer_line, exp_txt, p["name"], GameConfig.format_money(int(step["hit"])), bonus_speech], "BUIU", "celebrate")
+			await _wait_manual_advance("Próxima pergunta (%s)" % GameConfig.PRIZE_LADDER[ladder_idx + 1]["label"])
+			if tok != _session_token:
+				return
+			ladder_idx += 1
+			await _present_current_question(tok)
+	else:
+		var cons: int = int(step["err"])
+		if cons > 0:
+			p["balance"] = int(p["balance"]) + cons
+			p["round_earned"] = int(p["round_earned"]) + cons
+		p["finished"] = true
+		_sync_all_vip_plaques(active_idx)
+		if cons > 0:
+			_show_money_toast("Consolação: +%s para %s" % [GameConfig.format_money(cons), p["name"]], Color("#fb923c"))
+		stage.set_mood("wrong")
+		narrator.set_bgm_mood("off")
+		cam_director.set_preset("hotseat_close")
+		stage.led_wall.show_title(
+			"TEMPO ESGOTADO!" if chosen_idx == -1 else "QUE PENA! ERROU!",
+			"CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])],
+			Color("#ef4444")
+		)
+		lbl_explanation_banner.text = "❌ Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
+		explanation_banner.visible = true
+		narrator.play_sfx("wrong")
+		chars.trigger_contestant_reaction(active_idx, "defeated", 3.0)
+		chars.trigger_all_vip_reaction(active_idx, "clapping", 2.2)
+		var cons_txt := "Mas ainda leva %s de prêmio de consolação!" % GameConfig.format_money(cons) if cons > 0 else "Dessa vez sai zerado desta rodada, mas tem os próximos minigames para virar o jogo!"
+		var wline: String = HOST_WRONG_LINES[randi() % HOST_WRONG_LINES.size()]
+		narrator.speak("%s A resposta certa era letra %s, %s. %s" % [wline, GameConfig.LETTERS[ans], str(current_q["options"][ans]), cons_txt], "BUIU", "normal")
+		await _wait_manual_advance("Voltar para Cadeira VIP")
+		if tok != _session_token:
+			return
+		await _finish_player_turn(false, tok)
+
+
+func _confirm_stop() -> void:
+	if phase != "question":
+		return
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	if int(step["stop"]) <= 0:
+		return
+	timer_active = false
+	phase = "confirm"
+
+	var on_yes := func():
+		_close_modal()
+		_execute_stop(int(step["stop"]))
+	var on_no := func():
+		_close_modal()
+		phase = "question"
+		if timer_enabled:
+			timer_active = true
+	_confirm_yes_cb = on_yes
+	_confirm_no_cb = on_no
+
+	_clear_modal()
+	_add_modal_title("💰 PARAR E GARANTIR O COFRE", Color("#facc15"), 14)
+	_add_modal_title("Quer parar agora e levar %s?" % GameConfig.format_money(int(step["stop"])), Color.WHITE, 21)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	modal_box.add_child(row)
+
+	var yes_btn := Button.new()
+	yes_btn.text = "💰 Sim, vou parar! (Enter)"
+	_style_button(yes_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 15)
+	yes_btn.pressed.connect(on_yes)
+	row.add_child(yes_btn)
+
+	var no_btn := Button.new()
+	no_btn.text = "🎯 Continuar jogando (Esc)"
+	_style_button(no_btn, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
+	no_btn.pressed.connect(on_no)
+	row.add_child(no_btn)
+	modal_backdrop.visible = true
+
+
+func _execute_stop(amount: int) -> void:
+	var tok := _session_token
+	var p: Dictionary = players[active_idx]
+	p["balance"] = int(p["balance"]) + amount
+	p["round_earned"] = int(p["round_earned"]) + amount
+	p["finished"] = true
+	_sync_all_vip_plaques(active_idx)
+	_show_money_toast("💰 %s guardou +%s no cofre!" % [p["name"], GameConfig.format_money(amount)], Color("#facc15"))
+	phase = "result"
+	stage.set_mood("intro")
+	narrator.set_bgm_mood("studio")
+	cam_director.set_preset("duel")
+	stage.led_wall.show_title("PAROU NO COFRE!", "%s LEVOU %s!" % [p["name"], GameConfig.format_money(amount)], Color("#f59e0b"))
+	narrator.play_sfx("stop")
+	chars.trigger_host_gesture("clapping", 2.4)
+	chars.trigger_contestant_reaction(active_idx, "cheering", 2.4)
+	chars.trigger_all_vip_reaction(active_idx, "clapping", 2.4)
+	narrator.speak("Decisão esperta, %s! Parou na hora certa e guardou %s no cofre!" % [p["name"], GameConfig.format_money(amount)], "BUIU", "celebrate")
+	await _wait_manual_advance("Voltar para Cadeira VIP")
+	if tok != _session_token:
+		return
+	await _finish_player_turn(true, tok)
+
+
+func _finish_player_turn(happy: bool, tok: int = -1) -> void:
+	if tok == -1:
+		tok = _session_token
+	if tok != _session_token:
+		return
+	phase = "walking_out"
+	game_hud.visible = false
+	stage.set_mood("studio")
+	narrator.set_bgm_mood("studio")
+	stage.set_follow_spotlight_node(chars.contestants[active_idx]["container"])
+	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[active_idx]["container"]})
+	chars.walk_contestant_back_to_vip(active_idx, happy)
+	await chars.walk_completed
+	stage.clear_follow_spotlight()
+	if tok != _session_token or phase != "walking_out":
+		return
+	_sync_all_vip_plaques(-1)
+	await _start_player_turn(active_idx + 1, tok)
+
+
+# =============================================================================
+# AJUDAS DO MINIGAME 1: UNIVERSITÁRIOS (6 VIPS + BÔNUS 20%), CARTAS E 2 PULOS
+# =============================================================================
+func _open_universitarios() -> void:
+	var p: Dictionary = players[active_idx]
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	if bool(p["used_univ"]) or bool(step["is_million"]) or phase != "question":
+		return
+
+	p["used_univ"] = true
+	_render_question_hud()
+	narrator.play_sfx("suspense")
+	stage.set_mood("tension")
+	cam_director.set_preset("vip_gallery")
+	chars.trigger_all_vip_reaction(active_idx, "two_hand_wave", 2.6)
+
+	var bonus_each: int = GameConfig.get_universitarios_bonus(step)
+	var avail: Array[int] = []
+	for i in range(4):
+		if not eliminated_opts.has(i):
+			avail.append(i)
+	var ans: int = int(current_q["answer"])
+
+	var votes := {}
+	var friend_indices: Array[int] = []
+	for idx in range(players.size()):
+		if idx == active_idx:
+			continue
+		friend_indices.append(idx)
+		if bool(players[idx]["is_bot"]):
+			if randf() < 0.28:
+				var wrongs := avail.filter(func(x): return x != ans)
+				votes[idx] = wrongs[randi() % wrongs.size()] if not wrongs.is_empty() else avail[0]
+			else:
+				votes[idx] = ans if randf() < 0.8 else avail[randi() % avail.size()]
+		else:
+			votes[idx] = avail[0]
+
+	narrator.speak("Atenção, seis amigos nas cadeiras VIP! %s chamou os Universitários! Se acertar, cada amigo que indicar a resposta certa leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], "BUIU", "hype")
+
+	_clear_modal()
+	_add_modal_title("🎓 UNIVERSITÁRIOS NAS CADEIRAS VIP", Color("#4ade80"), 14)
+	_add_modal_title("Os %d amigos vão ajudar ou blefar?" % friend_indices.size(), Color.WHITE, 20)
+	_add_modal_title("Bônus de 20%% (+%s) para cada amigo que marcar a certa!" % GameConfig.format_money(bonus_each), Color("#fef08a"), 14)
+
+	for fidx in friend_indices:
+		var fp: Dictionary = players[fidx]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		modal_box.add_child(row)
+
+		var nlbl := Label.new()
+		nlbl.text = "🎓 VIP #%d • %s" % [fidx + 1, fp["name"]]
+		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nlbl.add_theme_font_size_override("font_size", 14)
+		nlbl.add_theme_color_override("font_color", fp["color"])
+		row.add_child(nlbl)
+
+		if bool(fp["is_bot"]):
+			var bl := Label.new()
+			bl.text = "Palpite secreto pronto 🤖"
+			bl.add_theme_color_override("font_color", Color("#94a3b8"))
+			row.add_child(bl)
+		else:
+			var grp_btns: Array[Button] = []
+			for oidx in avail:
+				var ob := Button.new()
+				ob.text = GameConfig.LETTERS[oidx]
+				ob.custom_minimum_size = Vector2(38, 34)
+				_style_button(ob, Color("#21c25e") if votes[fidx] == oidx else Color("#1e293b"), Color("#334155"), Color("#475569"), Color("#022c22") if votes[fidx] == oidx else Color.WHITE, 14)
+				grp_btns.append(ob)
+				var f_cap := fidx
+				var o_cap := oidx
+				ob.pressed.connect(func():
+					votes[f_cap] = o_cap
+					for k in range(avail.size()):
+						var sel: bool = (avail[k] == o_cap)
+						_style_button(grp_btns[k], Color("#21c25e") if sel else Color("#1e293b"), Color("#334155"), Color("#475569"), Color("#022c22") if sel else Color.WHITE, 14)
+				)
+				row.add_child(ob)
+
+	var rev_btn := Button.new()
+	rev_btn.text = "🎓 Revelar Palpites dos %d Amigos no Telão" % friend_indices.size()
+	_style_button(rev_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	rev_btn.pressed.connect(func():
+		univ_votes.clear()
+		var speech_parts: Array[String] = []
+		var led_cards: Array = []
+		for fidx in friend_indices:
+			var l_str: String = GameConfig.LETTERS[int(votes[fidx])]
+			univ_votes.append({"player_idx": fidx, "opt_idx": int(votes[fidx])})
+			speech_parts.append("%s foi de %s" % [players[fidx]["name"], l_str])
+			led_cards.append({"name": players[fidx]["name"], "color": players[fidx]["color"], "letter": l_str})
+		_close_modal()
+		stage.set_mood("studio")
+		cam_director.set_preset("duel")
+		stage.led_wall.show_universitarios(led_cards, GameConfig.format_money(bonus_each))
+		_render_question_hud()
+		narrator.speak("Palpites revelados no telão! %s. E agora, %s, vai confiar na galera?" % [", ".join(speech_parts), p["name"]], "BUIU", "hype")
+	)
+	modal_box.add_child(rev_btn)
+	modal_backdrop.visible = true
+
+
+func _open_cartas() -> void:
+	var tok := _session_token
+	var p: Dictionary = players[active_idx]
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	if bool(p["used_cards"]) or bool(step["is_million"]) or phase != "question":
+		return
+
+	p["used_cards"] = true
+	_render_question_hud()
+	narrator.play_sfx("suspense")
+
+	var deck := [
+		{"label": "K♠", "name": "Rei", "elim": 0},
+		{"label": "A♥", "name": "Ás", "elim": 1},
+		{"label": "2♦", "name": "Dois", "elim": 2},
+		{"label": "3♣", "name": "Três", "elim": 3},
+	]
+	deck.shuffle()
+
+	narrator.speak("Hora das Cartas, %s! Escolha uma das quatro cartas na mesa!" % p["name"], "BUIU", "hype")
+
+	_clear_modal()
+	_add_modal_title("🃏 AJUDA DAS CARTAS", Color("#facc15"), 14)
+	_add_modal_title("Escolha uma carta da mesa!", Color.WHITE, 20)
+
+	var crow := HBoxContainer.new()
+	crow.alignment = BoxContainer.ALIGNMENT_CENTER
+	crow.add_theme_constant_override("separation", 12)
+	modal_box.add_child(crow)
+
+	var res_lbl := Label.new()
+	res_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	res_lbl.add_theme_font_size_override("font_size", 15)
+	res_lbl.add_theme_color_override("font_color", Color("#86efac"))
+
+	var picked_flag := [false]
+	for i in range(4):
+		var cbtn := Button.new()
+		cbtn.text = "★\nBUIU"
+		cbtn.custom_minimum_size = Vector2(115, 130)
+		_style_button(cbtn, Color("#0f294a"), Color("#1b4375"), Color("#facc15"), Color("#facc15"), 20)
+		var card_cap: Dictionary = deck[i]
+		cbtn.pressed.connect(func():
+			if picked_flag[0]:
+				return
+			picked_flag[0] = true
+			narrator.play_sfx("card")
+			cbtn.text = "%s\n%s" % [card_cap["label"], card_cap["name"]]
+			_style_button(cbtn, Color("#fef08a"), Color("#fef08a"), Color("#f59e0b"), Color("#0f172a"), 22)
+
+			var ans: int = int(current_q["answer"])
+			var wrongs: Array[int] = []
+			for k in range(4):
+				if k != ans and not eliminated_opts.has(k):
+					wrongs.append(k)
+			wrongs.shuffle()
+			var elim_count: int = min(int(card_cap["elim"]), wrongs.size())
+			for k in range(elim_count):
+				eliminated_opts.append(wrongs[k])
+
+			if elim_count == 0:
+				res_lbl.text = "Carta Rei! Nenhuma alternativa errada eliminada."
+				stage.led_wall.show_title("CARTA REI!", "0 ALTERNATIVAS ELIMINADAS", Color("#f59e0b"))
+				narrator.speak("Tirou o Rei! Que azar, nenhuma alternativa foi eliminada!", "BUIU", "normal")
+			else:
+				res_lbl.text = "Carta %s! Eliminadas %d alternativas erradas!" % [card_cap["name"], elim_count]
+				stage.led_wall.show_title("CARTA %s!" % str(card_cap["name"]).to_upper(), "%d ERRADAS ELIMINADAS!" % elim_count, Color("#21c25e"))
+				narrator.speak("Tirou a carta %s! Eliminando %d alternativas erradas!" % [card_cap["name"], elim_count], "BUIU", "celebrate")
+
+			await get_tree().create_timer(1.8).timeout
+			if tok != _session_token:
+				return
+			_close_modal()
+			_render_question_hud()
+		)
+		crow.add_child(cbtn)
+
+	modal_box.add_child(res_lbl)
+	modal_backdrop.visible = true
+
+
+func _use_skip() -> void:
+	var tok := _session_token
+	var p: Dictionary = players[active_idx]
+	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
+	if int(p["skips_left"]) <= 0 or bool(step["is_million"]) or phase != "question":
+		return
+	phase = "transition"
+	timer_active = false
+	p["skips_left"] = int(p["skips_left"]) - 1
+	for b in opt_buttons:
+		b.disabled = true
+	btn_skip.disabled = true
+	btn_univ.disabled = true
+	btn_cards.disabled = true
+	btn_stop.disabled = true
+	narrator.play_sfx("select")
+	await _speak_and_wait("Pulo acionado! Restam %d pulos. Vamos puxar outra pergunta!" % int(p["skips_left"]), "normal")
+	if tok != _session_token:
+		return
+	await _present_current_question(tok)
+
+
+# =============================================================================
+# MINIGAME 2: ROUBO DO COFRE (ESTILO BRAIN SHOW — CATEGORIAS E ASSALTO)
+# =============================================================================
+func _start_heist_minigame(tok: int) -> void:
+	if tok != _session_token:
+		return
+	heist_turn_idx = 0
+	await _run_heist_turn(0, tok)
+
+
+func _run_heist_turn(p_idx: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	if p_idx >= players.size():
+		if season_mode:
+			await _show_season_scoreboard(3, tok)
+		else:
+			await _show_final_podium()
+		return
+
+	heist_turn_idx = p_idx
+	active_idx = p_idx
+	heist_category = ""
+	heist_target_idx = -1
+	eliminated_opts.clear()
+	selected_opt = -1
+	var p: Dictionary = players[p_idx]
+	var chair: Dictionary = stage.vip_chairs[p_idx]
+
+	phase = "walking_in"
+	game_hud.visible = false
+	_sync_all_vip_plaques(p_idx)
+	stage.set_mood("heist")
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("walk")
+	stage.trigger_audience_cheer(2.4)
+	stage.led_wall.show_title("ROUBO DO COFRE!", "VEZ DE %s ESCOLHER O ALVO!" % p["name"], Color("#f59e0b"))
+
+	chars.face_host_toward(chair["seat_anchor"])
+	chars.trigger_host_gesture("pointing_forward", 2.2)
+	chars.trigger_all_vip_reaction(p_idx, "clapping", 2.8)
+	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
+	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
+	narrator.speak("Vem pro centro, %s! Hora de escolher a categoria e decidir se joga seguro ou rouba o cofre de um amigo!" % p["name"], "BUIU", "hype")
+
+	chars.walk_contestant_to_hot_seat(p_idx)
+	await chars.walk_completed
+	stage.clear_follow_spotlight()
+	if tok != _session_token or phase != "walking_in":
+		return
+
+	phase = "heist_setup"
+	cam_director.set_preset("duel")
+	var cats := _get_random_categories(4)
+
+	if bool(p["is_bot"]):
+		await get_tree().create_timer(1.2).timeout
+		if tok != _session_token:
+			return
+		heist_category = cats[randi() % cats.size()]
+		# Bot prefere roubar quem tem mais dinheiro (70% das vezes)
+		var richest := -1
+		var max_b := 0
+		for i in range(players.size()):
+			if i != p_idx and int(players[i]["balance"]) > max_b:
+				max_b = int(players[i]["balance"])
+				richest = i
+		heist_target_idx = richest if (richest >= 0 and randf() < 0.72) else -1
+		await _present_heist_question(tok)
+		return
+
+	_open_heist_setup_modal(p, cats, tok)
+
+
+func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> void:
+	heist_category = cats[0]
+	heist_target_idx = -1
+
+	_clear_modal()
+	_add_modal_title("🦹 MINIGAME 2: ROUBO DO COFRE (%d/7)" % (active_idx + 1), Color("#f59e0b"), 14)
+	_add_modal_title("%s, escolha a categoria e sua estratégia!" % p["name"], Color.WHITE, 21)
+
+	var cat_lbl := Label.new()
+	cat_lbl.text = "1️⃣ ESCOLHA A CATEGORIA DA PERGUNTA:"
+	cat_lbl.add_theme_font_size_override("font_size", 13)
+	cat_lbl.add_theme_color_override("font_color", Color("#93c5fd"))
+	modal_box.add_child(cat_lbl)
+
+	var cat_grid := GridContainer.new()
+	cat_grid.columns = 2
+	cat_grid.add_theme_constant_override("h_separation", 8)
+	cat_grid.add_theme_constant_override("v_separation", 6)
+	modal_box.add_child(cat_grid)
+
+	var cat_btns: Array[Button] = []
+	for i in range(cats.size()):
+		var cb := Button.new()
+		cb.text = "📚 " + cats[i]
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.custom_minimum_size = Vector2(0, 38)
+		_style_button(cb, Color("#21c25e") if i == 0 else Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color("#022c22") if i == 0 else Color.WHITE, 14)
+		cat_btns.append(cb)
+		var c_cap := cats[i]
+		var idx_cap := i
+		cb.pressed.connect(func():
+			heist_category = c_cap
+			narrator.play_sfx("select")
+			for k in range(cat_btns.size()):
+				var sel := (k == idx_cap)
+				_style_button(cat_btns[k], Color("#21c25e") if sel else Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color("#022c22") if sel else Color.WHITE, 14)
+		)
+		cat_grid.add_child(cb)
+
+	var tgt_lbl := Label.new()
+	tgt_lbl.text = "2️⃣ ESCOLHA SUA JOGADA (SEGURO +R$ 60 MIL ou ROUBAR R$ 50 MIL DE UM AMIGO!):"
+	tgt_lbl.add_theme_font_size_override("font_size", 13)
+	tgt_lbl.add_theme_color_override("font_color", Color("#fde047"))
+	modal_box.add_child(tgt_lbl)
+
+	var tgt_grid := GridContainer.new()
+	tgt_grid.columns = 2
+	tgt_grid.add_theme_constant_override("h_separation", 8)
+	tgt_grid.add_theme_constant_override("v_separation", 6)
+	modal_box.add_child(tgt_grid)
+
+	var tgt_btns: Array[Button] = []
+	var tgt_ids: Array[int] = [-1]
+	var safe_btn := Button.new()
+	safe_btn.text = "💰 Jogar Seguro (+R$ 60.000)"
+	safe_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(safe_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 13)
+	tgt_btns.append(safe_btn)
+	tgt_grid.add_child(safe_btn)
+
+	for i in range(players.size()):
+		if i == active_idx:
+			continue
+		var fp: Dictionary = players[i]
+		var fb := Button.new()
+		fb.text = "🦹 Roubar %s (%s)" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_button(fb, Color("#1e1b33"), Color("#3a1e3d"), fp["color"], Color.WHITE, 13)
+		tgt_btns.append(fb)
+		tgt_ids.append(i)
+		tgt_grid.add_child(fb)
+
+	for b_idx in range(tgt_btns.size()):
+		var b_cap := b_idx
+		tgt_btns[b_idx].pressed.connect(func():
+			heist_target_idx = tgt_ids[b_cap]
+			narrator.play_sfx("select")
+			for k in range(tgt_btns.size()):
+				var sel := (k == b_cap)
+				var is_safe := (tgt_ids[k] == -1)
+				if sel:
+					_style_button(tgt_btns[k], Color("#f59e0b") if not is_safe else Color("#eab308"), Color("#fbbf24"), Color("#fef08a"), Color("#0f172a"), 13)
+				else:
+					_style_button(tgt_btns[k], Color("#0f172a") if is_safe else Color("#1e1b33"), Color("#334155"), Color("#64748b"), Color.WHITE, 13)
+		)
+
+	var launch_btn := Button.new()
+	launch_btn.text = "🎯 MANDAR A PERGUNTA!"
+	launch_btn.custom_minimum_size = Vector2(0, 46)
+	_style_button(launch_btn, Color("#f59e0b"), Color("#fbbf24"), Color("#fef08a"), Color("#0f172a"), 16)
+	launch_btn.pressed.connect(func():
+		_close_modal()
+		_present_heist_question(tok)
+	)
+	modal_box.add_child(launch_btn)
+	modal_backdrop.visible = true
+
+
+func _present_heist_question(tok: int) -> void:
+	if tok != _session_token:
+		return
+	var p: Dictionary = players[active_idx]
+	var diff_pick := "Difícil" if heist_target_idx >= 0 else "Média"
+	current_q = _draw_question(diff_pick, heist_category)
+	phase = "heist_question"
+	selected_opt = -1
+	eliminated_opts.clear()
+
+	ladder_panel_wrap.visible = false
+	stakes_footer_row.visible = false
+	univ_banner.visible = false
+	explanation_banner.visible = false
+
+	var target_name := ""
+	if heist_target_idx >= 0:
+		target_name = str(players[heist_target_idx]["name"])
+		stage.set_mood("heist")
+		narrator.set_bgm_mood("tension")
+		cam_director.set_preset("vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]})
+		chars.trigger_contestant_reaction(heist_target_idx, "defeated", 1.8)
+		narrator.play_sfx("suspense")
+	else:
+		stage.set_mood("studio")
+		narrator.set_bgm_mood("studio")
+		cam_director.set_preset("duel")
+
+	stage.led_wall.show_heist_duel(p["name"], target_name, heist_category, current_q["question"], Color("#f59e0b"))
+
+	lbl_active_player.text = "🦹 %s  •  %s" % [
+		p["name"],
+		("ASSALTO AO COFRE DE %s!" % target_name.to_upper()) if heist_target_idx >= 0 else "JOGADA SEGURA (+R$ 60.000)",
+	]
+	lbl_diff_badge.text = "● NÍVEL %s" % str(current_q["difficulty"]).to_upper()
+	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(str(current_q["difficulty"])))
+	lbl_q_meta.text = "%s  •  Roubo %d/7" % [heist_category, active_idx + 1]
+	lbl_question.text = current_q["question"]
+
+	var opts: Array = current_q["options"]
+	for i in range(4):
+		var b := opt_buttons[i]
+		b.text = "  %s)  %s" % [GameConfig.LETTERS[i], str(opts[i])]
+		b.disabled = false
+		_style_button(b, Color("#0d1e40"), Color("#123952"), Color("#f59e0b") if heist_target_idx >= 0 else Color("#475569"), Color.WHITE, 16)
+
+	game_hud.visible = true
+	if timer_enabled:
+		timer_left = 35.0
+		timer_active = true
+		lbl_timer.visible = true
+	else:
+		lbl_timer.visible = false
+
+	if heist_target_idx >= 0:
+		narrator.speak("Atenção, %s! %s colocou o seu cofre na mira na categoria %s! Se acertar, rouba R$ 50.000! A pergunta é: %s" % [target_name, p["name"], heist_category, current_q["question"]], "BUIU", "tension")
+	else:
+		narrator.speak("%s jogou seguro na categoria %s valendo R$ 60.000! %s" % [p["name"], heist_category, current_q["question"]], "BUIU", "normal")
+
+	if bool(p["is_bot"]):
+		await get_tree().create_timer(2.0).timeout
+		if tok == _session_token and phase == "heist_question":
+			var ans: int = int(current_q["answer"])
+			var pick: int = ans if randf() < 0.65 else randi() % 4
+			_resolve_heist_answer(pick)
+
+
+func _on_heist_option_clicked(opt_idx: int) -> void:
+	if phase != "heist_question":
+		return
+	narrator.play_sfx("select")
+	_resolve_heist_answer(opt_idx)
+
+
+func _resolve_heist_answer(chosen_idx: int) -> void:
+	var tok := _session_token
+	timer_active = false
+	phase = "result"
+	var p: Dictionary = players[active_idx]
+	var ans: int = int(current_q["answer"])
+	var is_correct := (chosen_idx == ans)
+	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
+
+	for i in range(4):
+		var b := opt_buttons[i]
+		b.disabled = true
+		if i == ans:
+			_style_button(b, Color("#065f46"), Color("#065f46"), Color("#34d399"), Color.WHITE, 16)
+		elif i == chosen_idx:
+			_style_button(b, Color("#7f1d1d"), Color("#7f1d1d"), Color("#f87171"), Color.WHITE, 16)
+
+	var happy_walk := is_correct
+	if heist_target_idx >= 0:
+		var victim: Dictionary = players[heist_target_idx]
+		if is_correct:
+			p["correct_count"] = int(p["correct_count"]) + 1
+			p["steals_count"] = int(p["steals_count"]) + 1
+			var stolen: int = min(int(victim["balance"]), 50000)
+			victim["balance"] = max(0, int(victim["balance"]) - stolen)
+			var gain: int = max(stolen, 50000)
+			p["balance"] = int(p["balance"]) + gain
+			_sync_all_vip_plaques(active_idx)
+			_show_money_toast("🦹 %s ROUBOU +%s DE %s!" % [str(p["name"]).to_upper(), GameConfig.format_money(gain), str(victim["name"]).to_upper()], Color("#f59e0b"))
+			stage.set_mood("correct")
+			stage.burst_confetti(true)
+			narrator.play_sfx("heist_steal")
+			cam_director.set_preset("duel")
+			chars.trigger_contestant_reaction(active_idx, "victory", 3.0)
+			chars.trigger_contestant_reaction(heist_target_idx, "defeated", 3.2)
+			stage.led_wall.show_title("COFRE ROUBADO!", "%s LEVOU %s DE %s!" % [p["name"], GameConfig.format_money(gain), victim["name"]], Color("#f59e0b"))
+			lbl_explanation_banner.text = "🦹 ASSALTO CONCLUÍDO! %s ganhou +%s (roubou %s de %s)! %s" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"], exp_txt]
+			explanation_banner.visible = true
+			narrator.speak("Assalto perfeito! %s acertou e levou %s, tirando %s direto do cofre de %s!" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"]], "BUIU", "celebrate")
+		else:
+			victim["balance"] = int(victim["balance"]) + 25000
+			_sync_all_vip_plaques(heist_target_idx)
+			_show_money_toast("🛡️ %s DEFENDEU O COFRE E GANHOU +R$ 25.000!" % str(victim["name"]).to_upper(), Color("#38bdf8"))
+			stage.set_mood("wrong")
+			narrator.play_sfx("wrong")
+			cam_director.set_preset("vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]})
+			chars.trigger_contestant_reaction(active_idx, "defeated", 2.8)
+			chars.trigger_contestant_reaction(heist_target_idx, "cheering", 3.0)
+			stage.led_wall.show_title("ASSALTO FRACASSOU!", "%s DEFENDEU E GANHOU +R$ 25.000!" % victim["name"], Color("#ef4444"))
+			lbl_explanation_banner.text = "🛡️ FALHOU O ROUBO! Certa: %s) %s. %s ganhou +R$ 25.000 de defesa!" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), victim["name"]]
+			explanation_banner.visible = true
+			narrator.speak("O feitiço virou contra o feiticeiro! %s errou o roubo e %s ganhou R$ 25.000 por defender o cofre! A resposta certa era %s." % [p["name"], victim["name"], str(current_q["options"][ans])], "BUIU", "hype")
+	else:
+		if is_correct:
+			p["correct_count"] = int(p["correct_count"]) + 1
+			p["balance"] = int(p["balance"]) + 60000
+			_sync_all_vip_plaques(active_idx)
+			_show_money_toast("💰 +R$ 60.000 PARA %s!" % str(p["name"]).to_upper(), Color("#4ade80"))
+			stage.set_mood("correct")
+			stage.burst_confetti(false)
+			narrator.play_sfx("correct")
+			chars.trigger_contestant_reaction(active_idx, "cheering", 2.6)
+			stage.led_wall.show_title("NA CONTA!", "%s GARANTIU +R$ 60.000!" % p["name"], Color("#22c55e"))
+			lbl_explanation_banner.text = "✅ CERTA RESPOSTA! +R$ 60.000 no cofre de %s! %s" % [p["name"], exp_txt]
+			explanation_banner.visible = true
+			narrator.speak("Jogada segura e certeira! %s acertou e colocou R$ 60.000 limpos no cofre!" % p["name"], "BUIU", "celebrate")
+		else:
+			stage.set_mood("wrong")
+			narrator.play_sfx("wrong")
+			chars.trigger_contestant_reaction(active_idx, "defeated", 2.6)
+			stage.led_wall.show_title("PASSOU PERTO!", "CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])], Color("#ef4444"))
+			lbl_explanation_banner.text = "❌ Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
+			explanation_banner.visible = true
+			narrator.speak("Não foi dessa vez, %s! A resposta certa era %s." % [p["name"], str(current_q["options"][ans])], "BUIU", "normal")
+
+	await _wait_manual_advance("Próximo participante do Roubo do Cofre")
+	if tok != _session_token:
+		return
+
+	phase = "walking_out"
+	game_hud.visible = false
+	stage.set_follow_spotlight_node(chars.contestants[active_idx]["container"])
+	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[active_idx]["container"]})
+	chars.walk_contestant_back_to_vip(active_idx, happy_walk)
+	await chars.walk_completed
+	stage.clear_follow_spotlight()
+	if tok != _session_token:
+		return
+	await _run_heist_turn(heist_turn_idx + 1, tok)
+
+
+# =============================================================================
+# MINIGAME 3: GRANDE FINAL TUDO OU NADA (3 RODADAS DE APOSTA SECRETA — 2x)
+# =============================================================================
+func _start_finale_minigame(tok: int) -> void:
+	if tok != _session_token:
+		return
+	chars.reset_all_to_vip()
+	finale_round = 1
+	await _run_finale_round(1, tok)
+
+
+func _run_finale_round(round_num: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	if round_num > 3:
+		await _show_final_podium()
+		return
+
+	finale_round = round_num
+	finale_wagers.clear()
+	finale_answers.clear()
+	var diff_tier := "Média" if round_num == 1 else ("Difícil" if round_num == 2 else "Milhão")
+	var mult := 2 if round_num == 3 else 1
+	current_q = _draw_question(diff_tier)
+
+	phase = "finale_wager"
+	game_hud.visible = false
+	stage.set_mood("million" if round_num == 3 else "finale")
+	narrator.set_bgm_mood("million" if round_num == 3 else "tension")
+	cam_director.set_preset("vip_gallery")
+
+	var cat_name := str(current_q["category"])
+	stage.led_wall.show_title(
+		"RODADA %d/3 • %s" % [round_num, cat_name.to_upper()],
+		"🔥 RODADA FINAL VALENDO DOBRO (2x)!" if mult == 2 else ("TEMA REVELADO • NÍVEL %s • FAÇAM SUAS APOSTAS!" % diff_tier.to_upper()),
+		Color("#facc15") if mult == 2 else Color("#ec4899")
+	)
+
+	var pct_choices := [0.25, 0.50, 0.75, 1.0]
+	var pct_labels := ["25%", "50%", "75%", "🔥 ALL-IN"]
+	var chosen_pct := {}
+
+	for i in range(players.size()):
+		var base_bank: int = max(40000, int(players[i]["balance"]))
+		var default_p: float = 0.50 if not bool(players[i]["is_bot"]) else pct_choices[randi() % pct_choices.size()]
+		chosen_pct[i] = default_p
+		finale_wagers[i] = int(round(float(base_bank) * default_p))
+
+	_clear_modal()
+	_add_modal_title("🔥 GRANDE FINAL TUDO OU NADA — RODADA %d DE 3 %s" % [round_num, "(DOBRO 2x!)" if mult == 2 else ""], Color("#facc15") if mult == 2 else Color("#ec4899"), 15)
+	_add_modal_title("Tema: %s  •  Nível: %s" % [cat_name, diff_tier], Color.WHITE, 22)
+	_add_modal_title("Quem estiver com R$ 0 recebe R$ 40.000 de crédito de virada para apostar!", Color("#93c5fd"), 12)
+
+	for i in range(players.size()):
+		var fp: Dictionary = players[i]
+		var base_bank: int = max(40000, int(fp["balance"]))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		modal_box.add_child(row)
+
+		var nlbl := Label.new()
+		nlbl.text = "%s (%s)" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
+		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nlbl.add_theme_font_size_override("font_size", 14)
+		nlbl.add_theme_color_override("font_color", fp["color"])
+		row.add_child(nlbl)
+
+		if bool(fp["is_bot"]):
+			var bl := Label.new()
+			bl.text = "Aposta definida: %s 🤖" % GameConfig.format_money(int(finale_wagers[i]))
+			bl.add_theme_color_override("font_color", Color("#fde047"))
+			row.add_child(bl)
+		else:
+			var wbtns: Array[Button] = []
+			for p_i in range(pct_choices.size()):
+				var wb := Button.new()
+				var amt := int(round(float(base_bank) * pct_choices[p_i]))
+				wb.text = "%s (%s)" % [pct_labels[p_i], GameConfig.format_money(amt)]
+				_style_button(wb, Color("#ec4899") if p_i == 1 else Color("#1e293b"), Color("#334155"), Color("#facc15") if p_i == 3 else Color("#475569"), Color.WHITE, 11)
+				wbtns.append(wb)
+				var i_cap := i
+				var pi_cap := p_i
+				var amt_cap := amt
+				wb.pressed.connect(func():
+					finale_wagers[i_cap] = amt_cap
+					narrator.play_sfx("select")
+					for k in range(wbtns.size()):
+						var sel := (k == pi_cap)
+						_style_button(wbtns[k], Color("#ec4899") if sel else Color("#1e293b"), Color("#334155"), Color("#facc15") if k == 3 else Color("#475569"), Color.WHITE, 11)
+				)
+				row.add_child(wb)
+
+	var lock_btn := Button.new()
+	lock_btn.text = "🔒 TRAVAR APOSTAS E REVELAR A PERGUNTA!"
+	lock_btn.custom_minimum_size = Vector2(0, 46)
+	_style_button(lock_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 15)
+	lock_btn.pressed.connect(func():
+		narrator.play_sfx("wager_lock")
+		_close_modal()
+		_open_finale_answer_modal(round_num, mult, tok)
+	)
+	modal_box.add_child(lock_btn)
+	modal_backdrop.visible = true
+
+	var wager_line := "Rodada %d do Tudo ou Nada! O tema é %s, nível %s! %s Façam suas apostas na mesa!" % [
+		round_num, cat_name, diff_tier, "Atenção: esta última rodada vale o dobro!" if mult == 2 else ""
+	]
+	narrator.speak(wager_line, "BUIU", "hype")
+
+
+func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	phase = "finale_answer"
+	cam_director.set_preset("led_close")
+
+	var w_info: Array = []
+	for i in range(players.size()):
+		var w := int(finale_wagers[i])
+		var base_b: int = max(40000, int(players[i]["balance"]))
+		w_info.append({
+			"name": players[i]["name"],
+			"color": players[i]["color"],
+			"wager_text": GameConfig.format_money(w),
+			"tag": "🔥 ALL-IN!" if w >= base_b else ("2x!" if mult == 2 else ""),
+		})
+	stage.led_wall.show_finale_wagers(round_num, current_q["category"], current_q["difficulty"], mult, w_info)
+
+	var ans: int = int(current_q["answer"])
+	for i in range(players.size()):
+		if bool(players[i]["is_bot"]):
+			finale_answers[i] = ans if randf() < 0.62 else randi() % 4
+		else:
+			finale_answers[i] = 0
+
+	_clear_modal()
+	_add_modal_title("🎯 RODADA %d/3 • %s • %s" % [round_num, str(current_q["category"]).to_upper(), "VALENDO DOBRO 2x!" if mult == 2 else "TUDO OU NADA"], Color("#facc15"), 14)
+	_add_modal_title(str(current_q["question"]), Color.WHITE, 19)
+
+	var opts: Array = current_q["options"]
+	var opt_preview := GridContainer.new()
+	opt_preview.columns = 2
+	opt_preview.add_theme_constant_override("h_separation", 10)
+	opt_preview.add_theme_constant_override("v_separation", 4)
+	modal_box.add_child(opt_preview)
+	for o_i in range(4):
+		var ol := Label.new()
+		ol.text = "%s) %s" % [GameConfig.LETTERS[o_i], str(opts[o_i])]
+		ol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ol.add_theme_font_size_override("font_size", 14)
+		ol.add_theme_color_override("font_color", Color("#fef08a"))
+		opt_preview.add_child(ol)
+
+	for i in range(players.size()):
+		var fp: Dictionary = players[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		modal_box.add_child(row)
+
+		var nlbl := Label.new()
+		nlbl.text = "%s (aposta %s)" % [fp["name"], GameConfig.format_money(int(finale_wagers[i]))]
+		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nlbl.add_theme_font_size_override("font_size", 14)
+		nlbl.add_theme_color_override("font_color", fp["color"])
+		row.add_child(nlbl)
+
+		if bool(fp["is_bot"]):
+			var bl := Label.new()
+			bl.text = "Resposta travada 🤖"
+			bl.add_theme_color_override("font_color", Color("#94a3b8"))
+			row.add_child(bl)
+		else:
+			var abtns: Array[Button] = []
+			for o_i in range(4):
+				var ab := Button.new()
+				ab.text = GameConfig.LETTERS[o_i]
+				ab.custom_minimum_size = Vector2(40, 32)
+				_style_button(ab, Color("#21c25e") if o_i == 0 else Color("#1e293b"), Color("#334155"), Color("#475569"), Color("#022c22") if o_i == 0 else Color.WHITE, 13)
+				abtns.append(ab)
+				var i_cap := i
+				var o_cap := o_i
+				ab.pressed.connect(func():
+					finale_answers[i_cap] = o_cap
+					for k in range(4):
+						var sel := (k == o_cap)
+						_style_button(abtns[k], Color("#21c25e") if sel else Color("#1e293b"), Color("#334155"), Color("#475569"), Color("#022c22") if sel else Color.WHITE, 13)
+				)
+				row.add_child(ab)
+
+	var rev_btn := Button.new()
+	rev_btn.text = "✨ REVELAR RESPOSTA E ACERTAR AS CONTAS!"
+	rev_btn.custom_minimum_size = Vector2(0, 46)
+	_style_button(rev_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	rev_btn.pressed.connect(func():
+		_close_modal()
+		_resolve_finale_round(round_num, mult, tok)
+	)
+	modal_box.add_child(rev_btn)
+	modal_backdrop.visible = true
+
+	var read_opts: Array[String] = [str(current_q["question"])]
+	for o_i in range(4):
+		read_opts.append("Letra %s, %s." % [GameConfig.LETTERS[o_i], str(opts[o_i])])
+	narrator.speak("Apostas travadas! Lá vai a pergunta: " + " ".join(read_opts), "BUIU", "tension")
+
+
+func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	phase = "result"
+	var ans: int = int(current_q["answer"])
+	var ans_txt: String = str(current_q["options"][ans])
+	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
+
+	var winners: Array[String] = []
+	var summary_lines: Array[String] = []
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var w: int = int(finale_wagers[i])
+		var pick: int = int(finale_answers[i])
+		if pick == ans:
+			var win_val: int = w * mult
+			p["balance"] = int(p["balance"]) + win_val
+			p["correct_count"] = int(p["correct_count"]) + 1
+			if win_val > int(p["biggest_wager_win"]):
+				p["biggest_wager_win"] = win_val
+			winners.append(str(p["name"]))
+			summary_lines.append("✅ %s (%s): +%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(win_val), GameConfig.format_money(int(p["balance"]))])
+			chars.trigger_contestant_reaction(i, "victory", 3.2)
+		else:
+			p["balance"] = max(0, int(p["balance"]) - w)
+			summary_lines.append("❌ %s (%s): -%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(w), GameConfig.format_money(int(p["balance"]))])
+			chars.trigger_contestant_reaction(i, "defeated", 3.0)
+
+	_sync_all_vip_plaques(-1)
+	cam_director.set_preset("celebration")
+	stage.set_mood("correct" if not winners.is_empty() else "wrong")
+	if not winners.is_empty():
+		stage.burst_confetti(mult == 2)
+		narrator.play_sfx("million" if mult == 2 else "correct")
+	else:
+		narrator.play_sfx("wrong")
+
+	stage.led_wall.show_title("CERTA: %s — %s" % [GameConfig.LETTERS[ans], ans_txt], "%d AMIGOS ACERTARAM A APOSTA!" % winners.size(), Color("#22c55e") if not winners.is_empty() else Color("#ef4444"))
+
+	_clear_modal()
+	_add_modal_title("🎯 RESULTADO DA RODADA %d/3" % round_num, Color("#facc15"), 15)
+	_add_modal_title("Resposta certa: %s) %s" % [GameConfig.LETTERS[ans], ans_txt], Color("#4ade80"), 20)
+	if not exp_txt.is_empty():
+		_add_modal_title(exp_txt, Color("#cbd5e1"), 13)
+	for sl in summary_lines:
+		var lbl := Label.new()
+		lbl.text = sl
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 14)
+		lbl.add_theme_color_override("font_color", Color("#86efac") if sl.begins_with("✅") else Color("#fca5a5"))
+		modal_box.add_child(lbl)
+
+	var next_btn := Button.new()
+	next_btn.text = "🏆 IR PARA O GRANDE PÓDIO! (Espaço)" if round_num == 3 else ("▶ RODADA %d/3 (Espaço)" % (round_num + 1))
+	next_btn.custom_minimum_size = Vector2(0, 44)
+	_style_button(next_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	next_btn.pressed.connect(_trigger_manual_advance)
+	modal_box.add_child(next_btn)
+	modal_backdrop.visible = true
+
+	var win_speech := ("Acertaram a aposta: %s!" % ", ".join(winners)) if not winners.is_empty() else "Ninguém acertou essa! Os cofres tremeram!"
+	narrator.speak("A resposta certa é letra %s, %s! %s" % [GameConfig.LETTERS[ans], ans_txt, win_speech], "BUIU", "celebrate" if not winners.is_empty() else "normal")
+
+	await _wait_manual_advance("Continuar")
+	_close_modal()
+	if tok != _session_token:
+		return
+	await _run_finale_round(round_num + 1, tok)
+
+
+# =============================================================================
+# GRANDE PÓDIO FINAL DA TEMPORADA & PRÊMIOS ESTILO BRAIN SHOW
+# =============================================================================
+func _show_final_podium() -> void:
+	phase = "podium"
+	game_hud.visible = false
+	chars.reset_all_to_vip()
+	stage.set_mood("million")
+	stage.burst_confetti(true)
+	narrator.set_bgm_mood("studio")
+	cam_director.set_preset("celebration")
+
+	var ranked := players.duplicate()
+	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]) or (int(a["balance"]) == int(b["balance"]) and int(a["correct_count"]) > int(b["correct_count"])))
+	var champ: Dictionary = ranked[0]
+
+	var best_univ: Dictionary = ranked[0]
+	var best_thief: Dictionary = ranked[0]
+	var best_allin: Dictionary = ranked[0]
+	for rp in ranked:
+		if int(rp["bonus"]) > int(best_univ["bonus"]):
+			best_univ = rp
+		if int(rp["steals_count"]) > int(best_thief["steals_count"]):
+			best_thief = rp
+		if int(rp["biggest_wager_win"]) > int(best_allin["biggest_wager_win"]):
+			best_allin = rp
+
+	_sync_all_vip_plaques(int(champ["id"]))
+	stage.led_wall.show_podium(ranked)
+	narrator.play_sfx("million")
+	chars.trigger_host_gesture("cheering", 4.0)
+	chars.trigger_all_vip_reaction(-1, "victory", 4.0)
+
+	_clear_modal()
+	_add_modal_title("🏆 GRANDE PÓDIO FINAL • SHOW DO BUIU", Color("#facc15"), 16)
+	_add_modal_title("👑 %s É O CAMPEÃO COM %s!" % [str(champ["name"]).to_upper(), GameConfig.format_money(int(champ["balance"]))], Color.WHITE, 23)
+
+	for i in range(ranked.size()):
+		var rp: Dictionary = ranked[i]
+		var rlbl := Label.new()
+		rlbl.text = "%s   %s  —  %s   (Acertos: %d | Bônus: %s | Roubos: %d)" % [
+			"👑 1º" if i == 0 else "#%d" % (i + 1),
+			rp["name"],
+			GameConfig.format_money(int(rp["balance"])),
+			int(rp["correct_count"]),
+			GameConfig.format_money(int(rp["bonus"])),
+			int(rp["steals_count"]),
+		]
+		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rlbl.add_theme_font_size_override("font_size", 15 if i == 0 else 13)
+		rlbl.add_theme_color_override("font_color", Color("#fef08a") if i == 0 else rp["color"])
+		modal_box.add_child(rlbl)
+
+	var awards: Array[String] = []
+	if int(best_univ["bonus"]) > 0:
+		awards.append("🎓 Melhor Universitário: %s (+%s)" % [best_univ["name"], GameConfig.format_money(int(best_univ["bonus"]))])
+	if int(best_thief["steals_count"]) > 0:
+		awards.append("🦹 Maior Ladrão de Cofres: %s (%d roubos)" % [best_thief["name"], int(best_thief["steals_count"])])
+	if int(best_allin["biggest_wager_win"]) > 0:
+		awards.append("🔥 Rei do All-In: %s (+%s)" % [best_allin["name"], GameConfig.format_money(int(best_allin["biggest_wager_win"]))])
+	if not awards.is_empty():
+		_add_modal_title("  •  ".join(awards), Color("#4ade80"), 13)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	modal_box.add_child(row)
+
+	var again := Button.new()
+	again.text = "🏆 Nova Temporada (3 Minigames)"
+	_style_button(again, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	again.pressed.connect(func(): _start_season(false))
+	row.add_child(again)
+
+	var back := Button.new()
+	back.text = "🏠 Menu Principal"
+	_style_button(back, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
+	back.pressed.connect(_show_title_screen)
+	row.add_child(back)
+
+	modal_backdrop.visible = true
+	narrator.speak("Fim de temporada no Show do Buiu! Quem levou a coroa e terminou com mais dinheiro no cofre foi %s, com %s! Palmas de pé do auditório!" % [champ["name"], GameConfig.format_money(int(champ["balance"]))], "BUIU", "celebrate")
+
+
+# =============================================================================
+# UTILITÁRIOS DE MODAL E AVANÇO MANUAL
+# =============================================================================
+func _clear_modal() -> void:
+	for c in modal_box.get_children():
+		c.queue_free()
+
+
+func _add_modal_title(txt: String, col: Color, sz: int) -> void:
+	var l := Label.new()
+	l.text = txt
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", sz)
+	l.add_theme_color_override("font_color", col)
+	modal_box.add_child(l)
+
+
+func _close_modal() -> void:
+	modal_backdrop.visible = false
+	_confirm_yes_cb = Callable()
+	_confirm_no_cb = Callable()
+
+
+func _wait_manual_advance(label_txt: String) -> void:
+	waiting_advance = true
+	btn_advance.text = "%s (Espaço)" % label_txt
+	btn_advance.visible = true
+	await manual_advance_pressed
+	waiting_advance = false
+	btn_advance.visible = false
+
+
+func _trigger_manual_advance() -> void:
+	if waiting_advance:
+		waiting_advance = false
+		btn_advance.visible = false
+		manual_advance_pressed.emit()

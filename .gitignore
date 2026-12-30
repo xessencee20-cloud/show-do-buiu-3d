@@ -1,0 +1,14 @@
+# Godot 4 cache & compiled exports (publicados em GitHub Releases)
+.godot/
+build/
+*.exe
+*.pck
+*.zip
+*.log
+
+# Modelos 3D OpenGame pesados e texturas extraídas (baixados via scripts/fetch_opengame_assets.py)
+assets/models/**/*.glb
+assets/models/**/*.jpg
+assets/models/**/*.png
+assets/animations/**/*.glb
+*.import
