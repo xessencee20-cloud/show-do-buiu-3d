@@ -1,18 +1,21 @@
 class_name CameraDirector
 extends Node
 
-## Diretor de câmera cinematográfico com transições suaves e rastreamento da caminhada no palco.
+## Diretor de câmera cinematográfico AAA com transições suaves, FOV dinâmico de tensão,
+## screen-shake (camera punch), órbita Steam e close-up 3D de Vestiário/Showroom.
 
 var camera: Camera3D
 var current_pos := Vector3(0.0, 3.85, 10.6)
 var current_look := Vector3(0.0, 2.2, -2.2)
 var target_pos := Vector3(0.0, 3.85, 10.6)
 var target_look := Vector3(0.0, 2.2, -2.2)
+var target_fov: float = 44.0
 var speed: float = 3.2
 var drift_amp: float = 0.08
 var elapsed: float = 0.0
+var trauma: float = 0.0
 var follow_node: Node3D = null
-var preset_name: String = "lobby"
+var preset_name: String = "title_orbit"
 
 
 func setup(cam: Camera3D) -> void:
@@ -23,11 +26,16 @@ func setup(cam: Camera3D) -> void:
 	camera.look_at(current_look, Vector3.UP)
 
 
+func add_trauma(amount: float) -> void:
+	trauma = clampf(trauma + amount, 0.0, 1.0)
+
+
 func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 	preset_name = preset
 	follow_node = null
-	speed = 3.2
+	speed = 3.4
 	drift_amp = 0.07
+	target_fov = 44.0
 
 	match preset:
 		"title_orbit":
@@ -35,22 +43,32 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 			target_look = Vector3(0.0, 2.25, -2.6)
 			speed = 1.8
 			drift_amp = 0.0
+			target_fov = 45.0
+		"locker_showcase":
+			# Close cinematográfico no personagem em pé no centro-direita, deixando a esquerda livre para o Vestiário!
+			target_pos = Vector3(0.25, 1.48, 3.55)
+			target_look = Vector3(0.52, 1.15, 0.85)
+			speed = 4.6
+			drift_amp = 0.025
+			target_fov = 38.0
 		"lobby":
 			target_pos = Vector3(0.0, 4.4, 12.2)
 			target_look = Vector3(0.0, 1.75, -2.2)
-			drift_amp = 0.12
+			drift_amp = 0.10
 		"wide":
 			target_pos = Vector3(0.0, 3.9, 10.6)
 			target_look = Vector3(0.0, 2.15, -2.3)
-			drift_amp = 0.09
+			drift_amp = 0.08
 		"host_intro":
 			target_pos = Vector3(0.35, 2.05, 4.9)
 			target_look = Vector3(0.0, 1.55, 0.8)
-			speed = 3.6
+			speed = 3.8
+			target_fov = 41.0
 		"host_close":
 			target_pos = Vector3(-0.25, 2.0, 2.85)
 			target_look = Vector3(-1.55, 1.58, -0.35)
-			speed = 3.8
+			speed = 4.0
+			target_fov = 39.0
 		"vip_chair":
 			var seat_pos: Vector3 = ctx.get("seat_pos", Vector3(0.0, 0.16, 0.0))
 			var dir := (Vector3(0.0, 0.0, 1.4) - seat_pos)
@@ -59,40 +77,44 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 			target_pos = seat_pos + dir * 3.05
 			target_pos.y = seat_pos.y + 1.62
 			target_look = Vector3(seat_pos.x, seat_pos.y + 1.05, seat_pos.z)
-			speed = 3.8
-			drift_amp = 0.04
+			speed = 4.0
+			drift_amp = 0.035
+			target_fov = 40.0
 		"vip_gallery":
 			target_pos = Vector3(0.0, 3.7, 9.6)
 			target_look = Vector3(0.0, 1.4, -1.5)
-			speed = 3.0
+			speed = 3.2
 		"walk_track":
 			follow_node = ctx.get("actor_node", null)
-			speed = 3.8
+			speed = 4.0
 			drift_amp = 0.03
 		"duel":
 			target_pos = Vector3(0.1, 2.55, 5.5)
 			target_look = Vector3(0.0, 1.95, -1.6)
-			speed = 3.2
+			speed = 3.4
 		"hotseat_close":
 			target_pos = Vector3(0.15, 2.0, 2.75)
 			target_look = Vector3(1.55, 1.45, -0.35)
-			speed = 3.8
+			speed = 4.0
 			drift_amp = 0.03
+			target_fov = 39.0
 		"tension":
 			target_pos = Vector3(0.45, 2.15, 3.65)
 			target_look = Vector3(0.55, 1.6, -0.5)
-			speed = 2.6
-			drift_amp = 0.05
+			speed = 2.8
+			drift_amp = 0.04
+			target_fov = 36.5
 		"led_close":
 			target_pos = Vector3(0.0, 4.7, 5.3)
 			target_look = Vector3(0.0, 5.05, -8.4)
-			speed = 4.0
+			speed = 4.2
 			drift_amp = 0.02
 		"celebration":
 			target_pos = Vector3(0.0, 3.4, 8.2)
 			target_look = Vector3(0.0, 2.4, -2.5)
 			speed = 2.8
-			drift_amp = 0.15
+			drift_amp = 0.14
+			target_fov = 46.0
 		_:
 			target_pos = Vector3(0.0, 3.9, 10.6)
 			target_look = Vector3(0.0, 2.15, -2.3)
@@ -115,9 +137,16 @@ func _process(delta: float) -> void:
 	var alpha: float = 1.0 - exp(-speed * delta)
 	current_pos = current_pos.lerp(target_pos, alpha)
 	current_look = current_look.lerp(target_look, alpha)
+	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-4.0 * delta))
 
 	var drift_x: float = sin(elapsed * 0.55) * drift_amp
 	var drift_y: float = cos(elapsed * 0.42) * (drift_amp * 0.45)
 
-	camera.position = current_pos + Vector3(drift_x, drift_y, 0.0)
+	var shake_off := Vector3.ZERO
+	if trauma > 0.001:
+		var mag := trauma * trauma * 0.22
+		shake_off = Vector3(sin(elapsed * 47.0) * mag, cos(elapsed * 53.0) * mag, 0.0)
+		trauma = maxf(0.0, trauma - delta * 1.9)
+
+	camera.position = current_pos + Vector3(drift_x, drift_y, 0.0) + shake_off
 	camera.look_at(current_look, Vector3.UP)

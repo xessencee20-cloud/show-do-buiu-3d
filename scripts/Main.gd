@@ -1,11 +1,11 @@
 extends Node3D
 
-## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.0.0 — Temporada Brain Show).
+## Controlador principal do SHOW DO BUIU 3D (Edição Steam PC v3.2.0 — Vestiário 3D & Temporada Brain Show).
 ## 7 Participantes Oficiais: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho.
-## 3 Minigames em Dinheiro: 1) Show do Buiu (Escada Progressiva)  2) Roubo do Cofre  3) Tudo ou Nada (2x).
+## 4 Minigames em Dinheiro: 1) Show do Buiu  2) Roubo do Cofre  3) Duelo X1 (10v10)  4) Tudo ou Nada (2x).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.1.1"
+const APP_VERSION := "3.2.0"
 
 const HOST_GREETINGS := [
 	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar quatro minigames valendo muito dinheiro!",
@@ -77,6 +77,12 @@ var finale_round: int = 0
 var finale_wagers: Dictionary = {} # player_idx -> int
 var finale_answers: Dictionary = {} # player_idx -> int
 
+# Estado do Vestiário 3D / Skin Locker (v3.2.0)
+var locker_selected_idx: int = 0
+var locker_active_tab: String = "avatar" # avatar | hat | aura | style | studio
+var _locker_dragging: bool = false
+var _locker_last_mouse_x: float = 0.0
+
 # Referências UI
 var hud_layer: CanvasLayer
 var lbl_bank: Label
@@ -88,14 +94,21 @@ var btn_mute: Button
 var btn_skip_intro_live: Button
 
 var title_screen: Control
+var lobby_root: Control
 var lobby_panel: PanelContainer
+var locker_player_tabs: HBoxContainer
+var locker_subtabs_row: HBoxContainer
+var locker_content_box: VBoxContainer
+var locker_name_edit: LineEdit
+var locker_bio_edit: LineEdit
+var locker_bot_btn: Button
+var locker_summary_lbl: Label
 var opt_host: OptionButton
 var opt_voice: OptionButton
 var chk_timer: CheckBox
 var opt_quality: OptionButton
 var btn_test_voice: Button
 var lbl_voice_feedback: Label
-var lobby_grid: GridContainer
 
 var game_hud: Control
 var ladder_panel_wrap: Control
@@ -121,6 +134,7 @@ var btn_stop: Button
 var btn_read_opts: Button
 
 var modal_backdrop: ColorRect
+var modal_card: PanelContainer
 var modal_box: VBoxContainer
 var toast_layer: Control
 
@@ -180,6 +194,20 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Rotação 360° com o mouse no Vestiário 3D (arrastando na área do showroom à direita)
+	if phase == "lobby":
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and event.position.x > 550.0:
+				_locker_dragging = true
+				_locker_last_mouse_x = event.position.x
+			elif not event.pressed:
+				_locker_dragging = false
+		elif event is InputEventMouseMotion and _locker_dragging:
+			var dx: float = event.position.x - _locker_last_mouse_x
+			_locker_last_mouse_x = event.position.x
+			chars.rotate_locker_preview(dx * 0.012)
+			return
+
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 
@@ -208,6 +236,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ESCAPE:
 			if phase == "confirm" and modal_backdrop.visible and _confirm_no_cb.is_valid():
 				_confirm_no_cb.call()
+			elif phase == "lobby":
+				_show_title_screen()
 		KEY_A, KEY_1:
 			if can_answer and not eliminated_opts.has(0):
 				_on_option_clicked(0)
@@ -240,6 +270,11 @@ func _process(delta: float) -> void:
 
 
 func _init_players_data() -> void:
+	# Cosméticos iniciais de assinatura para cada amigo já entrar no palco cheio de estilo (tudo editável no Vestiário!)
+	var sig_hats := ["cap_flame", "party_cone", "crown_mini", "halo_gold", "wizard_hat", "visor_cyber", "top_hat"]
+	var sig_auras := ["flames_aura", "none", "gold_ring", "none", "neon_cyber", "emerald_vip", "none"]
+	var sig_emotes := ["victory", "cheering", "formal_bow", "two_hand_wave", "cheering", "clapping", "victory"]
+
 	players.clear()
 	for i in range(GameConfig.CONTESTANTS.size()):
 		var c: Dictionary = GameConfig.CONTESTANTS[i]
@@ -247,6 +282,9 @@ func _init_players_data() -> void:
 			"id": i,
 			"name": c["name"],
 			"avatar_id": c["id"],
+			"hat_id": sig_hats[i] if i < sig_hats.size() else "none",
+			"aura_id": sig_auras[i] if i < sig_auras.size() else "none",
+			"emote_id": sig_emotes[i] if i < sig_emotes.size() else "victory",
 			"color": c["color"],
 			"bio": str(c.get("bio", "")),
 			"is_bot": false,
@@ -289,7 +327,7 @@ func _reset_match() -> void:
 
 
 # =============================================================================
-# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES DOS 7 AMIGOS (v3)
+# PERSISTÊNCIA AUTOMÁTICA DAS CONFIGURAÇÕES & SKINS DOS 7 AMIGOS (v3.2)
 # =============================================================================
 var _saved_voice_id: String = "pt-BR-ThalitaMultilingualNeural"
 var _saved_bgm_enabled: bool = true
@@ -309,6 +347,12 @@ func _load_saved_settings() -> void:
 		if cfg.has_section(sec):
 			players[i]["name"] = str(cfg.get_value(sec, "name", players[i]["name"]))
 			players[i]["avatar_id"] = str(cfg.get_value(sec, "avatar_id", players[i]["avatar_id"]))
+			players[i]["hat_id"] = str(cfg.get_value(sec, "hat_id", players[i]["hat_id"]))
+			players[i]["aura_id"] = str(cfg.get_value(sec, "aura_id", players[i]["aura_id"]))
+			players[i]["emote_id"] = str(cfg.get_value(sec, "emote_id", players[i]["emote_id"]))
+			var saved_col := str(cfg.get_value(sec, "color_hex", "")).strip_edges()
+			if not saved_col.is_empty():
+				players[i]["color"] = Color.html(saved_col)
 			players[i]["is_bot"] = bool(cfg.get_value(sec, "is_bot", false))
 			var saved_bio: String = str(cfg.get_value(sec, "bio", "")).strip_edges()
 			players[i]["bio"] = saved_bio if not saved_bio.is_empty() else GameConfig.get_bio_for_name(players[i]["name"])
@@ -330,6 +374,10 @@ func _save_settings() -> void:
 		var sec := "player_%d" % i
 		cfg.set_value(sec, "name", players[i]["name"])
 		cfg.set_value(sec, "avatar_id", players[i]["avatar_id"])
+		cfg.set_value(sec, "hat_id", str(players[i].get("hat_id", "none")))
+		cfg.set_value(sec, "aura_id", str(players[i].get("aura_id", "none")))
+		cfg.set_value(sec, "emote_id", str(players[i].get("emote_id", "victory")))
+		cfg.set_value(sec, "color_hex", "#" + (players[i]["color"] as Color).to_html(false))
 		cfg.set_value(sec, "is_bot", players[i]["is_bot"])
 		cfg.set_value(sec, "bio", _get_player_bio(players[i]))
 	cfg.save(SETTINGS_PATH)
@@ -536,7 +584,7 @@ func _build_ui() -> void:
 	center_mod.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	modal_backdrop.add_child(center_mod)
 
-	var modal_card := PanelContainer.new()
+	modal_card = PanelContainer.new()
 	modal_card.custom_minimum_size = Vector2(680, 0)
 	modal_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.08, 0.18, 0.97), Color("#facc15"), 18, 3))
 	center_mod.add_child(modal_card)
@@ -668,9 +716,9 @@ func _build_title_screen(parent: Control) -> void:
 	col.add_child(foot_row)
 
 	var btn_cfg := Button.new()
-	btn_cfg.text = "⚙️ Personalizar Turma & Voz HD"
+	btn_cfg.text = "🎭 Vestiário, Skins & Estúdio"
 	btn_cfg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_cfg, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color("#fef08a"), 13)
+	_style_button(btn_cfg, Color("#241242"), Color("#3b1d6b"), Color("#facc15"), Color("#fef08a"), 13)
 	btn_cfg.pressed.connect(_open_lobby_editor)
 	foot_row.add_child(btn_cfg)
 
@@ -685,16 +733,20 @@ func _show_title_screen() -> void:
 	_session_token += 1
 	timer_active = false
 	intro_skipped = true
+	_locker_dragging = false
 	narrator.stop_speech()
 	narrator.set_bgm_mood("studio")
 	_trigger_manual_advance()
 	_close_modal()
 	stage.clear_follow_spotlight()
+	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
 	stage.set_mood("studio")
 	cam_director.set_preset("title_orbit")
 	stage.led_wall.show_title("SHOW DO BUIU", "TEMPORADA OFICIAL • 4 MINIGAMES EM DINHEIRO!", Color("#21c25e"))
 	game_hud.visible = false
+	if lobby_root != null:
+		lobby_root.visible = false
 	lobby_panel.visible = false
 	btn_skip_intro_live.visible = false
 	subtitle_panel.visible = false
@@ -705,70 +757,267 @@ func _show_title_screen() -> void:
 
 
 func _open_lobby_editor() -> void:
+	narrator.play_sfx("whoosh")
 	title_screen.visible = false
 	game_hud.visible = false
+	lobby_root.visible = true
 	lobby_panel.visible = true
-	cam_director.set_preset("lobby")
-	stage.set_mood("studio")
-	stage.led_wall.show_title("ESTÚDIO SHOW DO BUIU", "PERSONALIZE OS 7 AMIGOS, BONECOS E VOZ HD", Color("#38bdf8"))
-	lbl_season_badge.text = "CONFIGURAR ESTÚDIO"
 	phase = "lobby"
+	stage.set_mood("intro")
+	cam_director.set_preset("locker_showcase")
+	lbl_season_badge.text = "VESTIÁRIO 3D • SKINS & ESTÚDIO"
+	_select_locker_player(clampi(locker_selected_idx, 0, players.size() - 1))
 
+
+# =============================================================================
+# VESTIÁRIO 3D / SHOWROOM DE SKINS ESTILO STEAM (PRONTO PARA LOJA / DLC!)
+# =============================================================================
+var locker_studio_box: VBoxContainer
 
 func _build_lobby_panel(parent: Control) -> void:
-	var align := VBoxContainer.new()
-	align.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	align.alignment = BoxContainer.ALIGNMENT_END
-	align.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(align)
+	lobby_root = Control.new()
+	lobby_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	lobby_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lobby_root.visible = false
+	parent.add_child(lobby_root)
 
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_bottom", 6)
-	align.add_child(margin)
+	var layout := HBoxContainer.new()
+	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_theme_constant_override("separation", 12)
+	lobby_root.add_child(layout)
+
+	# --- COLUNA ESQUERDA: PAINEL GLASSMORPHIC DO VESTIÁRIO (535px) ---
+	var left_margin := MarginContainer.new()
+	left_margin.add_theme_constant_override("margin_left", 18)
+	left_margin.add_theme_constant_override("margin_top", 8)
+	left_margin.add_theme_constant_override("margin_bottom", 8)
+	layout.add_child(left_margin)
 
 	lobby_panel = PanelContainer.new()
 	lobby_panel.visible = false
-	lobby_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.07, 0.16, 0.90), Color("#21c25e"), 16, 2))
-	margin.add_child(lobby_panel)
+	lobby_panel.custom_minimum_size = Vector2(535, 0)
+	lobby_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lobby_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.15, 0.93), Color("#facc15"), 18, 2))
+	left_margin.add_child(lobby_panel)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	lobby_panel.add_child(col)
 
+	# Cabeçalho estilo Steam Locker + Moedas (Pronto para Loja futura)
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
+	head.add_theme_constant_override("separation", 8)
 	col.add_child(head)
 
 	var title := Label.new()
-	title.text = "⚙️ CONFIGURAR TURMA (7 PARTICIPANTES VIP), APRESENTADOR E VOZ NEURAL HD PT-BR"
+	title.text = "🎭 VESTIÁRIO 3D & SKINS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color("#fef08a"))
 	head.add_child(title)
 
-	var btn_shuffle := Button.new()
-	btn_shuffle.text = "🎲 Sortear Ordem"
-	_style_button(btn_shuffle, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
-	btn_shuffle.pressed.connect(_on_shuffle_players)
-	head.add_child(btn_shuffle)
+	var coin_pill := PanelContainer.new()
+	coin_pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.18, 0.13, 0.02, 0.95), Color("#facc15"), 10, 1))
+	head.add_child(coin_pill)
+	var coin_lbl := Label.new()
+	coin_lbl.text = "🪙 LOJA BETA: TUDO LIBERADO"
+	coin_lbl.add_theme_font_size_override("font_size", 11)
+	coin_lbl.add_theme_color_override("font_color", Color("#fde047"))
+	coin_pill.add_child(coin_lbl)
 
-	var btn_reset_names := Button.new()
-	btn_reset_names.text = "↺ Restaurar Turma Oficial"
-	_style_button(btn_reset_names, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
-	btn_reset_names.pressed.connect(func():
-		_init_players_data()
-		chars.load_contestants(players)
-		_populate_lobby_players()
-		_sync_all_vip_plaques(-1)
+	# Barra de Seleção dos 7 Amigos VIP
+	locker_player_tabs = HBoxContainer.new()
+	locker_player_tabs.add_theme_constant_override("separation", 4)
+	col.add_child(locker_player_tabs)
+
+	# Cartão de Identidade do Jogador Selecionado (Nome + Humano/Bot + Bio de Anúncio)
+	var id_card := PanelContainer.new()
+	id_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.10, 0.22, 0.92), Color("#38bdf8"), 12, 1))
+	col.add_child(id_card)
+
+	var id_col := VBoxContainer.new()
+	id_col.add_theme_constant_override("separation", 6)
+	id_card.add_child(id_col)
+
+	var id_row := HBoxContainer.new()
+	id_row.add_theme_constant_override("separation", 8)
+	id_col.add_child(id_row)
+
+	var nl := Label.new()
+	nl.text = "Nome:"
+	nl.add_theme_font_size_override("font_size", 12)
+	nl.add_theme_color_override("font_color", Color("#94a3b8"))
+	id_row.add_child(nl)
+
+	locker_name_edit = LineEdit.new()
+	locker_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	locker_name_edit.max_length = 14
+	locker_name_edit.text_changed.connect(func(new_txt: String):
+		if locker_selected_idx < 0 or locker_selected_idx >= players.size():
+			return
+		var clean := new_txt.strip_edges()
+		players[locker_selected_idx]["name"] = clean if not clean.is_empty() else "Jogador %d" % (locker_selected_idx + 1)
+		_refresh_locker_player_tabs()
+		_sync_all_vip_plaques(locker_selected_idx)
+		_update_locker_led_banner()
 		_save_settings()
 	)
-	head.add_child(btn_reset_names)
+	id_row.add_child(locker_name_edit)
 
-	var cfg_row := HBoxContainer.new()
-	cfg_row.add_theme_constant_override("separation", 8)
-	col.add_child(cfg_row)
+	locker_bot_btn = Button.new()
+	locker_bot_btn.text = "🧑 Humano"
+	_style_button(locker_bot_btn, Color("#0f2847"), Color("#183d6b"), Color("#38bdf8"), Color.WHITE, 12)
+	locker_bot_btn.pressed.connect(func():
+		var idx := locker_selected_idx
+		players[idx]["is_bot"] = not bool(players[idx]["is_bot"])
+		locker_bot_btn.text = "🤖 Bot IA" if bool(players[idx]["is_bot"]) else "🧑 Humano"
+		narrator.play_sfx("ui_click")
+		_save_settings()
+	)
+	id_row.add_child(locker_bot_btn)
+
+	var bio_row := HBoxContainer.new()
+	bio_row.add_theme_constant_override("separation", 8)
+	id_col.add_child(bio_row)
+
+	var bl := Label.new()
+	bl.text = "Anúncio:"
+	bl.add_theme_font_size_override("font_size", 12)
+	bl.add_theme_color_override("font_color", Color("#94a3b8"))
+	bio_row.add_child(bl)
+
+	locker_bio_edit = LineEdit.new()
+	locker_bio_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	locker_bio_edit.placeholder_text = "Frase falada pelo apresentador na abertura..."
+	locker_bio_edit.add_theme_font_size_override("font_size", 12)
+	locker_bio_edit.text_changed.connect(func(new_bio: String):
+		if locker_selected_idx < 0 or locker_selected_idx >= players.size():
+			return
+		players[locker_selected_idx]["bio"] = new_bio.strip_edges()
+		locker_bio_edit.tooltip_text = new_bio
+		_update_locker_led_banner()
+		_save_settings()
+	)
+	bio_row.add_child(locker_bio_edit)
+
+	# 5 Abas de Categoria do Vestiário
+	locker_subtabs_row = HBoxContainer.new()
+	locker_subtabs_row.add_theme_constant_override("separation", 5)
+	col.add_child(locker_subtabs_row)
+
+	# Área de Scroll com os itens da aba ativa
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	col.add_child(scroll)
+
+	var scroll_inner := VBoxContainer.new()
+	scroll_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_inner.add_theme_constant_override("separation", 8)
+	scroll.add_child(scroll_inner)
+
+	locker_content_box = VBoxContainer.new()
+	locker_content_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	locker_content_box.add_theme_constant_override("separation", 8)
+	scroll_inner.add_child(locker_content_box)
+
+	# Aba persistente de Estúdio & Voz (nunca destruída ao trocar de aba para manter teste de voz estável!)
+	locker_studio_box = VBoxContainer.new()
+	locker_studio_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	locker_studio_box.add_theme_constant_override("separation", 9)
+	locker_studio_box.visible = false
+	scroll_inner.add_child(locker_studio_box)
+	_build_locker_studio_controls(locker_studio_box)
+
+	# Rodapé do Vestiário
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
+	col.add_child(foot)
+
+	var btn_back := Button.new()
+	btn_back.text = "← Menu"
+	_style_button(btn_back, Color("#0f172a"), Color("#1e293b"), Color("#94a3b8"), Color.WHITE, 13)
+	btn_back.pressed.connect(_show_title_screen)
+	foot.add_child(btn_back)
+
+	var btn_start := Button.new()
+	btn_start.text = "🏆 INICIAR TEMPORADA (4 MINIGAMES)"
+	btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_start.custom_minimum_size = Vector2(0, 42)
+	_style_button(btn_start, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 14)
+	btn_start.pressed.connect(func(): _start_season(false))
+	foot.add_child(btn_start)
+
+	# --- LADO DIREITO: SHOWROOM 3D ABERTO + CONTROLES FLUTUANTES DE 360° ---
+	var right_col := VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.alignment = BoxContainer.ALIGNMENT_END
+	right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_child(right_col)
+
+	var right_margin := MarginContainer.new()
+	right_margin.add_theme_constant_override("margin_right", 24)
+	right_margin.add_theme_constant_override("margin_bottom", 12)
+	right_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_col.add_child(right_margin)
+
+	var turntable_panel := PanelContainer.new()
+	turntable_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	turntable_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.14, 0.86), Color("#38bdf8"), 14, 2))
+	right_margin.add_child(turntable_panel)
+
+	var tt_col := VBoxContainer.new()
+	tt_col.add_theme_constant_override("separation", 6)
+	turntable_panel.add_child(tt_col)
+
+	locker_summary_lbl = Label.new()
+	locker_summary_lbl.text = "BUIU • Arraste na tela para girar 360°"
+	locker_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	locker_summary_lbl.add_theme_font_size_override("font_size", 12)
+	locker_summary_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+	tt_col.add_child(locker_summary_lbl)
+
+	var tt_row := HBoxContainer.new()
+	tt_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tt_row.add_theme_constant_override("separation", 8)
+	tt_col.add_child(tt_row)
+
+	var btn_rot_l := Button.new()
+	btn_rot_l.text = "⟲ Girar Esq."
+	_style_button(btn_rot_l, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
+	btn_rot_l.pressed.connect(func():
+		chars.rotate_locker_preview(-0.55)
+		narrator.play_sfx("ui_click")
+	)
+	tt_row.add_child(btn_rot_l)
+
+	var btn_emote := Button.new()
+	btn_emote.text = "🕺 Testar Emote"
+	_style_button(btn_emote, Color("#3b1d6b"), Color("#582c9e"), Color("#c084fc"), Color("#faf5ff"), 12)
+	btn_emote.pressed.connect(func():
+		var emo := str(players[locker_selected_idx].get("emote_id", "victory"))
+		chars.trigger_contestant_reaction(locker_selected_idx, emo, 2.8)
+		narrator.play_sfx("equip_skin")
+	)
+	tt_row.add_child(btn_emote)
+
+	var btn_rot_r := Button.new()
+	btn_rot_r.text = "⟳ Girar Dir."
+	_style_button(btn_rot_r, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
+	btn_rot_r.pressed.connect(func():
+		chars.rotate_locker_preview(0.55)
+		narrator.play_sfx("ui_click")
+	)
+	tt_row.add_child(btn_rot_r)
+
+
+func _build_locker_studio_controls(parent: VBoxContainer) -> void:
+	var lbl_h := Label.new()
+	lbl_h.text = "🎙️ APRESENTADOR 3D DO PALCO:"
+	lbl_h.add_theme_font_size_override("font_size", 12)
+	lbl_h.add_theme_color_override("font_color", Color("#fef08a"))
+	parent.add_child(lbl_h)
 
 	opt_host = OptionButton.new()
 	opt_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -781,9 +1030,20 @@ func _build_lobby_panel(parent: Control) -> void:
 		selected_host_id = GameConfig.HOSTS[idx]["id"]
 		chars.load_host(selected_host_id)
 		chars.trigger_host_gesture("two_hand_wave", 2.0)
+		narrator.play_sfx("equip_skin")
 		_save_settings()
 	)
-	cfg_row.add_child(opt_host)
+	parent.add_child(opt_host)
+
+	var lbl_v := Label.new()
+	lbl_v.text = "🔊 VOZ NEURAL HD PT-BR (96KBPS):"
+	lbl_v.add_theme_font_size_override("font_size", 12)
+	lbl_v.add_theme_color_override("font_color", Color("#38bdf8"))
+	parent.add_child(lbl_v)
+
+	var v_row := HBoxContainer.new()
+	v_row.add_theme_constant_override("separation", 8)
+	parent.add_child(v_row)
 
 	opt_voice = OptionButton.new()
 	opt_voice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -794,150 +1054,341 @@ func _build_lobby_panel(parent: Control) -> void:
 			opt_voice.selected = i
 	opt_voice.item_selected.connect(func(idx: int):
 		narrator.set_voice(GameConfig.VOICES[idx]["id"])
+		narrator.play_sfx("ui_click")
 		_save_settings()
 	)
-	cfg_row.add_child(opt_voice)
+	v_row.add_child(opt_voice)
 
 	btn_test_voice = Button.new()
-	btn_test_voice.text = "🎙️ Testar Voz HD"
-	_style_button(btn_test_voice, Color("#133054"), Color("#1e497a"), Color("#38bdf8"), Color.WHITE, 13)
+	btn_test_voice.text = "🎙️ Testar"
+	_style_button(btn_test_voice, Color("#133054"), Color("#1e497a"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_test_voice.pressed.connect(_on_test_voice)
-	cfg_row.add_child(btn_test_voice)
+	v_row.add_child(btn_test_voice)
+
+	lbl_voice_feedback = Label.new()
+	lbl_voice_feedback.text = "Dica: Thalita HD e Antônio usam voz 96kbps naturalizada! Atalhos: A/B/C/D ou 1-4, Espaço avança, F11 tela cheia."
+	lbl_voice_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_voice_feedback.add_theme_font_size_override("font_size", 11)
+	lbl_voice_feedback.add_theme_color_override("font_color", Color("#94a3b8"))
+	parent.add_child(lbl_voice_feedback)
+
+	var g_row := HBoxContainer.new()
+	g_row.add_theme_constant_override("separation", 10)
+	parent.add_child(g_row)
 
 	opt_quality = OptionButton.new()
-	opt_quality.add_item("Gráficos: Ultra PC")
+	opt_quality.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opt_quality.add_item("Gráficos: Ultra PC (Glow + SSAO)")
 	opt_quality.add_item("Gráficos: Alto")
 	opt_quality.selected = 0 if ultra_quality else 1
 	opt_quality.item_selected.connect(func(idx: int):
 		ultra_quality = (idx == 0)
 		stage.set_ultra_quality(ultra_quality)
+		narrator.play_sfx("ui_click")
 		_save_settings()
 	)
-	cfg_row.add_child(opt_quality)
+	g_row.add_child(opt_quality)
 
 	chk_timer = CheckBox.new()
 	chk_timer.text = "Cronômetro 35s"
 	chk_timer.button_pressed = timer_enabled
 	chk_timer.toggled.connect(func(on: bool):
 		timer_enabled = on
+		narrator.play_sfx("ui_click")
 		_save_settings()
 	)
-	cfg_row.add_child(chk_timer)
+	g_row.add_child(chk_timer)
 
-	lbl_voice_feedback = Label.new()
-	lbl_voice_feedback.text = "Dica: Thalita HD e Antônio usam áudio 96kbps naturalizado PT-BR! Atalhos: A/B/C/D ou 1-4 respondem, Espaço avança, F11 tela cheia."
-	lbl_voice_feedback.add_theme_font_size_override("font_size", 12)
-	lbl_voice_feedback.add_theme_color_override("font_color", Color("#94a3b8"))
-	col.add_child(lbl_voice_feedback)
+	var util_row := HBoxContainer.new()
+	util_row.add_theme_constant_override("separation", 8)
+	parent.add_child(util_row)
 
-	lobby_grid = GridContainer.new()
-	lobby_grid.columns = 7
-	lobby_grid.add_theme_constant_override("h_separation", 6)
-	col.add_child(lobby_grid)
-	_populate_lobby_players()
+	var btn_shuffle := Button.new()
+	btn_shuffle.text = "🎲 Sortear Ordem da Turma"
+	btn_shuffle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_shuffle, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
+	btn_shuffle.pressed.connect(_on_shuffle_players)
+	util_row.add_child(btn_shuffle)
 
-	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 10)
-	col.add_child(foot)
+	var btn_reset_names := Button.new()
+	btn_reset_names.text = "↺ Restaurar Turma Oficial"
+	btn_reset_names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_reset_names, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
+	btn_reset_names.pressed.connect(func():
+		_init_players_data()
+		chars.load_contestants(players)
+		_select_locker_player(0)
+		_sync_all_vip_plaques(0)
+		_save_settings()
+		narrator.play_sfx("equip_skin")
+	)
+	util_row.add_child(btn_reset_names)
 
-	var btn_back := Button.new()
-	btn_back.text = "← Menu Principal"
-	_style_button(btn_back, Color("#0f172a"), Color("#1e293b"), Color("#94a3b8"), Color.WHITE, 14)
-	btn_back.pressed.connect(_show_title_screen)
-	foot.add_child(btn_back)
 
-	var btn_start := Button.new()
-	btn_start.text = "🏆 INICIAR TEMPORADA COMPLETA (4 MINIGAMES)"
-	btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_start, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
-	btn_start.pressed.connect(func(): _start_season(false))
-	foot.add_child(btn_start)
+func _select_locker_player(idx: int) -> void:
+	locker_selected_idx = clampi(idx, 0, players.size() - 1)
+	var p: Dictionary = players[locker_selected_idx]
+	chars.enter_locker_preview(locker_selected_idx)
+	stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
+	if locker_name_edit != null:
+		locker_name_edit.text = str(p["name"])
+	if locker_bio_edit != null:
+		var bio := _get_player_bio(p)
+		locker_bio_edit.text = bio
+		locker_bio_edit.tooltip_text = bio
+	if locker_bot_btn != null:
+		locker_bot_btn.text = "🤖 Bot IA" if bool(p["is_bot"]) else "🧑 Humano"
+	_sync_all_vip_plaques(locker_selected_idx)
+	_refresh_locker_player_tabs()
+	_refresh_locker_subtabs()
+	_refresh_locker_content()
+	_update_locker_led_banner()
+
+
+func _set_locker_tab(tab_id: String) -> void:
+	locker_active_tab = tab_id
+	narrator.play_sfx("ui_click")
+	_refresh_locker_subtabs()
+	_refresh_locker_content()
+
+
+func _update_locker_led_banner() -> void:
+	if locker_selected_idx < 0 or locker_selected_idx >= players.size():
+		return
+	var p: Dictionary = players[locker_selected_idx]
+	var bio := _get_player_bio(p)
+	var hat_name := "Sem Chapéu"
+	for h in GameConfig.HATS_CATALOG:
+		if h["id"] == str(p.get("hat_id", "none")):
+			hat_name = str(h["name"])
+			break
+	var aura_name := "Sem Aura"
+	for a in GameConfig.AURAS_CATALOG:
+		if a["id"] == str(p.get("aura_id", "none")):
+			aura_name = str(a["name"])
+			break
+	if locker_summary_lbl != null:
+		locker_summary_lbl.text = "%s  •  %s  •  %s  |  🖱️ Arraste para girar 360°" % [str(p["name"]).to_upper(), hat_name, aura_name]
+	stage.led_wall.show_title("VESTIÁRIO • %s" % str(p["name"]).to_upper(), bio if not bio.is_empty() else "PERSONALIZE SKIN, CHAPÉU, AURA E EMOTE!", p["color"])
+
+
+func _refresh_locker_player_tabs() -> void:
+	if locker_player_tabs == null:
+		return
+	for c in locker_player_tabs.get_children():
+		c.queue_free()
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var is_sel := (i == locker_selected_idx)
+		var btn := Button.new()
+		btn.text = str(p["name"])
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.clip_text = true
+		var pcol: Color = p["color"]
+		var bg := pcol.darkened(0.45) if is_sel else Color(0.06, 0.10, 0.20, 0.90)
+		var border := Color("#facc15") if is_sel else pcol.darkened(0.25)
+		_style_button(btn, bg, pcol.darkened(0.30), border, Color("#fef08a") if is_sel else Color("#e2e8f0"), 11)
+		var cap := i
+		btn.pressed.connect(func():
+			narrator.play_sfx("ui_click")
+			_select_locker_player(cap)
+		)
+		locker_player_tabs.add_child(btn)
+
+
+func _refresh_locker_subtabs() -> void:
+	if locker_subtabs_row == null:
+		return
+	for c in locker_subtabs_row.get_children():
+		c.queue_free()
+	var tabs := [
+		{"id": "avatar", "label": "👤 Boneco"},
+		{"id": "hat", "label": "🎩 Chapéus"},
+		{"id": "aura", "label": "✨ Auras"},
+		{"id": "style", "label": "🎨 Cor/Emote"},
+		{"id": "studio", "label": "⚙️ Estúdio"},
+	]
+	for t in tabs:
+		var is_sel := (str(t["id"]) == locker_active_tab)
+		var b := Button.new()
+		b.text = str(t["label"])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_style_button(
+			b,
+			Color("#1d4ed8") if is_sel else Color("#0f172a"),
+			Color("#2563eb") if is_sel else Color("#1e293b"),
+			Color("#facc15") if is_sel else Color("#334155"),
+			Color("#fef08a") if is_sel else Color("#cbd5e1"),
+			11
+		)
+		var tid := str(t["id"])
+		b.pressed.connect(func(): _set_locker_tab(tid))
+		locker_subtabs_row.add_child(b)
+
+
+func _make_skin_card_button(icon: String, item_name: String, rarity: String, price_coins: int, is_equipped: bool) -> Button:
+	var rcol := GameConfig.get_rarity_color(rarity)
+	var b := Button.new()
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 58)
+	var status_line := "✓ EQUIPADO" if is_equipped else ("GRÁTIS" if price_coins <= 0 else "🪙 %d (Beta Grátis)" % price_coins)
+	b.text = "%s %s\n[%s] • %s" % [icon, item_name, rarity, status_line]
+	var bg := Color("#0b3b28") if is_equipped else Color(0.05, 0.09, 0.19, 0.94)
+	var hover := Color("#115e3e") if is_equipped else rcol.darkened(0.65)
+	var border := Color("#4ade80") if is_equipped else rcol
+	_style_button(b, bg, hover, border, Color("#dcfce7") if is_equipped else Color.WHITE, 12)
+	return b
+
+
+func _refresh_locker_content() -> void:
+	if locker_content_box == null:
+		return
+	for c in locker_content_box.get_children():
+		c.queue_free()
+
+	var show_studio := (locker_active_tab == "studio")
+	locker_content_box.visible = not show_studio
+	if locker_studio_box != null:
+		locker_studio_box.visible = show_studio
+	if show_studio:
+		return
+
+	var p: Dictionary = players[locker_selected_idx]
+	match locker_active_tab:
+		"avatar":
+			var grid := GridContainer.new()
+			grid.columns = 3
+			grid.add_theme_constant_override("h_separation", 6)
+			grid.add_theme_constant_override("v_separation", 6)
+			locker_content_box.add_child(grid)
+			for av in GameConfig.AVATAR_CATALOG:
+				var av_id := str(av["id"])
+				var eq := (str(p["avatar_id"]) == av_id)
+				var b := _make_skin_card_button("🧸", str(av["label"]), "RARO", 0, eq)
+				b.pressed.connect(func():
+					players[locker_selected_idx]["avatar_id"] = av_id
+					chars.swap_contestant_avatar(
+						locker_selected_idx,
+						av_id,
+						str(players[locker_selected_idx].get("hat_id", "none")),
+						str(players[locker_selected_idx].get("aura_id", "none"))
+					)
+					stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
+					chars.trigger_contestant_reaction(locker_selected_idx, "two_hand_wave", 2.0)
+					narrator.play_sfx("equip_skin")
+					_save_settings()
+					_refresh_locker_content()
+					_update_locker_led_banner()
+				)
+				grid.add_child(b)
+
+		"hat":
+			var grid := GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 6)
+			grid.add_theme_constant_override("v_separation", 6)
+			locker_content_box.add_child(grid)
+			for h in GameConfig.HATS_CATALOG:
+				var hid := str(h["id"])
+				var eq := (str(p.get("hat_id", "none")) == hid)
+				var b := _make_skin_card_button(str(h["icon"]), str(h["name"]), str(h["rarity"]), int(h["price_coins"]), eq)
+				b.pressed.connect(func():
+					players[locker_selected_idx]["hat_id"] = hid
+					chars.apply_contestant_cosmetics(locker_selected_idx, hid, str(players[locker_selected_idx].get("aura_id", "none")))
+					chars.trigger_contestant_reaction(locker_selected_idx, "cheering", 1.8)
+					narrator.play_sfx("equip_skin")
+					_save_settings()
+					_refresh_locker_content()
+					_update_locker_led_banner()
+				)
+				grid.add_child(b)
+
+		"aura":
+			var grid := GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 6)
+			grid.add_theme_constant_override("v_separation", 6)
+			locker_content_box.add_child(grid)
+			for a in GameConfig.AURAS_CATALOG:
+				var aid := str(a["id"])
+				var eq := (str(p.get("aura_id", "none")) == aid)
+				var b := _make_skin_card_button(str(a["icon"]), str(a["name"]), str(a["rarity"]), int(a["price_coins"]), eq)
+				b.pressed.connect(func():
+					players[locker_selected_idx]["aura_id"] = aid
+					chars.apply_contestant_cosmetics(locker_selected_idx, str(players[locker_selected_idx].get("hat_id", "none")), aid)
+					chars.trigger_contestant_reaction(locker_selected_idx, "victory", 2.0)
+					narrator.play_sfx("equip_skin")
+					_save_settings()
+					_refresh_locker_content()
+					_update_locker_led_banner()
+				)
+				grid.add_child(b)
+
+		"style":
+			var c_lbl := Label.new()
+			c_lbl.text = "🎨 COR NEON DA CADEIRA VIP & PLACAR:"
+			c_lbl.add_theme_font_size_override("font_size", 12)
+			c_lbl.add_theme_color_override("font_color", Color("#fef08a"))
+			locker_content_box.add_child(c_lbl)
+
+			var c_grid := GridContainer.new()
+			c_grid.columns = 4
+			c_grid.add_theme_constant_override("h_separation", 6)
+			c_grid.add_theme_constant_override("v_separation", 6)
+			locker_content_box.add_child(c_grid)
+			var cur_hex := (p["color"] as Color).to_html(false)
+			for ct in GameConfig.COLOR_THEMES_CATALOG:
+				var col_val: Color = ct["color"]
+				var is_eq := (col_val.to_html(false) == cur_hex)
+				var cb := Button.new()
+				cb.text = ("✓ " if is_eq else "") + str(ct["name"])
+				cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				_style_button(cb, col_val.darkened(0.55), col_val.darkened(0.35), Color("#fef08a") if is_eq else col_val, Color.WHITE, 11)
+				cb.pressed.connect(func():
+					players[locker_selected_idx]["color"] = col_val
+					narrator.play_sfx("equip_skin")
+					_sync_all_vip_plaques(locker_selected_idx)
+					_refresh_locker_player_tabs()
+					_refresh_locker_content()
+					_update_locker_led_banner()
+					_save_settings()
+				)
+				c_grid.add_child(cb)
+
+			var e_lbl := Label.new()
+			e_lbl.text = "🕺 EMOTE DE VITÓRIA (TOCA AO GANHAR!):"
+			e_lbl.add_theme_font_size_override("font_size", 12)
+			e_lbl.add_theme_color_override("font_color", Color("#c084fc"))
+			locker_content_box.add_child(e_lbl)
+
+			var e_grid := GridContainer.new()
+			e_grid.columns = 2
+			e_grid.add_theme_constant_override("h_separation", 6)
+			e_grid.add_theme_constant_override("v_separation", 6)
+			locker_content_box.add_child(e_grid)
+			for em in GameConfig.EMOTES_CATALOG:
+				var eid := str(em["id"])
+				var eq := (str(p.get("emote_id", "victory")) == eid)
+				var eb := _make_skin_card_button(str(em["icon"]), str(em["name"]), str(em["rarity"]), int(em["price_coins"]), eq)
+				eb.pressed.connect(func():
+					players[locker_selected_idx]["emote_id"] = eid
+					chars.trigger_contestant_reaction(locker_selected_idx, eid, 2.8)
+					narrator.play_sfx("equip_skin")
+					_save_settings()
+					_refresh_locker_content()
+				)
+				e_grid.add_child(eb)
 
 
 func _on_shuffle_players() -> void:
 	players.shuffle()
 	for i in range(players.size()):
 		players[i]["id"] = i
-		players[i]["color"] = GameConfig.CONTESTANTS[i]["color"]
 	chars.load_contestants(players)
-	_populate_lobby_players()
-	_sync_all_vip_plaques(-1)
+	_select_locker_player(0)
+	_sync_all_vip_plaques(0)
 	_save_settings()
 	narrator.play_sfx("select")
-
-
-func _populate_lobby_players() -> void:
-	for c in lobby_grid.get_children():
-		c.queue_free()
-
-	for i in range(players.size()):
-		var p: Dictionary = players[i]
-		var card := PanelContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.11, 0.22, 0.90), p["color"], 10, 2))
-		lobby_grid.add_child(card)
-
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
-		card.add_child(vb)
-
-		var hb := HBoxContainer.new()
-		vb.add_child(hb)
-		var tag := Label.new()
-		tag.text = "VIP #%d" % (i + 1)
-		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tag.add_theme_font_size_override("font_size", 11)
-		tag.add_theme_color_override("font_color", p["color"])
-		hb.add_child(tag)
-
-		var bot_btn := Button.new()
-		bot_btn.text = "🤖" if p["is_bot"] else "🧑"
-		bot_btn.tooltip_text = "Alternar Humano / Bot"
-		_style_button(bot_btn, Color("#1e293b"), Color("#334155"), Color("#475569"), Color.WHITE, 10)
-		var idx_cap := i
-		bot_btn.pressed.connect(func():
-			players[idx_cap]["is_bot"] = not bool(players[idx_cap]["is_bot"])
-			bot_btn.text = "🤖" if players[idx_cap]["is_bot"] else "🧑"
-			_save_settings()
-		)
-		hb.add_child(bot_btn)
-
-		var edit := LineEdit.new()
-		edit.text = p["name"]
-		edit.max_length = 14
-		edit.text_changed.connect(func(new_txt: String):
-			var clean := new_txt.strip_edges()
-			players[idx_cap]["name"] = clean if not clean.is_empty() else "Jogador %d" % (idx_cap + 1)
-			_sync_all_vip_plaques(-1)
-			_save_settings()
-		)
-		vb.add_child(edit)
-
-		var av_opt := OptionButton.new()
-		for cat_idx in range(GameConfig.AVATAR_CATALOG.size()):
-			var cat: Dictionary = GameConfig.AVATAR_CATALOG[cat_idx]
-			av_opt.add_item(cat["label"])
-			if cat["id"] == p["avatar_id"]:
-				av_opt.selected = cat_idx
-		av_opt.item_selected.connect(func(sel_i: int):
-			var av_id: String = GameConfig.AVATAR_CATALOG[sel_i]["id"]
-			players[idx_cap]["avatar_id"] = av_id
-			chars.swap_contestant_avatar(idx_cap, av_id)
-			_save_settings()
-		)
-		vb.add_child(av_opt)
-
-		var bio_edit := LineEdit.new()
-		bio_edit.placeholder_text = "Frase de anúncio..."
-		bio_edit.text = _get_player_bio(p)
-		bio_edit.tooltip_text = _get_player_bio(p)
-		bio_edit.add_theme_font_size_override("font_size", 11)
-		bio_edit.text_changed.connect(func(new_bio: String):
-			players[idx_cap]["bio"] = new_bio.strip_edges()
-			bio_edit.tooltip_text = new_bio
-			_save_settings()
-		)
-		vb.add_child(bio_edit)
 
 
 func _build_game_hud(parent: Control) -> void:
@@ -1315,13 +1766,18 @@ func _speak_and_wait(text: String, mood: String = "normal") -> void:
 func _start_season(skip_intro: bool) -> void:
 	_session_token += 1
 	var tok := _session_token
+	_locker_dragging = false
 	season_mode = true
 	current_minigame = 1
 	_save_settings()
 	_reset_match()
+	stage.clear_follow_spotlight()
+	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
+	if lobby_root != null:
+		lobby_root.visible = false
 	lobby_panel.visible = false
 	game_hud.visible = false
 	_close_modal()
@@ -1338,6 +1794,7 @@ func _start_season(skip_intro: bool) -> void:
 func _start_single_minigame(mg_num: int) -> void:
 	_session_token += 1
 	var tok := _session_token
+	_locker_dragging = false
 	season_mode = false
 	current_minigame = mg_num
 	_save_settings()
@@ -1347,9 +1804,13 @@ func _start_single_minigame(mg_num: int) -> void:
 		var start_cash := 150000 if mg_num == 3 else 100000
 		for p in players:
 			p["balance"] = start_cash
+	stage.clear_follow_spotlight()
+	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
+	if lobby_root != null:
+		lobby_root.visible = false
 	lobby_panel.visible = false
 	game_hud.visible = false
 	_close_modal()
@@ -1403,7 +1864,7 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	_style_button(go_btn, accent.darkened(0.25), accent, Color("#fef08a"), Color.WHITE, 16)
 	go_btn.pressed.connect(_trigger_manual_advance)
 	modal_box.add_child(go_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 	var line := ""
 	if idx == 1:
@@ -1458,7 +1919,7 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 	_style_button(next_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	next_btn.pressed.connect(_trigger_manual_advance)
 	modal_box.add_child(next_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 	narrator.speak("Fim do minigame! No placar geral, quem lidera com a coroa é %s, somando %s no cofre! Mas nada está decidido, porque vem aí o minigame %s!" % [
 		leader["name"], GameConfig.format_money(int(leader["balance"])), next_info["name"]
@@ -1832,7 +2293,7 @@ func _on_option_clicked(opt_idx: int) -> void:
 	no_btn.pressed.connect(on_no)
 	row.add_child(no_btn)
 
-	modal_backdrop.visible = true
+	_show_modal_animated()
 	chars.trigger_host_gesture("pointing_forward", 2.2)
 	narrator.speak("Letra %s, %s. Posso perguntar? Você tem certeza?" % [letter, choice_text], "BUIU", "tension")
 
@@ -1889,10 +2350,11 @@ func _resolve_answer(chosen_idx: int) -> void:
 			stage.burst_confetti(true)
 			narrator.set_bgm_mood("studio")
 			cam_director.set_preset("celebration")
+			cam_director.add_trauma(0.30)
 			stage.led_wall.show_title("UM MILHÃO DE REAIS!", "%s ZEROU O SHOW DO BUIU!" % p["name"], Color("#facc15"))
 			narrator.play_sfx("million")
 			chars.trigger_host_gesture("cheering", 3.5)
-			chars.trigger_contestant_reaction(active_idx, "victory", 3.8)
+			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "victory")), 3.8)
 			chars.trigger_all_vip_reaction(active_idx, "victory", 3.5)
 			narrator.speak("Inacreditável! Certa resposta! %s acaba de ganhar R$ 1.000.000 no Show do Buiu!%s" % [p["name"], bonus_speech], "BUIU", "celebrate")
 			await _wait_manual_advance("Voltar para Cadeira VIP com R$ 1.000.000")
@@ -1908,7 +2370,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 			stage.led_wall.show_title("CERTA RESPOSTA!", "%s GARANTIU %s" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#21c25e"))
 			narrator.play_sfx("correct")
 			chars.trigger_host_gesture("clapping", 2.5)
-			chars.trigger_contestant_reaction(active_idx, "cheering", 2.5)
+			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "cheering")), 2.5)
 			chars.trigger_all_vip_reaction(active_idx, "clapping", 2.5)
 			narrator.speak("%s %s %s garantiu %s!%s" % [cheer_line, exp_txt, p["name"], GameConfig.format_money(int(step["hit"])), bonus_speech], "BUIU", "celebrate")
 			await _wait_manual_advance("Próxima pergunta (%s)" % GameConfig.PRIZE_LADDER[ladder_idx + 1]["label"])
@@ -1928,6 +2390,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 		stage.set_mood("wrong")
 		narrator.set_bgm_mood("off")
 		cam_director.set_preset("hotseat_close")
+		cam_director.add_trauma(0.22)
 		stage.led_wall.show_title(
 			"TEMPO ESGOTADO!" if chosen_idx == -1 else "QUE PENA! ERROU!",
 			"CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])],
@@ -1987,7 +2450,7 @@ func _confirm_stop() -> void:
 	_style_button(no_btn, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
 	no_btn.pressed.connect(on_no)
 	row.add_child(no_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 
 func _execute_stop(amount: int) -> void:
@@ -2135,7 +2598,7 @@ func _open_universitarios() -> void:
 		narrator.speak("Palpites revelados no telão! %s. E agora, %s, vai confiar na galera?" % [", ".join(speech_parts), p["name"]], "BUIU", "hype")
 	)
 	modal_box.add_child(rev_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 
 func _open_cartas() -> void:
@@ -2216,7 +2679,7 @@ func _open_cartas() -> void:
 		crow.add_child(cbtn)
 
 	modal_box.add_child(res_lbl)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 
 func _use_skip() -> void:
@@ -2410,7 +2873,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 		_present_heist_question(tok)
 	)
 	modal_box.add_child(launch_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 
 func _present_heist_question(tok: int) -> void:
@@ -2520,7 +2983,8 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			stage.burst_confetti(true)
 			narrator.play_sfx("heist_steal")
 			cam_director.set_preset("duel")
-			chars.trigger_contestant_reaction(active_idx, "victory", 3.0)
+			cam_director.add_trauma(0.28)
+			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "victory")), 3.0)
 			chars.trigger_contestant_reaction(heist_target_idx, "defeated", 3.2)
 			stage.led_wall.show_title("COFRE ROUBADO!", "%s LEVOU %s DE %s!" % [p["name"], GameConfig.format_money(gain), victim["name"]], Color("#f59e0b"))
 			lbl_explanation_banner.text = "🦹 ASSALTO CONCLUÍDO! %s ganhou +%s (roubou %s de %s)! %s" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"], exp_txt]
@@ -2533,8 +2997,9 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			stage.set_mood("wrong")
 			narrator.play_sfx("wrong")
 			cam_director.set_preset("vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]})
+			cam_director.add_trauma(0.18)
 			chars.trigger_contestant_reaction(active_idx, "defeated", 2.8)
-			chars.trigger_contestant_reaction(heist_target_idx, "cheering", 3.0)
+			chars.trigger_contestant_reaction(heist_target_idx, str(victim.get("emote_id", "cheering")), 3.0)
 			stage.led_wall.show_title("ASSALTO FRACASSOU!", "%s DEFENDEU E GANHOU +R$ 25.000!" % victim["name"], Color("#ef4444"))
 			lbl_explanation_banner.text = "🛡️ FALHOU O ROUBO! Certa: %s) %s. %s ganhou +R$ 25.000 de defesa!" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), victim["name"]]
 			explanation_banner.visible = true
@@ -2740,7 +3205,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 		_begin_x1_match(tok)
 	)
 	modal_box.add_child(start_x1)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 
 func _begin_x1_match(tok: int) -> void:
@@ -2951,7 +3416,8 @@ func _finish_x1_duel(tok: int) -> void:
 	narrator.set_bgm_mood("studio")
 	narrator.play_sfx("heist_steal")
 	cam_director.set_preset("celebration")
-	chars.trigger_contestant_reaction(winner_idx, "victory", 3.6)
+	cam_director.add_trauma(0.36)
+	chars.trigger_contestant_reaction(winner_idx, str(winner.get("emote_id", "victory")), 3.6)
 	chars.trigger_contestant_reaction(loser_idx, "defeated", 3.6)
 	chars.trigger_host_gesture("cheering", 3.2)
 
@@ -2973,7 +3439,7 @@ func _finish_x1_duel(tok: int) -> void:
 	_style_button(cont_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	cont_btn.pressed.connect(_trigger_manual_advance)
 	modal_box.add_child(cont_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 	narrator.speak("Fim de papo no Duelo X1! %s venceu %s por %d a %d! Com a derrota, %s perdeu os pontos e zerou o cofre, enquanto %s faturou %s!" % [
 		winner["name"], loser["name"], max(x1_scores[0], x1_scores[1]), min(x1_scores[0], x1_scores[1]),
@@ -3098,7 +3564,7 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 		_open_finale_answer_modal(round_num, mult, tok)
 	)
 	modal_box.add_child(lock_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 	var wager_line := "Rodada %d do Tudo ou Nada! O tema é %s, nível %s! %s Façam suas apostas na mesa!" % [
 		round_num, cat_name, diff_tier, "Atenção: esta última rodada vale o dobro!" if mult == 2 else ""
@@ -3195,7 +3661,7 @@ func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 		_resolve_finale_round(round_num, mult, tok)
 	)
 	modal_box.add_child(rev_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 	var read_opts: Array[String] = [str(current_q["question"])]
 	for o_i in range(4):
@@ -3261,7 +3727,7 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 	_style_button(next_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	next_btn.pressed.connect(_trigger_manual_advance)
 	modal_box.add_child(next_btn)
-	modal_backdrop.visible = true
+	_show_modal_animated()
 
 	var win_speech := ("Acertaram a aposta: %s!" % ", ".join(winners)) if not winners.is_empty() else "Ninguém acertou essa! Os cofres tremeram!"
 	narrator.speak("A resposta certa é letra %s, %s! %s" % [GameConfig.LETTERS[ans], ans_txt, win_speech], "BUIU", "celebrate" if not winners.is_empty() else "normal")
@@ -3358,7 +3824,7 @@ func _show_final_podium() -> void:
 	back.pressed.connect(_show_title_screen)
 	row.add_child(back)
 
-	modal_backdrop.visible = true
+	_show_modal_animated()
 	narrator.speak("Fim de temporada no Show do Buiu! Quem levou a coroa e terminou com mais dinheiro no cofre foi %s, com %s! Palmas de pé do auditório!" % [champ["name"], GameConfig.format_money(int(champ["balance"]))], "BUIU", "celebrate")
 
 
@@ -3378,6 +3844,20 @@ func _add_modal_title(txt: String, col: Color, sz: int) -> void:
 	l.add_theme_font_size_override("font_size", sz)
 	l.add_theme_color_override("font_color", col)
 	modal_box.add_child(l)
+
+
+func _show_modal_animated() -> void:
+	modal_backdrop.visible = true
+	if modal_card != null:
+		modal_card.pivot_offset = modal_card.size * 0.5
+		modal_card.scale = Vector2(0.92, 0.92)
+		modal_card.modulate.a = 0.0
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(modal_card, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(modal_card, "modulate:a", 1.0, 0.16)
+	if narrator != null:
+		narrator.play_sfx("whoosh")
 
 
 func _close_modal() -> void:

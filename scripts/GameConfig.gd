@@ -171,6 +171,58 @@ const MINIGAMES := [
 
 const LETTERS := ["A", "B", "C", "D"]
 
+# =============================================================================
+# CATÁLOGO MODULAR DE SKINS & COSMÉTICOS (PRONTO PARA LOJA / DLC STEAM!)
+# =============================================================================
+const RARITY_COLORS := {
+	"COMUM": Color("#94a3b8"),
+	"RARO": Color("#38bdf8"),
+	"ÉPICO": Color("#c084fc"),
+	"LENDÁRIO": Color("#facc15"),
+}
+
+const HATS_CATALOG := [
+	{"id": "none", "name": "Sem Acessório", "rarity": "COMUM", "price_coins": 0, "icon": "✖️"},
+	{"id": "cap_flame", "name": "Boné Rubro-Negro", "rarity": "RARO", "price_coins": 400, "icon": "🧢"},
+	{"id": "party_cone", "name": "Chapéu Festa Neon", "rarity": "COMUM", "price_coins": 250, "icon": "🥳"},
+	{"id": "top_hat", "name": "Cartola Milionária", "rarity": "ÉPICO", "price_coins": 900, "icon": "🎩"},
+	{"id": "visor_cyber", "name": "Visor Cyber Neon", "rarity": "ÉPICO", "price_coins": 950, "icon": "🕶️"},
+	{"id": "wizard_hat", "name": "Chapéu Místico", "rarity": "ÉPICO", "price_coins": 1000, "icon": "🧙"},
+	{"id": "crown_mini", "name": "Coroa Real VIP", "rarity": "LENDÁRIO", "price_coins": 1800, "icon": "👑"},
+	{"id": "halo_gold", "name": "Auréola Dourada", "rarity": "LENDÁRIO", "price_coins": 2000, "icon": "😇"},
+]
+
+const AURAS_CATALOG := [
+	{"id": "none", "name": "Sem Aura", "rarity": "COMUM", "price_coins": 0, "color": Color("#64748b"), "icon": "✖️"},
+	{"id": "emerald_vip", "name": "Brilho Esmeralda", "rarity": "RARO", "price_coins": 500, "color": Color("#22c55e"), "icon": "💚"},
+	{"id": "neon_cyber", "name": "Pulso Cyber", "rarity": "ÉPICO", "price_coins": 1100, "color": Color("#06b6d4"), "icon": "⚡"},
+	{"id": "flames_aura", "name": "Chamas da Arena", "rarity": "ÉPICO", "price_coins": 1200, "color": Color("#f97316"), "icon": "🔥"},
+	{"id": "gold_ring", "name": "Aura Milionária", "rarity": "LENDÁRIO", "price_coins": 2200, "color": Color("#facc15"), "icon": "✨"},
+]
+
+const EMOTES_CATALOG := [
+	{"id": "victory", "name": "Vitória Épica", "rarity": "RARO", "price_coins": 400, "icon": "🏆"},
+	{"id": "cheering", "name": "Torcida Insana", "rarity": "COMUM", "price_coins": 200, "icon": "🎉"},
+	{"id": "two_hand_wave", "name": "Aceno VIP", "rarity": "COMUM", "price_coins": 150, "icon": "👋"},
+	{"id": "formal_bow", "name": "Reverência Gala", "rarity": "ÉPICO", "price_coins": 750, "icon": "🎩"},
+	{"id": "clapping", "name": "Aplauso Deboche", "rarity": "RARO", "price_coins": 450, "icon": "👏"},
+]
+
+const COLOR_THEMES_CATALOG := [
+	{"id": "sky", "name": "Azul Estúdio", "color": Color("#38bdf8")},
+	{"id": "gold", "name": "Ouro Real", "color": Color("#f59e0b")},
+	{"id": "pink", "name": "Rosa Neon", "color": Color("#ec4899")},
+	{"id": "violet", "name": "Roxo Místico", "color": Color("#a78bfa")},
+	{"id": "cyan", "name": "Ciano Cyber", "color": Color("#06b6d4")},
+	{"id": "emerald", "name": "Esmeralda VIP", "color": Color("#22c55e")},
+	{"id": "crimson", "name": "Rubro-Negro", "color": Color("#ef4444")},
+	{"id": "coral", "name": "Coral Show", "color": Color("#fb7185")},
+]
+
+
+static func get_rarity_color(rarity: String) -> Color:
+	return RARITY_COLORS.get(rarity, Color("#94a3b8"))
+
 
 static func get_avatar_path(avatar_id: String) -> String:
 	for a in AVATAR_CATALOG:

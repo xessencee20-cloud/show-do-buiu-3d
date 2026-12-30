@@ -950,6 +950,30 @@ func _build_studio_marquee() -> void:
 	add_child(back_vip)
 	back_vip.look_at(Vector3(0.0, 1.1, -4.85), Vector3.UP)
 
+	# Partículas atmosféricas douradas flutuando sob os holofotes volumétricos
+	var motes := CPUParticles3D.new()
+	motes.position = Vector3(0.0, 3.6, -0.5)
+	motes.amount = 75
+	motes.lifetime = 8.0
+	motes.preprocess = 4.0
+	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	motes.emission_box_extents = Vector3(8.5, 3.0, 6.5)
+	motes.direction = Vector3(0.0, 1.0, 0.0)
+	motes.spread = 180.0
+	motes.gravity = Vector3(0.0, 0.03, 0.0)
+	motes.initial_velocity_min = 0.04
+	motes.initial_velocity_max = 0.14
+	var mq := QuadMesh.new()
+	mq.size = Vector2(0.045, 0.045)
+	var mmat := StandardMaterial3D.new()
+	mmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mmat.albedo_color = Color(1.0, 0.94, 0.65, 0.45)
+	mq.material = mmat
+	motes.mesh = mq
+	add_child(motes)
+
 
 func burst_confetti(gold: bool = false) -> void:
 	_audience_cheer_timer = 3.5

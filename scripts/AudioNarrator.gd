@@ -285,6 +285,9 @@ func _build_sfx_and_bgm_banks() -> void:
 	_sfx_bank["wager_lock"] = _synth_chord([130.81, 196.0, 261.63], 0.65, 0.25)
 	_sfx_bank["minigame_fanfare"] = _synth_sequence([293.66, 369.99, 440.0, 587.33, 739.99, 880.0], 0.08, 0.35, 0.27)
 	_sfx_bank["crown_shift"] = _synth_sequence([659.25, 783.99, 987.77, 1318.5], 0.06, 0.22, 0.22)
+	_sfx_bank["ui_click"] = _synth_sequence([587.33], 0.02, 0.06, 0.14)
+	_sfx_bank["equip_skin"] = _synth_sequence([523.25, 659.25, 1046.5], 0.05, 0.18, 0.22)
+	_sfx_bank["whoosh"] = _synth_sequence([260.0, 420.0, 640.0], 0.04, 0.12, 0.14)
 
 	_bgm_bank["studio"] = _synth_studio_loop(4.0)
 	_bgm_bank["tension"] = _synth_heartbeat_loop(1.2)

@@ -287,7 +287,13 @@ func load_host(host_id: String = "julian-ashworth") -> void:
 	play_actor_anim(host_actor, "breathing_idle")
 
 
+var _locker_preview_idx: int = -1
+var _locker_preview_yaw: float = 0.0
+const LOCKER_SHOWCASE_POS := Vector3(1.05, StudioStage.DAIS_HEIGHT, 0.85)
+
+
 func load_contestants(players: Array) -> void:
+	_locker_preview_idx = -1
 	for c in contestants:
 		if c.has("container") and is_instance_valid(c["container"]):
 			c["container"].queue_free()
@@ -311,13 +317,17 @@ func load_contestants(players: Array) -> void:
 		rig["walk_seg"] = 0
 		rig["walk_anim"] = "happy_walk"
 		rig["reaction_timer"] = 0.0
+		rig["hat_node"] = null
+		rig["aura_node"] = null
 		play_actor_anim(rig, "breathing_idle")
 		contestants.append(rig)
+		apply_contestant_cosmetics(idx, str(p.get("hat_id", "none")), str(p.get("aura_id", "none")))
 
 
-func swap_contestant_avatar(idx: int, avatar_id: String) -> void:
+func swap_contestant_avatar(idx: int, avatar_id: String, hat_id: String = "none", aura_id: String = "none") -> void:
 	if idx < 0 or idx >= contestants.size():
 		return
+	var was_locker := (_locker_preview_idx == idx)
 	var model_path: String = GameConfig.get_avatar_path(avatar_id)
 	var old: Dictionary = contestants[idx]
 	if old.has("container") and is_instance_valid(old["container"]):
@@ -326,20 +336,332 @@ func swap_contestant_avatar(idx: int, avatar_id: String) -> void:
 	var rig := _prepare_rig(model_path, 1.44)
 	var chair: Dictionary = stage.vip_chairs[idx]
 	var container: Node3D = rig["container"]
-	container.position = chair["seat_anchor"]
-	container.rotation.y = float(chair["facing_rot_y"])
+	if was_locker:
+		container.position = LOCKER_SHOWCASE_POS
+		container.rotation.y = _locker_preview_yaw
+		rig["state"] = "locker_preview"
+		rig["sit_blend"] = 0.0
+		rig["sit_target"] = 0.0
+	else:
+		container.position = chair["seat_anchor"]
+		container.rotation.y = float(chair["facing_rot_y"])
+		rig["state"] = "seated_vip"
+		rig["sit_blend"] = 1.0
+		rig["sit_target"] = 1.0
 
 	rig["index"] = idx
-	rig["state"] = "seated_vip"
-	rig["sit_blend"] = 1.0
-	rig["sit_target"] = 1.0
 	rig["seat_surface_offset"] = float(chair["seat_height"]) - float(rig["bones"]["hips_height"]) + 0.05
 	rig["walk_path"] = []
 	rig["walk_seg"] = 0
 	rig["walk_anim"] = "happy_walk"
 	rig["reaction_timer"] = 0.0
+	rig["hat_node"] = null
+	rig["aura_node"] = null
 	play_actor_anim(rig, "breathing_idle")
 	contestants[idx] = rig
+	apply_contestant_cosmetics(idx, hat_id, aura_id)
+
+
+func apply_contestant_cosmetics(idx: int, hat_id: String, aura_id: String) -> void:
+	if idx < 0 or idx >= contestants.size():
+		return
+	var rig: Dictionary = contestants[idx]
+
+	# Remove cosméticos anteriores com segurança
+	if rig.get("hat_node") != null and is_instance_valid(rig["hat_node"]):
+		rig["hat_node"].queue_free()
+		rig["hat_node"] = null
+	if rig.get("aura_node") != null and is_instance_valid(rig["aura_node"]):
+		rig["aura_node"].queue_free()
+		rig["aura_node"] = null
+
+	# 1. Acessório 3D na Cabeça (BoneAttachment3D no osso Head do Mixamo!)
+	var skel: Skeleton3D = rig.get("skeleton", null)
+	var head_idx: int = int(rig["bones"].get("head", -1))
+	if hat_id != "none" and skel != null and head_idx >= 0:
+		var att := BoneAttachment3D.new()
+		att.bone_name = skel.get_bone_name(head_idx)
+		skel.add_child(att)
+		var prop := _build_hat_mesh(hat_id)
+		# Ajusta escala inversa da hierarquia para manter tamanho consistente em metros reais
+		var head_scale_y: float = maxf(0.15, skel.global_transform.basis.get_scale().y)
+		prop.scale = Vector3.ONE * (1.0 / head_scale_y)
+		att.add_child(prop)
+		rig["hat_node"] = att
+
+	# 2. Aura 3D no corpo/pés (anel luminoso giratório + partículas subindo!)
+	if aura_id != "none" and is_instance_valid(rig["container"]):
+		var aura := _build_aura_node(aura_id)
+		rig["container"].add_child(aura)
+		rig["aura_node"] = aura
+
+
+func _make_cosmetic_mat(col: Color, metallic: float = 0.25, rough: float = 0.35, emissive_energy: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metallic
+	m.roughness = rough
+	if emissive_energy > 0.0:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = emissive_energy
+	return m
+
+
+func _build_hat_mesh(hat_id: String) -> Node3D:
+	var root := Node3D.new()
+	match hat_id:
+		"top_hat":
+			var black := _make_cosmetic_mat(Color("#0f172a"), 0.2, 0.45)
+			var gold := _make_cosmetic_mat(Color("#facc15"), 0.92, 0.18, 0.45)
+			var brim := MeshInstance3D.new()
+			var bc := CylinderMesh.new()
+			bc.top_radius = 0.22
+			bc.bottom_radius = 0.22
+			bc.height = 0.028
+			brim.mesh = bc
+			brim.material_override = black
+			brim.position = Vector3(0.0, 0.25, 0.0)
+			root.add_child(brim)
+			var body := MeshInstance3D.new()
+			var tc := CylinderMesh.new()
+			tc.top_radius = 0.155
+			tc.bottom_radius = 0.135
+			tc.height = 0.24
+			body.mesh = tc
+			body.material_override = black
+			body.position = Vector3(0.0, 0.37, 0.0)
+			root.add_child(body)
+			var ribbon := MeshInstance3D.new()
+			var rc := CylinderMesh.new()
+			rc.top_radius = 0.142
+			rc.bottom_radius = 0.140
+			rc.height = 0.045
+			ribbon.mesh = rc
+			ribbon.material_override = gold
+			ribbon.position = Vector3(0.0, 0.29, 0.0)
+			root.add_child(ribbon)
+		"crown_mini":
+			var gold := _make_cosmetic_mat(Color("#facc15"), 0.96, 0.14, 0.75)
+			var gem := _make_cosmetic_mat(Color("#22c55e"), 0.5, 0.1, 2.2)
+			var band := MeshInstance3D.new()
+			var tor := TorusMesh.new()
+			tor.inner_radius = 0.115
+			tor.outer_radius = 0.155
+			band.mesh = tor
+			band.material_override = gold
+			band.position = Vector3(0.0, 0.26, 0.0)
+			root.add_child(band)
+			for i in range(5):
+				var ang := float(i) * TAU / 5.0
+				var sp := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.008
+				cm.bottom_radius = 0.038
+				cm.height = 0.13
+				sp.mesh = cm
+				sp.material_override = gold
+				sp.position = Vector3(sin(ang) * 0.13, 0.33, cos(ang) * 0.13)
+				root.add_child(sp)
+				var j := MeshInstance3D.new()
+				var sm := SphereMesh.new()
+				sm.radius = 0.022
+				sm.height = 0.044
+				j.mesh = sm
+				j.material_override = gem
+				j.position = Vector3(sin(ang) * 0.13, 0.40, cos(ang) * 0.13)
+				root.add_child(j)
+		"party_cone":
+			var cone_mat := _make_cosmetic_mat(Color("#ec4899"), 0.2, 0.3, 0.65)
+			var pom_mat := _make_cosmetic_mat(Color("#facc15"), 0.3, 0.3, 1.4)
+			var c := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.01
+			cm.bottom_radius = 0.14
+			cm.height = 0.30
+			c.mesh = cm
+			c.material_override = cone_mat
+			c.position = Vector3(0.0, 0.39, 0.0)
+			root.add_child(c)
+			var pom := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.045
+			sm.height = 0.09
+			pom.mesh = sm
+			pom.material_override = pom_mat
+			pom.position = Vector3(0.0, 0.54, 0.0)
+			root.add_child(pom)
+		"halo_gold":
+			var halo_mat := _make_cosmetic_mat(Color("#fde047"), 0.85, 0.1, 2.8)
+			var h := MeshInstance3D.new()
+			var tor := TorusMesh.new()
+			tor.inner_radius = 0.16
+			tor.outer_radius = 0.195
+			h.mesh = tor
+			h.material_override = halo_mat
+			h.position = Vector3(0.0, 0.42, 0.0)
+			root.add_child(h)
+		"visor_cyber":
+			var frame := _make_cosmetic_mat(Color("#0f172a"), 0.9, 0.2)
+			var lens := _make_cosmetic_mat(Color("#06b6d4"), 0.5, 0.1, 2.6)
+			var v := MeshInstance3D.new()
+			var vb := BoxMesh.new()
+			vb.size = Vector3(0.27, 0.085, 0.07)
+			v.mesh = vb
+			v.material_override = lens
+			v.position = Vector3(0.0, 0.12, 0.16)
+			root.add_child(v)
+			var f := MeshInstance3D.new()
+			var fb := BoxMesh.new()
+			fb.size = Vector3(0.29, 0.10, 0.05)
+			f.mesh = fb
+			f.material_override = frame
+			f.position = Vector3(0.0, 0.12, 0.145)
+			root.add_child(f)
+		"cap_flame":
+			var red := _make_cosmetic_mat(Color("#dc2626"), 0.2, 0.4, 0.3)
+			var blk := _make_cosmetic_mat(Color("#09090b"), 0.25, 0.35)
+			var dome := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.175
+			sm.height = 0.21
+			dome.mesh = sm
+			dome.material_override = red
+			dome.position = Vector3(0.0, 0.25, -0.01)
+			root.add_child(dome)
+			var stripe := MeshInstance3D.new()
+			var stc := CylinderMesh.new()
+			stc.top_radius = 0.176
+			stc.bottom_radius = 0.178
+			stc.height = 0.045
+			stripe.mesh = stc
+			stripe.material_override = blk
+			stripe.position = Vector3(0.0, 0.22, -0.01)
+			root.add_child(stripe)
+			var bill := MeshInstance3D.new()
+			var bb := BoxMesh.new()
+			bb.size = Vector3(0.24, 0.025, 0.18)
+			bill.mesh = bb
+			bill.material_override = blk
+			bill.position = Vector3(0.0, 0.20, 0.17)
+			bill.rotation.x = 0.14
+			root.add_child(bill)
+		"wizard_hat":
+			var purp := _make_cosmetic_mat(Color("#7c3aed"), 0.25, 0.35, 0.45)
+			var star := _make_cosmetic_mat(Color("#facc15"), 0.9, 0.15, 2.0)
+			var brim := MeshInstance3D.new()
+			var bc := CylinderMesh.new()
+			bc.top_radius = 0.27
+			bc.bottom_radius = 0.29
+			bc.height = 0.026
+			brim.mesh = bc
+			brim.material_override = purp
+			brim.position = Vector3(0.0, 0.25, 0.0)
+			root.add_child(brim)
+			var tip := MeshInstance3D.new()
+			var tc := CylinderMesh.new()
+			tc.top_radius = 0.015
+			tc.bottom_radius = 0.16
+			tc.height = 0.38
+			tip.mesh = tc
+			tip.material_override = purp
+			tip.position = Vector3(0.0, 0.43, -0.03)
+			tip.rotation.x = -0.22
+			root.add_child(tip)
+			var band := MeshInstance3D.new()
+			var rc := CylinderMesh.new()
+			rc.top_radius = 0.162
+			rc.bottom_radius = 0.168
+			rc.height = 0.04
+			band.mesh = rc
+			band.material_override = star
+			band.position = Vector3(0.0, 0.28, 0.0)
+			root.add_child(band)
+	return root
+
+
+func _build_aura_node(aura_id: String) -> Node3D:
+	var root := Node3D.new()
+	var col := Color("#facc15")
+	for a in GameConfig.AURAS_CATALOG:
+		if a["id"] == aura_id:
+			col = a["color"]
+			break
+
+	var ring := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 0.48
+	tor.outer_radius = 0.54
+	ring.mesh = tor
+	ring.material_override = _make_cosmetic_mat(col, 0.6, 0.15, 2.8)
+	ring.position = Vector3(0.0, 0.06, 0.0)
+	root.add_child(ring)
+
+	var cp := CPUParticles3D.new()
+	cp.position = Vector3(0.0, 0.12, 0.0)
+	cp.amount = 28
+	cp.lifetime = 1.6
+	cp.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	cp.emission_ring_radius = 0.46
+	cp.emission_ring_inner_radius = 0.34
+	cp.emission_ring_height = 0.1
+	cp.direction = Vector3(0.0, 1.0, 0.0)
+	cp.spread = 16.0
+	cp.gravity = Vector3(0.0, 0.35, 0.0)
+	cp.initial_velocity_min = 0.4
+	cp.initial_velocity_max = 0.95
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.065, 0.065)
+	var qmat := StandardMaterial3D.new()
+	qmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qmat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	qmat.albedo_color = col
+	quad.material = qmat
+	cp.mesh = quad
+	root.add_child(cp)
+	return root
+
+
+func enter_locker_preview(idx: int) -> void:
+	if idx < 0 or idx >= contestants.size():
+		return
+	if _locker_preview_idx >= 0 and _locker_preview_idx != idx:
+		exit_locker_preview()
+	_locker_preview_idx = idx
+	_locker_preview_yaw = -0.25
+	var actor: Dictionary = contestants[idx]
+	actor["state"] = "locker_preview"
+	actor["sit_target"] = 0.0
+	actor["sit_blend"] = 0.0
+	actor["walk_path"] = []
+	actor["container"].position = LOCKER_SHOWCASE_POS
+	actor["container"].rotation.y = _locker_preview_yaw
+	play_actor_anim(actor, "two_hand_wave", 0.2)
+	actor["reaction_timer"] = 2.0
+
+
+func rotate_locker_preview(delta_yaw: float) -> void:
+	if _locker_preview_idx < 0 or _locker_preview_idx >= contestants.size():
+		return
+	_locker_preview_yaw += delta_yaw
+	contestants[_locker_preview_idx]["container"].rotation.y = _locker_preview_yaw
+
+
+func exit_locker_preview() -> void:
+	if _locker_preview_idx < 0 or _locker_preview_idx >= contestants.size():
+		_locker_preview_idx = -1
+		return
+	var idx := _locker_preview_idx
+	_locker_preview_idx = -1
+	var actor: Dictionary = contestants[idx]
+	var chair: Dictionary = stage.vip_chairs[idx]
+	actor["state"] = "seated_vip"
+	actor["sit_target"] = 1.0
+	actor["sit_blend"] = 1.0
+	actor["container"].position = chair["seat_anchor"]
+	actor["container"].rotation.y = float(chair["facing_rot_y"])
+	actor["seat_surface_offset"] = float(chair["seat_height"]) - float(actor["bones"]["hips_height"]) + 0.05
+	play_actor_anim(actor, "breathing_idle", 0.2)
 
 
 func get_contestant_node(idx: int) -> Node3D:
@@ -420,7 +742,6 @@ func walk_contestant_to_hot_seat(idx: int) -> void:
 
 	var path: Array = [chair["stand_anchor"]]
 	if absf(seat_p.x) < 1.2 and seat_p.z < -3.5:
-		# Cadeira central traseira contorna o palco pela direita com elegância
 		path.append(Vector3(3.45, 0.04, -2.55))
 		path.append(Vector3(3.25, 0.04, 1.85))
 		path.append(Vector3(1.9, 0.04, 2.55))
@@ -469,6 +790,7 @@ func walk_contestant_back_to_vip(idx: int, happy: bool) -> void:
 
 
 func reset_all_to_vip() -> void:
+	_locker_preview_idx = -1
 	for idx in range(contestants.size()):
 		var actor: Dictionary = contestants[idx]
 		var chair: Dictionary = stage.vip_chairs[idx]

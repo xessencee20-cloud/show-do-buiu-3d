@@ -1,7 +1,7 @@
 extends SceneTree
 
-## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.1.0 (Edição Steam PC).
-## Testa os 4 Minigames completos (incluindo Duelo X1 10v10 + Morte Súbita + perda total de pontos),
+## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.2.0 (Edição Steam PC).
+## Testa os 4 Minigames completos, Vestiário 3D / Skins (BoneAttachment3D + Auras),
 ## auditoria das 1.237 perguntas, 12 modelos 3D, caminhada completa no palco, Coroa 3D, voz HD e coroutines!
 
 var passed: int = 0
@@ -18,7 +18,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 
 func _init() -> void:
-	print("=== SHOW DO BUIU 3D v3.1.0 — SUÍTE PROFUNDA DE TESTES ===")
+	print("=== SHOW DO BUIU 3D v3.2.0 — SUÍTE PROFUNDA DE TESTES ===")
 	var packed: PackedScene = load("res://scenes/Main.tscn")
 	_assert(packed != null, "Main.tscn carrega corretamente")
 
@@ -338,12 +338,77 @@ func _init() -> void:
 	await process_frame
 	_assert(main.phase == "podium" and main.modal_backdrop.visible, "Grande Pódio Final exibido com Rei do X1, Maior Ladrão, Melhor Universitário e Rei do All-In")
 
-	# Guarda de retorno ao Menu no meio de qualquer fase
+	# -------------------------------------------------------------------------
+	# 7. VESTIÁRIO 3D, SKINS, CHAPÉUS 3D (BoneAttachment3D), AURAS E PERSISTÊNCIA (v3.2.0)
+	# -------------------------------------------------------------------------
+	_assert(
+		GameConfig.HATS_CATALOG.size() == 8
+		and GameConfig.AURAS_CATALOG.size() == 5
+		and GameConfig.EMOTES_CATALOG.size() == 5
+		and GameConfig.COLOR_THEMES_CATALOG.size() == 8,
+		"Catálogo modular de skins completo: 8 chapéus, 5 auras, 5 emotes e 8 cores neon"
+	)
+
+	main._open_lobby_editor()
+	await process_frame
+	_assert(
+		main.phase == "lobby" and main.lobby_root.visible and main.cam_director.preset_name == "locker_showcase",
+		"Vestiário 3D abre com câmera showroom close-up e painel glassmorphic"
+	)
+	_assert(
+		main.chars.contestants[0]["state"] == "locker_preview",
+		"Personagem selecionado (Buiu) fica em pé no pedestal 3D do Vestiário"
+	)
+
+	# Testa rotação 360° e troca de chapéu/aura 3D ao vivo
+	var yaw_before: float = main.chars.contestants[0]["container"].rotation.y
+	main.chars.rotate_locker_preview(1.1)
+	_assert(absf(main.chars.contestants[0]["container"].rotation.y - (yaw_before + 1.1)) < 0.01, "Rotação 360° gira o boneco 3D ao vivo")
+
+	main.players[0]["hat_id"] = "crown_mini"
+	main.players[0]["aura_id"] = "gold_ring"
+	main.players[0]["emote_id"] = "formal_bow"
+	main.chars.apply_contestant_cosmetics(0, "crown_mini", "gold_ring")
+	await process_frame
+	var hat_node: Variant = main.chars.contestants[0].get("hat_node", null)
+	var aura_node: Variant = main.chars.contestants[0].get("aura_node", null)
+	_assert(hat_node is BoneAttachment3D and aura_node != null, "Chapéu 3D (BoneAttachment3D no osso Head) e Aura 3D de partículas acoplados corretamente")
+
+	# Troca para a aba de outro amigo (Nynxy idx=4) e verifica retorno automático do anterior à cadeira VIP
+	main._select_locker_player(4)
+	await process_frame
+	_assert(
+		main.chars.contestants[0]["state"] == "seated_vip" and main.chars.contestants[4]["state"] == "locker_preview",
+		"Trocar de amigo no Vestiário devolve Buiu à cadeira VIP e coloca Nynxy no pedestal 3D"
+	)
+
+	# Testa persistência completa das skins (hat_id, aura_id, emote_id, color_hex)
+	main._save_settings()
+	var cfg_check := ConfigFile.new()
+	var cfg_err := cfg_check.load(main.SETTINGS_PATH)
+	_assert(
+		cfg_err == OK
+		and str(cfg_check.get_value("player_0", "hat_id", "")) == "crown_mini"
+		and str(cfg_check.get_value("player_0", "aura_id", "")) == "gold_ring"
+		and str(cfg_check.get_value("player_0", "emote_id", "")) == "formal_bow",
+		"ConfigFile persiste hat_id, aura_id e emote_id dos jogadores entre sessões"
+	)
+
+	# Testa Camera Trauma punch e retorno limpo do Vestiário ao Menu Principal
+	main.cam_director.add_trauma(0.5)
+	_assert(main.cam_director.trauma >= 0.49, "Camera Trauma (screen-shake punch) ativado corretamente")
 	var tok_before: int = main._session_token
 	main._show_title_screen()
 	await process_frame
-	_assert(main._session_token == tok_before + 1 and main.phase == "title" and main.title_screen.visible and not main.modal_backdrop.visible,
-		"Retorno ao Menu Principal limpa todos os modais e cancela coroutines pendentes")
+	_assert(
+		main._session_token == tok_before + 1
+		and main.phase == "title"
+		and main.title_screen.visible
+		and not main.lobby_root.visible
+		and not main.modal_backdrop.visible
+		and main.chars.contestants[4]["state"] == "seated_vip",
+		"Retorno do Vestiário ao Menu Principal devolve todos às cadeiras VIP e limpa modais"
+	)
 
 	main.queue_free()
 	await process_frame
