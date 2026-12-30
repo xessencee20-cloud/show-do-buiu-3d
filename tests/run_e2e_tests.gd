@@ -1,10 +1,8 @@
 extends SceneTree
 
-## Suíte automatizada de testes End-to-End do SHOW DO BUIU 3D v3.0.0 (Edição Steam PC).
-## Verifica: Tela Inicial Steam, 7 participantes oficiais (Buiu, Windust, Essency, Juju, Nynxy, Remix, Fainho),
-## 1.237 perguntas em 4 níveis progressivos (Fácil -> Média -> Difícil -> Milhão), 7 cadeiras VIP + pose sentada 90°,
-## Coroa 3D do líder, Minigame 1 (6 Universitários + 20% bônus), Minigame 2 (Roubo do Cofre + Defesa),
-## Minigame 3 (Tudo ou Nada 2x + Crédito de Virada), Grande Pódio e guarda de retorno ao Menu!
+## Suíte Profunda de Testes E2E & Integridade do SHOW DO BUIU 3D v3.1.0 (Edição Steam PC).
+## Testa os 4 Minigames completos (incluindo Duelo X1 10v10 + Morte Súbita + perda total de pontos),
+## auditoria das 1.237 perguntas, 12 modelos 3D, caminhada completa no palco, Coroa 3D, voz HD e coroutines!
 
 var passed: int = 0
 var failed: int = 0
@@ -20,7 +18,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 
 func _init() -> void:
-	print("=== SHOW DO BUIU 3D v3.0.0 — SUÍTE DE TESTES AUTOMATIZADOS ===")
+	print("=== SHOW DO BUIU 3D v3.1.0 — SUÍTE PROFUNDA DE TESTES ===")
 	var packed: PackedScene = load("res://scenes/Main.tscn")
 	_assert(packed != null, "Main.tscn carrega corretamente")
 
@@ -31,31 +29,61 @@ func _init() -> void:
 
 	main.narrator.set_muted(true)
 
-	# 1. Tela inicial Steam + 7 participantes oficiais + banco 4 níveis
-	_assert(main.phase == "title" and main.title_screen.visible, "Tela inicial estilo Steam PC ativa ao abrir")
-	_assert(main.players.size() == 7, "Exatamente 7 participantes oficiais carregados")
+	# -------------------------------------------------------------------------
+	# 1. AUDITORIA COMPLETA DO BANCO DE PERGUNTAS (1.237 PERGUNTAS)
+	# -------------------------------------------------------------------------
+	_assert(main.questions.size() >= 1230, "Banco carregado com %d perguntas PT-BR" % main.questions.size())
+	var q_valid := true
+	var seen_texts := {}
+	var dup_count := 0
+	var robotic_artifacts := 0
+	var diff_counts := {"Fácil": 0, "Média": 0, "Difícil": 0, "Milhão": 0}
+	for q in main.questions:
+		var qt: String = str(q.get("question", "")).strip_edges()
+		var opts: Array = q.get("options", [])
+		var ans: int = int(q.get("answer", -1))
+		var df: String = str(q.get("difficulty", ""))
+		if qt.is_empty() or opts.size() != 4 or ans < 0 or ans > 3:
+			q_valid = false
+		if qt.contains("(a)") or qt.contains("(s)"):
+			robotic_artifacts += 1
+		var norm := qt.to_lower()
+		if seen_texts.has(norm):
+			dup_count += 1
+		seen_texts[norm] = true
+		if diff_counts.has(df):
+			diff_counts[df] += 1
+	_assert(q_valid and dup_count == 0, "Todas as %d perguntas válidas (4 opções, índice 0..3, 0 duplicadas)" % main.questions.size())
+	_assert(robotic_artifacts == 0, "Zero artefatos robóticos '(a)'/'(s)' no banco de perguntas")
+	_assert(diff_counts["Fácil"] >= 500 and diff_counts["Média"] >= 250 and diff_counts["Difícil"] >= 150 and diff_counts["Milhão"] >= 40,
+		"4 níveis bem distribuídos: Fácil=%d Média=%d Difícil=%d Milhão=%d" % [diff_counts["Fácil"], diff_counts["Média"], diff_counts["Difícil"], diff_counts["Milhão"]])
+
+	# -------------------------------------------------------------------------
+	# 2. TELA INICIAL STEAM, 7 AMIGOS OFICIAIS E AUDITORIA 3D (3 HOSTS + 9 AVATARES)
+	# -------------------------------------------------------------------------
+	_assert(main.phase == "title" and main.title_screen.visible, "Tela Inicial Steam ativa no arranque")
+	_assert(GameConfig.MINIGAMES.size() == 4, "Temporada configurada com 4 Minigames em dinheiro")
 	var expected_names := ["Buiu", "Windust", "Essency", "Juju", "Nynxy", "Remix", "Fainho"]
-	var names_ok := true
-	for i in range(7):
+	var names_ok: bool = (main.players.size() == 7)
+	for i in range(min(7, main.players.size())):
 		if main.players[i]["name"] != expected_names[i]:
 			names_ok = false
-	_assert(names_ok, "Nomes oficiais corretos: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho")
+	_assert(names_ok, "7 participantes oficiais corretos: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho")
 
-	_assert(main.questions.size() >= 1230, "Banco expandido carregado (%d perguntas PT-BR)" % main.questions.size())
-	var q_facil: Dictionary = main._draw_question("Fácil")
-	var q_media: Dictionary = main._draw_question("Média")
-	var q_dificil: Dictionary = main._draw_question("Difícil")
-	var q_milhao: Dictionary = main._draw_question("Milhão")
-	_assert(q_facil["difficulty"] == "Fácil" and q_media["difficulty"] == "Média" and q_dificil["difficulty"] == "Difícil" and q_milhao["difficulty"] == "Milhão", "Progressão real de 4 níveis (Fácil -> Média -> Difícil -> Milhão) funcionando")
-	_assert(not str(q_facil["question"]).contains("(a)") and not str(q_dificil["question"]).contains("(a)"), "Texto das perguntas limpo de artefatos robóticos '(a)'")
+	# Testa carregamento de todos os 3 apresentadores 3D
+	var all_hosts_ok := true
+	for hdef in GameConfig.HOSTS:
+		main.chars.load_host(hdef["id"])
+		await process_frame
+		var hap: AnimationPlayer = main.chars.host_actor.get("anim_player", null)
+		if hap == null or hap.get_animation_list().size() != 10:
+			all_hosts_ok = false
+	main.chars.load_host("julian-ashworth")
+	await process_frame
+	_assert(all_hosts_ok, "Todos os 3 apresentadores 3D carregam com as 10 animações Mixamo")
 
-	# 2. Personagens 3D, 7 cadeiras VIP, escala real, 10 animações Mixamo e pose sentada 90°
-	var h: Dictionary = main.chars.host_actor
-	var h_ap: AnimationPlayer = h["anim_player"]
-	_assert(h_ap.get_animation_list().size() == 10, "Apresentador 3D possui todas as 10 animações Mixamo")
-	_assert(main.stage.vip_chairs.size() == 7 and main.chars.contestants.size() == 7, "7 cadeiras VIP e 7 bonecos 3D instanciados")
-
-	var all_seated_ok := true
+	# Pose sentada real 90° nas 7 cadeiras VIP
+	var all_seated_ok: bool = (main.stage.vip_chairs.size() == 7 and main.chars.contestants.size() == 7)
 	for c in main.chars.contestants:
 		var skel: Skeleton3D = c["skeleton"]
 		var b: Dictionary = c["bones"]
@@ -64,101 +92,250 @@ func _init() -> void:
 		var seat_top: float = main.stage.vip_chairs[c["index"]]["seat_anchor"].y + main.stage.VIP_CHAIR_HEIGHT
 		if absf(hips_y - (seat_top + 0.04)) > 0.14 or absf(knee_y - hips_y) > 0.14:
 			all_seated_ok = false
-	_assert(all_seated_ok, "Todos os 7 participantes sentados corretamente sobre as cadeiras VIP (joelhos 90°)")
+	_assert(all_seated_ok, "Todos os 7 bonecos sentados corretamente nas 7 cadeiras VIP (joelhos 90°)")
 
-	# Testa troca para avatar extra do catálogo de 9 avatares (Rafaela)
+	# Troca dos avatares extras (Rafaela e Pia)
 	main.chars.swap_contestant_avatar(4, "rafaela-iglesias")
+	main.chars.swap_contestant_avatar(5, "pia-barbarigo")
 	await process_frame
-	_assert(main.chars.contestants[4]["skeleton"] != null, "Troca de avatar extra do catálogo (9 avatares Storybook 3D) funciona")
+	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[5]["skeleton"] != null, "Avatares extras (Rafaela e Pia) carregam sem erros")
 
-	# 3. Vozes HD verificadas + migração automática de vozes antigas mortas
-	main.narrator.set_voice("pt-BR-FabioNeural")
-	_assert(main.narrator.voice_id == "pt-BR-ThalitaMultilingualNeural", "Voz morta (Fabio) migra automaticamente para Thalita HD (zero fallback robótico)")
+	# Simulação física da caminhada da Cadeira Central #4 (Juju) até a Cadeira Quente e volta!
+	main.chars.walk_contestant_to_hot_seat(3)
+	for _step in range(180):
+		main.chars._process(0.08)
+		if main.chars.contestants[3]["state"] == "seated_hotseat":
+			break
+	var walked_in_ok: bool = (main.chars.contestants[3]["state"] == "seated_hotseat")
+	main.chars.walk_contestant_back_to_vip(3, true)
+	for _step in range(180):
+		main.chars._process(0.08)
+		if main.chars.contestants[3]["state"] == "seated_vip":
+			break
+	var walked_out_ok: bool = (main.chars.contestants[3]["state"] == "seated_vip")
+	_assert(walked_in_ok and walked_out_ok, "Caminhada 3D da cadeira central traseira (#4 Juju) contorna o palco e volta sem travar")
 
-	# 4. MINIGAME 1: Show do Buiu — Progressão + 6 Universitários (20% bônus) + Confirmação + Coroa 3D
+	# Migração automática de vozes mortas para Thalita HD
+	main.narrator.set_voice("pt-BR-HumbertoNeural")
+	_assert(main.narrator.voice_id == "pt-BR-ThalitaMultilingualNeural", "Voz desativada migra automaticamente para Thalita HD")
+
+	# -------------------------------------------------------------------------
+	# 3. MINIGAME 1: SHOW DO BUIU (PROGRESSÃO + 6 UNIVERSITÁRIOS + CARTAS + PULO + PARAR)
+	# -------------------------------------------------------------------------
 	main.title_screen.visible = false
 	main.active_idx = 0
-	main.ladder_idx = 4 # R$ 150.000 (Nível Difícil! Bônus 20% = R$ 30.000!)
+	var ladder_tiers_ok := true
+	for rung_i in range(GameConfig.PRIZE_LADDER.size()):
+		var expected_diff: String = GameConfig.PRIZE_LADDER[rung_i]["difficulty"]
+		var q_r: Dictionary = main._draw_question(expected_diff)
+		if q_r["difficulty"] != expected_diff:
+			ladder_tiers_ok = false
+	_assert(ladder_tiers_ok, "Minigame 1: todos os 7 degraus puxam a dificuldade exata (Fácil->Média->Difícil->Milhão)")
+
+	main.ladder_idx = 4 # R$ 150.000 (Difícil, bônus 20% = R$ 30.000!)
 	main._present_current_question(main._session_token)
 	await process_frame
-	_assert(main.phase == "question" and main.current_q["difficulty"] == "Difícil", "Minigame 1 degrau 5 (R$ 150 mil) puxa pergunta nível Difícil")
-
 	var ans1: int = int(main.current_q["answer"])
 	main.univ_votes.clear()
 	for idx in range(1, 7):
 		main.univ_votes.append({"player_idx": idx, "opt_idx": ans1})
 	main.players[0]["used_univ"] = true
 	main._render_question_hud()
-	_assert(main.univ_banner.visible, "Banner dos 6 amigos Universitários visível")
+	_assert(main.univ_banner.visible, "Minigame 1: banner dos 6 Universitários VIP visível")
 
 	main._on_option_clicked(ans1)
 	await process_frame
-	_assert(main.phase == "confirm" and main.modal_backdrop.visible, "Confirmação oficial 'Posso perguntar? Você tem certeza?' ativa")
+	_assert(main.phase == "confirm" and main.modal_backdrop.visible, "Minigame 1: confirmação 'Posso perguntar? Você tem certeza?' aberta")
 	main._close_modal()
 	main._resolve_answer(ans1)
 	await process_frame
-	_assert(int(main.players[1]["balance"]) == 30000 and int(main.players[6]["balance"]) == 30000, "Todos os 6 amigos VIP receberam bônus de 20% (+R$ 30.000)")
-	_assert(main.stage._leader_crown.visible, "Coroa dourada 3D acendeu automaticamente sobre o líder em dinheiro")
+	_assert(int(main.players[1]["balance"]) == 30000 and int(main.players[6]["balance"]) == 30000, "Minigame 1: todos os 6 amigos VIP ganharam bônus de 20% (+R$ 30.000)")
+	_assert(main.stage._leader_crown.visible, "Coroa dourada 3D acesa sobre o líder em dinheiro")
 
-	# 5. MINIGAME 2: Roubo do Cofre (Assalto + Defesa)
+	# Pulo com trava de duplo clique + Parar
+	main._show_title_screen()
+	await process_frame
+	main.title_screen.visible = false
+	main.active_idx = 0
+	main.ladder_idx = 3 # Parar = R$ 20.000
+	main.players[0]["skips_left"] = 2
+	main._present_current_question(main._session_token)
+	await process_frame
+	main._use_skip()
+	_assert(main.phase == "transition" and int(main.players[0]["skips_left"]) == 1, "Minigame 1: Pulo bloqueia duplo clique e decrementa")
+	main._show_title_screen()
+	await process_frame
+	main.active_idx = 0
+	main._execute_stop(20000)
+	await process_frame
+	_assert(int(main.players[0]["balance"]) == 20000, "Minigame 1: Parar creditou R$ 20.000 no cofre")
+
+	# -------------------------------------------------------------------------
+	# 4. MINIGAME 2: ROUBO DO COFRE (SEGURO + ASSALTO + DEFESA)
+	# -------------------------------------------------------------------------
 	main._show_title_screen()
 	await process_frame
 	main._reset_match()
 	main.players[0]["balance"] = 100000 # Buiu
-	main.players[1]["balance"] = 120000 # Windust (vítima)
+	main.players[1]["balance"] = 120000 # Windust
 	main.active_idx = 0
 	main.heist_turn_idx = 0
 	main.heist_category = "Games"
 	main.heist_target_idx = 1
 	main._present_heist_question(main._session_token)
 	await process_frame
-	_assert(main.phase == "heist_question" and main.game_hud.visible, "Minigame 2 (Roubo do Cofre) apresenta pergunta na categoria escolhida")
-
-	var h_ans: int = int(main.current_q["answer"])
-	main._resolve_heist_answer(h_ans)
+	main._resolve_heist_answer(int(main.current_q["answer"]))
 	await process_frame
-	_assert(int(main.players[0]["balance"]) == 150000 and int(main.players[1]["balance"]) == 70000 and int(main.players[0]["steals_count"]) == 1, "Roubo bem-sucedido transferiu R$ 50.000 de Windust para Buiu!")
+	_assert(int(main.players[0]["balance"]) == 150000 and int(main.players[1]["balance"]) == 70000 and int(main.players[0]["steals_count"]) == 1,
+		"Minigame 2: Assalto ao cofre transferiu R$ 50.000 de Windust para Buiu")
 
-	# Testa falha no roubo -> vítima ganha +R$ 25.000 de defesa!
 	main._show_title_screen()
 	await process_frame
 	main.active_idx = 2
 	main.heist_turn_idx = 2
-	main.heist_category = "Ciência"
-	main.heist_target_idx = 1 # Windust estava com 70.000
+	main.heist_category = "História"
+	main.heist_target_idx = 1 # Windust (70k)
 	main._present_heist_question(main._session_token)
 	await process_frame
-	var wrong_opt: int = (int(main.current_q["answer"]) + 1) % 4
-	main._resolve_heist_answer(wrong_opt)
+	main._resolve_heist_answer((int(main.current_q["answer"]) + 1) % 4)
 	await process_frame
-	_assert(int(main.players[1]["balance"]) == 95000, "Falha no roubo deu +R$ 25.000 de bônus de defesa para Windust")
+	_assert(int(main.players[1]["balance"]) == 95000, "Minigame 2: Defesa do cofre deu +R$ 25.000 para Windust")
 
-	# 6. MINIGAME 3: Grande Final Tudo ou Nada (Rodada 3 DOBRO 2x + Crédito de Virada)
 	main._show_title_screen()
 	await process_frame
-	main.players[0]["balance"] = 150000 # Buiu
-	main.players[6]["balance"] = 0      # Fainho zerado -> deve receber crédito de R$ 40.000 para apostar!
+	main.active_idx = 3
+	main.heist_turn_idx = 3
+	main.heist_category = "Ciência"
+	main.heist_target_idx = -1 # Jogada segura (+R$ 60.000)
+	main._present_heist_question(main._session_token)
+	await process_frame
+	main._resolve_heist_answer(int(main.current_q["answer"]))
+	await process_frame
+	_assert(int(main.players[3]["balance"]) == 60000, "Minigame 2: Jogada segura creditou +R$ 60.000 para Juju")
+
+	# -------------------------------------------------------------------------
+	# 5. MINIGAME 3: DUELO X1 MATA-MATA (10 PERGUNTAS CADA + MORTE SÚBITA + ZERA PERDEDOR!)
+	# -------------------------------------------------------------------------
+	main._show_title_screen()
+	await process_frame
+	main._reset_match()
+	main.players[0]["balance"] = 180000 # Buiu (Desafiante)
+	main.players[1]["balance"] = 220000 # Windust (Adversário)
+	main.x1_turn_idx = 0
+	main.x1_challenger_idx = 0
+	main.x1_opponent_idx = 1
+	main.x1_questions_per_player = 10
+
+	# Testa abertura do modal de escolha de adversário (padrão 10 perguntas cada)
+	main._open_x1_setup_modal(main.players[0], main._session_token)
+	await process_frame
+	_assert(main.modal_backdrop.visible and main.x1_questions_per_player == 10, "Minigame 3 (Duelo X1): modal de escolha de adversário abre com padrão 10 perguntas cada")
+	main._close_modal()
+
+	# Simula X1 completo de 10 perguntas pra cada (20 perguntas alternadas: Buiu 8 x 5 Windust)
+	main.x1_scores = [0, 0]
+	main.x1_answered = [0, 0]
+	main.x1_active_slot = 0
+	main.x1_sudden_death = false
+	var x1_q_ids := {}
+	var x1_q10_was_milhao := false
+	main._present_x1_question(main._session_token)
+	await process_frame
+	for step_i in range(20):
+		var slot: int = main.x1_active_slot
+		var q_num_cur: int = main.x1_answered[slot] + 1
+		x1_q_ids[main.current_q["id"]] = true
+		if q_num_cur == 10 and main.current_q["difficulty"] == "Milhão":
+			x1_q10_was_milhao = true
+		var correct_a: int = int(main.current_q["answer"])
+		var wrong_a: int = (correct_a + 1) % 4
+		# Buiu (slot 0) acerta 8/10; Windust (slot 1) acerta 5/10
+		var should_hit: bool = (q_num_cur <= 8) if slot == 0 else (q_num_cur <= 5)
+		main._resolve_x1_answer(correct_a if should_hit else wrong_a)
+		await process_frame
+		main._trigger_manual_advance()
+		await process_frame
+		await process_frame
+
+	_assert(x1_q_ids.size() == 20, "Minigame 3 (Duelo X1): 20 perguntas únicas sorteadas (10 pra cada 1, zero repetição)")
+	_assert(x1_q10_was_milhao, "Minigame 3 (Duelo X1): 10ª pergunta atinge nível Milhão")
+	_assert(main.x1_scores[0] == 8 and main.x1_scores[1] == 5, "Minigame 3 (Duelo X1): placar exato Buiu 8 x 5 Windust")
+	_assert(int(main.players[1]["balance"]) == 0, "Minigame 3 (Duelo X1): perdedor Windust perdeu TODOS os pontos (R$ 220.000 -> R$ 0)")
+	_assert(int(main.players[0]["balance"]) == 400000 and int(main.players[0]["x1_wins"]) == 1,
+		"Minigame 3 (Duelo X1): vencedor Buiu levou os R$ 220.000 (total R$ 400.000) e 1 vitória X1")
+
+	# Testa EMPATE 10x10 -> MORTE SÚBITA + Vitória do ADVERSÁRIO (desafiante perde tudo!)
+	main._show_title_screen()
+	await process_frame
+	main.players[2]["balance"] = 140000 # Essency (Desafiante)
+	main.players[3]["balance"] = 50000  # Juju (Adversário)
+	main.x1_turn_idx = 2
+	main.x1_challenger_idx = 2
+	main.x1_opponent_idx = 3
+	main.x1_questions_per_player = 10
+	main.x1_scores = [9, 9]
+	main.x1_answered = [9, 9]
+	main.x1_active_slot = 0
+	main.x1_sudden_death = false
+	main._present_x1_question(main._session_token)
+	await process_frame
+	# Ambos acertam a 10ª -> 10x10 -> deve disparar Morte Súbita!
+	main._resolve_x1_answer(int(main.current_q["answer"])) # Essency faz 10
+	await process_frame
+	main._trigger_manual_advance()
+	await process_frame
+	await process_frame
+	main._resolve_x1_answer(int(main.current_q["answer"])) # Juju faz 10 -> EMPATE!
+	await process_frame
+	main._trigger_manual_advance()
+	await process_frame
+	await process_frame
+	_assert(main.x1_sudden_death == true and main.phase == "x1_question", "Minigame 3 (Duelo X1): empate 10x10 ativou Morte Súbita automaticamente")
+
+	# Na Morte Súbita: Essency erra, Juju (Adversário) acerta -> Juju vence e Essency zera!
+	main._resolve_x1_answer((int(main.current_q["answer"]) + 1) % 4) # Essency erra
+	await process_frame
+	main._trigger_manual_advance()
+	await process_frame
+	await process_frame
+	main._resolve_x1_answer(int(main.current_q["answer"])) # Juju acerta (11 x 10)!
+	await process_frame
+	main._trigger_manual_advance()
+	await process_frame
+	await process_frame
+	_assert(int(main.players[2]["balance"]) == 0, "Minigame 3 (Morte Súbita): desafiante derrotada Essency perdeu todos os pontos (R$ 0)")
+	_assert(int(main.players[3]["balance"]) == 190000 and int(main.players[3]["x1_wins"]) == 1,
+		"Minigame 3 (Morte Súbita): adversária Juju venceu 11x10 e levou R$ 140.000 de Essency (total R$ 190.000)")
+
+	# -------------------------------------------------------------------------
+	# 6. MINIGAME 4: GRANDE FINAL TUDO OU NADA (CRÉDITO DE VIRADA + DOBRO 2x) + PÓDIO
+	# -------------------------------------------------------------------------
+	main._show_title_screen()
+	await process_frame
+	# Windust está zerado (perdeu o X1!) -> deve poder apostar R$ 40.000 de crédito de virada na final!
 	main.current_q = main._draw_question("Milhão")
 	var f_ans: int = int(main.current_q["answer"])
 	main.finale_wagers.clear()
 	main.finale_answers.clear()
 	for i in range(7):
-		main.finale_wagers[i] = 40000 if i == 6 else 50000
-		main.finale_answers[i] = f_ans if (i == 0 or i == 6) else ((f_ans + 1) % 4)
+		main.finale_wagers[i] = 40000 if int(main.players[i]["balance"]) == 0 else 50000
+		main.finale_answers[i] = f_ans if (i == 0 or i == 1) else ((f_ans + 1) % 4)
 	main._resolve_finale_round(3, 2, main._session_token)
 	await process_frame
-	_assert(int(main.players[0]["balance"]) == 250000, "Minigame 3 Rodada 3 (2x) somou +R$ 100.000 para Buiu (aposta 50k x2)")
-	_assert(int(main.players[6]["balance"]) == 80000, "Minigame 3 deu crédito de virada para Fainho zerado (+R$ 80.000 em 2x)")
+	_assert(int(main.players[1]["balance"]) == 80000, "Minigame 4: Windust zerado no X1 deu virada com crédito (+R$ 80.000 em 2x)")
+	_assert(int(main.players[0]["balance"]) == 500000, "Minigame 4: Buiu acertou aposta 50k em dobro (+R$ 100.000 -> R$ 500.000)")
 
-	# 7. Grande Pódio Final + Guarda de retorno ao Menu
+	# Grande Pódio Final com todos os 4 prêmios especiais
 	main._show_final_podium()
 	await process_frame
-	_assert(main.phase == "podium" and main.modal_backdrop.visible, "Grande Pódio Final da Temporada exibido com prêmios estilo Brain Show")
+	_assert(main.phase == "podium" and main.modal_backdrop.visible, "Grande Pódio Final exibido com Rei do X1, Maior Ladrão, Melhor Universitário e Rei do All-In")
 
+	# Guarda de retorno ao Menu no meio de qualquer fase
 	var tok_before: int = main._session_token
 	main._show_title_screen()
 	await process_frame
-	_assert(main._session_token == tok_before + 1 and main.phase == "title" and main.title_screen.visible and not main.modal_backdrop.visible, "Retorno ao Menu Principal cancela coroutines e limpa HUD/Modais")
+	_assert(main._session_token == tok_before + 1 and main.phase == "title" and main.title_screen.visible and not main.modal_backdrop.visible,
+		"Retorno ao Menu Principal limpa todos os modais e cancela coroutines pendentes")
 
 	main.queue_free()
 	await process_frame

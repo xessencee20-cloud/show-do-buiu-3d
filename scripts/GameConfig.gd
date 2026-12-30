@@ -139,8 +139,15 @@ const MINIGAMES := [
 		"accent": Color("#f59e0b"),
 	},
 	{
-		"id": "tudo_ou_nada",
+		"id": "duelo_x1",
 		"index": 3,
+		"name": "Duelo X1: Mata-Mata",
+		"subtitle": "Cada um escolhe um adversário e tira X1 com 10 perguntas cada — quem perder zera o cofre!",
+		"accent": Color("#ef4444"),
+	},
+	{
+		"id": "tudo_ou_nada",
+		"index": 4,
 		"name": "Grande Final: Tudo ou Nada",
 		"subtitle": "3 rodadas de aposta secreta (até ALL-IN 100%) — Rodada final vale DOBRO!",
 		"accent": Color("#ec4899"),

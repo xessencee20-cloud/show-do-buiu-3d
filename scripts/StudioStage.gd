@@ -18,6 +18,7 @@ const MOODS := {
 	"wrong": {"beam": Color("#ef4444"), "accent": Color("#f87171"), "energy": 19.5},
 	"million": {"beam": Color("#facc15"), "accent": Color("#fde047"), "energy": 24.5},
 	"heist": {"beam": Color("#f97316"), "accent": Color("#f59e0b"), "energy": 21.0},
+	"duel_x1": {"beam": Color("#ef4444"), "accent": Color("#38bdf8"), "energy": 22.0},
 	"finale": {"beam": Color("#ec4899"), "accent": Color("#a855f7"), "energy": 22.5},
 }
 

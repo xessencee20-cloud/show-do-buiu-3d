@@ -5,11 +5,11 @@ extends Node3D
 ## 3 Minigames em Dinheiro: 1) Show do Buiu (Escada Progressiva)  2) Roubo do Cofre  3) Tudo ou Nada (2x).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.0.0"
+const APP_VERSION := "3.1.0"
 
 const HOST_GREETINGS := [
-	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar uma temporada inteira valendo muito dinheiro!",
-	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, três minigames explosivos, e quem terminar com mais dinheiro no cofre leva o troféu!",
+	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar quatro minigames valendo muito dinheiro!",
+	"Atenção Brasil, luzes acesas no estúdio! Começa agora o Show do Buiu! Sete amigos na arena, quatro minigames explosivos, e quem terminar com mais dinheiro no cofre leva o troféu!",
 ]
 
 const HOST_CORRECT_LINES := [
@@ -36,8 +36,8 @@ var players: Array[Dictionary] = []
 
 # Estado global de Temporada & Minigame
 var season_mode: bool = true
-var current_minigame: int = 1 # 1 = Show do Buiu | 2 = Roubo do Cofre | 3 = Tudo ou Nada
-var phase: String = "title" # title | lobby | intro | splash | walking_in | question | confirm | result | walking_out | transition | heist_setup | heist_question | finale_wager | finale_answer | scoreboard | podium
+var current_minigame: int = 1 # 1 = Show do Buiu | 2 = Roubo do Cofre | 3 = Duelo X1 | 4 = Tudo ou Nada
+var phase: String = "title" # title | lobby | intro | splash | walking_in | question | confirm | result | walking_out | transition | heist_setup | heist_question | x1_setup | x1_question | finale_wager | finale_answer | scoreboard | podium
 var _session_token: int = 0
 var selected_host_id: String = "julian-ashworth"
 var ultra_quality: bool = true
@@ -62,7 +62,17 @@ var heist_turn_idx: int = 0
 var heist_category: String = ""
 var heist_target_idx: int = -1 # -1 = Jogar Seguro (+R$ 60 mil), >=0 = Roubar amigo!
 
-# Estado do Minigame 3 (Grande Final: Tudo ou Nada)
+# Estado do Minigame 3 (Duelo X1: Mata-Mata — 10 perguntas pra cada 1)
+var x1_turn_idx: int = 0
+var x1_challenger_idx: int = 0
+var x1_opponent_idx: int = 1
+var x1_questions_per_player: int = 10
+var x1_scores: Array = [0, 0]
+var x1_answered: Array = [0, 0]
+var x1_active_slot: int = 0 # 0 = Desafiante, 1 = Adversário
+var x1_sudden_death: bool = false
+
+# Estado do Minigame 4 (Grande Final: Tudo ou Nada)
 var finale_round: int = 0
 var finale_wagers: Dictionary = {} # player_idx -> int
 var finale_answers: Dictionary = {} # player_idx -> int
@@ -179,6 +189,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_fullscreen()
 		return
 
+	var can_answer := (phase == "question" or phase == "heist_question" or phase == "x1_question")
 	match event.keycode:
 		KEY_F11:
 			_toggle_fullscreen()
@@ -198,21 +209,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			if phase == "confirm" and modal_backdrop.visible and _confirm_no_cb.is_valid():
 				_confirm_no_cb.call()
 		KEY_A, KEY_1:
-			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(0):
+			if can_answer and not eliminated_opts.has(0):
 				_on_option_clicked(0)
 		KEY_B, KEY_2:
-			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(1):
+			if can_answer and not eliminated_opts.has(1):
 				_on_option_clicked(1)
 		KEY_C, KEY_3:
-			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(2):
+			if can_answer and not eliminated_opts.has(2):
 				_on_option_clicked(2)
 		KEY_D, KEY_4:
-			if (phase == "question" or phase == "heist_question") and not eliminated_opts.has(3):
+			if can_answer and not eliminated_opts.has(3):
 				_on_option_clicked(3)
 
 
 func _process(delta: float) -> void:
-	if timer_active and (phase == "question" or phase == "heist_question"):
+	if timer_active and (phase == "question" or phase == "heist_question" or phase == "x1_question"):
 		timer_left -= delta
 		lbl_timer.text = "⏱ %ds" % max(0, int(ceil(timer_left)))
 		if timer_left <= 10.0:
@@ -222,6 +233,8 @@ func _process(delta: float) -> void:
 			_close_modal()
 			if phase == "heist_question":
 				_resolve_heist_answer(-1)
+			elif phase == "x1_question":
+				_resolve_x1_answer(-1)
 			else:
 				_resolve_answer(-1)
 
@@ -240,6 +253,7 @@ func _init_players_data() -> void:
 			"round_earned": 0,
 			"bonus": 0,
 			"steals_count": 0,
+			"x1_wins": 0,
 			"biggest_wager_win": 0,
 			"finished": false,
 			"used_univ": false,
@@ -256,6 +270,7 @@ func _reset_match() -> void:
 		p["round_earned"] = 0
 		p["bonus"] = 0
 		p["steals_count"] = 0
+		p["x1_wins"] = 0
 		p["biggest_wager_win"] = 0
 		p["finished"] = false
 		p["used_univ"] = false
@@ -371,7 +386,7 @@ func _build_ui() -> void:
 	top_hbox.add_child(lbl_brand)
 
 	lbl_season_badge = Label.new()
-	lbl_season_badge.text = "TEMPORADA • 3 MINIGAMES"
+	lbl_season_badge.text = "TEMPORADA • 4 MINIGAMES"
 	lbl_season_badge.add_theme_font_size_override("font_size", 12)
 	lbl_season_badge.add_theme_color_override("font_color", Color("#38bdf8"))
 	top_hbox.add_child(lbl_season_badge)
@@ -567,7 +582,7 @@ func _build_title_screen(parent: Control) -> void:
 	col.add_child(logo)
 
 	var tagline := Label.new()
-	tagline.text = "7 Amigos • 3 Minigames em Dinheiro • Quem tiver mais R$ vence!"
+	tagline.text = "7 Amigos • 4 Minigames em Dinheiro • Quem tiver mais R$ vence!"
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tagline.add_theme_font_size_override("font_size", 13)
@@ -583,7 +598,7 @@ func _build_title_screen(parent: Control) -> void:
 	col.add_child(roster_lbl)
 
 	var btn_season := Button.new()
-	btn_season.text = "🏆 TEMPORADA COMPLETA (3 MINIGAMES)"
+	btn_season.text = "🏆 TEMPORADA COMPLETA (4 MINIGAMES)"
 	btn_season.custom_minimum_size = Vector2(0, 52)
 	_style_button(btn_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 16)
 	btn_season.pressed.connect(func(): _start_season(false))
@@ -603,30 +618,39 @@ func _build_title_screen(parent: Control) -> void:
 	mg_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
 	col.add_child(mg_lbl)
 
-	var mg_row := HBoxContainer.new()
-	mg_row.add_theme_constant_override("separation", 6)
-	col.add_child(mg_row)
+	var mg_grid := GridContainer.new()
+	mg_grid.columns = 2
+	mg_grid.add_theme_constant_override("h_separation", 6)
+	mg_grid.add_theme_constant_override("v_separation", 6)
+	col.add_child(mg_grid)
 
 	var b1 := Button.new()
 	b1.text = "1️⃣ Show do Buiu"
 	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(b1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 12)
 	b1.pressed.connect(func(): _start_single_minigame(1))
-	mg_row.add_child(b1)
+	mg_grid.add_child(b1)
 
 	var b2 := Button.new()
 	b2.text = "2️⃣ Roubo do Cofre"
 	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(b2, Color("#3b1f08"), Color("#5c310d"), Color("#f59e0b"), Color("#fef08a"), 12)
 	b2.pressed.connect(func(): _start_single_minigame(2))
-	mg_row.add_child(b2)
+	mg_grid.add_child(b2)
 
 	var b3 := Button.new()
-	b3.text = "3️⃣ Tudo ou Nada"
+	b3.text = "⚔️ 3️⃣ Duelo X1 (10v10)"
 	b3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b3, Color("#3b0e2a"), Color("#5c1641"), Color("#ec4899"), Color("#fbcfe8"), 12)
+	_style_button(b3, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 12)
 	b3.pressed.connect(func(): _start_single_minigame(3))
-	mg_row.add_child(b3)
+	mg_grid.add_child(b3)
+
+	var b4 := Button.new()
+	b4.text = "4️⃣ Tudo ou Nada"
+	b4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(b4, Color("#3b0e2a"), Color("#5c1641"), Color("#ec4899"), Color("#fbcfe8"), 12)
+	b4.pressed.connect(func(): _start_single_minigame(4))
+	mg_grid.add_child(b4)
 
 	var foot_row := HBoxContainer.new()
 	foot_row.add_theme_constant_override("separation", 8)
@@ -658,7 +682,7 @@ func _show_title_screen() -> void:
 	chars.reset_all_to_vip()
 	stage.set_mood("studio")
 	cam_director.set_preset("title_orbit")
-	stage.led_wall.show_title("SHOW DO BUIU", "TEMPORADA OFICIAL • 3 MINIGAMES EM DINHEIRO!", Color("#21c25e"))
+	stage.led_wall.show_title("SHOW DO BUIU", "TEMPORADA OFICIAL • 4 MINIGAMES EM DINHEIRO!", Color("#21c25e"))
 	game_hud.visible = false
 	lobby_panel.visible = false
 	btn_skip_intro_live.visible = false
@@ -812,7 +836,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	foot.add_child(btn_back)
 
 	var btn_start := Button.new()
-	btn_start.text = "🏆 INICIAR TEMPORADA COMPLETA (3 MINIGAMES)"
+	btn_start.text = "🏆 INICIAR TEMPORADA COMPLETA (4 MINIGAMES)"
 	btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(btn_start, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	btn_start.pressed.connect(func(): _start_season(false))
@@ -1263,7 +1287,7 @@ func _speak_and_wait(text: String, mood: String = "normal") -> void:
 
 
 # =============================================================================
-# GERENCIADOR DE TEMPORADA (3 MINIGAMES EM DINHEIRO)
+# GERENCIADOR DE TEMPORADA (4 MINIGAMES EM DINHEIRO)
 # =============================================================================
 func _start_season(skip_intro: bool) -> void:
 	_session_token += 1
@@ -1295,10 +1319,11 @@ func _start_single_minigame(mg_num: int) -> void:
 	current_minigame = mg_num
 	_save_settings()
 	_reset_match()
-	# Em modo avulso para Minigame 2 ou 3, dá um cofre inicial de R$ 100.000 para todo mundo roubar/apostar!
+	# Em modo avulso para Minigames 2, 3 ou 4, dá um cofre inicial para todo mundo roubar, duelar ou apostar!
 	if mg_num >= 2:
+		var start_cash := 150000 if mg_num == 3 else 100000
 		for p in players:
-			p["balance"] = 100000
+			p["balance"] = start_cash
 	chars.reset_all_to_vip()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
@@ -1313,7 +1338,7 @@ func _launch_minigame(mg_num: int, tok: int) -> void:
 		return
 	current_minigame = mg_num
 	var mg_info: Dictionary = GameConfig.MINIGAMES[mg_num - 1]
-	lbl_season_badge.text = "MINIGAME %d/3 • %s" % [mg_num, str(mg_info["name"]).to_upper()]
+	lbl_season_badge.text = "MINIGAME %d/%d • %s" % [mg_num, GameConfig.MINIGAMES.size(), str(mg_info["name"]).to_upper()]
 	await _show_minigame_splash(mg_info, tok)
 	if tok != _session_token:
 		return
@@ -1324,6 +1349,8 @@ func _launch_minigame(mg_num: int, tok: int) -> void:
 		2:
 			await _start_heist_minigame(tok)
 		3:
+			await _start_x1_minigame(tok)
+		4:
 			await _start_finale_minigame(tok)
 
 
@@ -1333,7 +1360,7 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	chars.reset_all_to_vip()
 	var idx: int = int(mg_info["index"])
 	var accent: Color = mg_info["accent"]
-	stage.set_mood("intro" if idx == 1 else ("heist" if idx == 2 else "finale"))
+	stage.set_mood("intro" if idx == 1 else ("heist" if idx == 2 else ("duel_x1" if idx == 3 else "finale")))
 	narrator.set_bgm_mood("studio")
 	narrator.play_sfx("minigame_fanfare")
 	stage.trigger_audience_cheer(3.2)
@@ -1343,7 +1370,7 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	chars.trigger_all_vip_reaction(-1, "cheering", 2.8)
 
 	_clear_modal()
-	_add_modal_title("★ MINIGAME %d DE 3 ★" % idx, accent, 15)
+	_add_modal_title("★ MINIGAME %d DE %d ★" % [idx, GameConfig.MINIGAMES.size()], accent, 15)
 	_add_modal_title(str(mg_info["name"]).to_upper(), Color("#fef08a"), 28)
 	_add_modal_title(str(mg_info["subtitle"]), Color.WHITE, 16)
 
@@ -1360,8 +1387,10 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 		line = "Chegou a hora do primeiro minigame: Show do Buiu! As perguntas começam fáceis e vão ficando cada vez mais difíceis até a pergunta de um milhão de reais!"
 	elif idx == 2:
 		line = "Preparem os cofres! Começa agora o segundo minigame: Roubo do Cofre! Escolha sua categoria favorita e decida se vai garantir sessenta mil reais ou invadir o cofre de um amigo para roubar cinquenta mil!"
+	elif idx == 3:
+		line = "Segura a rivalidade! Começa agora o terceiro minigame: Duelo X1 Mata-Mata! Cada um vai escolher um adversário e tirar um X1 com dez perguntas para cada um! Atenção: quem perder o duelo, perde os pontos do cofre!"
 	else:
-		line = "É a grande final da temporada! Terceiro minigame: Tudo ou Nada! Três rodadas de aposta secreta, com direito a All In, e a última rodada vale o dobro!"
+		line = "É a grande final da temporada! Quarto minigame: Tudo ou Nada! Três rodadas de aposta secreta, com direito a All In, e a última rodada vale o dobro!"
 	narrator.speak(line, "BUIU", "hype")
 
 	await _wait_manual_advance("Começar Minigame %d" % idx)
@@ -1721,6 +1750,9 @@ func _render_question_hud() -> void:
 func _on_option_clicked(opt_idx: int) -> void:
 	if phase == "heist_question":
 		_on_heist_option_clicked(opt_idx)
+		return
+	if phase == "x1_question":
+		_on_x1_option_clicked(opt_idx)
 		return
 	if phase != "question":
 		return
@@ -2522,7 +2554,425 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 
 
 # =============================================================================
-# MINIGAME 3: GRANDE FINAL TUDO OU NADA (3 RODADAS DE APOSTA SECRETA — 2x)
+# MINIGAME 3: DUELO X1 MATA-MATA (10 PERGUNTAS PRA CADA 1 — QUEM PERDE ZERA!)
+# =============================================================================
+func _start_x1_minigame(tok: int) -> void:
+	if tok != _session_token:
+		return
+	x1_turn_idx = 0
+	x1_questions_per_player = 10
+	await _run_x1_turn(0, tok)
+
+
+func _run_x1_turn(p_idx: int, tok: int) -> void:
+	if tok != _session_token:
+		return
+	if p_idx >= players.size():
+		if season_mode:
+			await _show_season_scoreboard(4, tok)
+		else:
+			await _show_final_podium()
+		return
+
+	x1_turn_idx = p_idx
+	x1_challenger_idx = p_idx
+	active_idx = p_idx
+	x1_scores = [0, 0]
+	x1_answered = [0, 0]
+	x1_active_slot = 0
+	x1_sudden_death = false
+	eliminated_opts.clear()
+	selected_opt = -1
+
+	var p: Dictionary = players[p_idx]
+	var chair: Dictionary = stage.vip_chairs[p_idx]
+
+	phase = "walking_in"
+	game_hud.visible = false
+	_sync_all_vip_plaques(p_idx)
+	stage.set_mood("duel_x1")
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("walk")
+	stage.trigger_audience_cheer(2.4)
+	stage.led_wall.show_title("DUELO X1 MATA-MATA!", "DESAFIANTE: %s • ESCOLHA SEU ADVERSÁRIO!" % p["name"], Color("#ef4444"))
+
+	chars.face_host_toward(chair["seat_anchor"])
+	chars.trigger_host_gesture("pointing_forward", 2.2)
+	chars.trigger_all_vip_reaction(p_idx, "clapping", 2.8)
+	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
+	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
+	narrator.speak("Vem pro centro da arena, %s! Chegou a hora de escolher o seu adversário para o Duelo X1 de %d perguntas para cada um! Quem perder, perde os pontos!" % [p["name"], x1_questions_per_player], "BUIU", "hype")
+
+	chars.walk_contestant_to_hot_seat(p_idx)
+	await chars.walk_completed
+	stage.clear_follow_spotlight()
+	if tok != _session_token or phase != "walking_in":
+		return
+
+	phase = "x1_setup"
+	cam_director.set_preset("duel")
+
+	if bool(p["is_bot"]):
+		await get_tree().create_timer(1.0).timeout
+		if tok != _session_token:
+			return
+		# Bot desafia o adversário com maior cofre
+		var best_opp := (p_idx + 1) % players.size()
+		var max_b := -1
+		for i in range(players.size()):
+			if i != p_idx and int(players[i]["balance"]) > max_b:
+				max_b = int(players[i]["balance"])
+				best_opp = i
+		x1_opponent_idx = best_opp
+		await _begin_x1_match(tok)
+		return
+
+	_open_x1_setup_modal(p, tok)
+
+
+func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
+	x1_opponent_idx = (x1_challenger_idx + 1) % players.size()
+	var max_b := -1
+	for i in range(players.size()):
+		if i != x1_challenger_idx and int(players[i]["balance"]) > max_b:
+			max_b = int(players[i]["balance"])
+			x1_opponent_idx = i
+
+	_clear_modal()
+	_add_modal_title("⚔️ MINIGAME 3: DUELO X1 MATA-MATA (DESAFIANTE %d/7)" % (x1_challenger_idx + 1), Color("#ef4444"), 14)
+	_add_modal_title("%s, escolha quem você vai desafiar no X1!" % p["name"], Color.WHITE, 21)
+	_add_modal_title("Regra: 10 perguntas pra cada 1 • Empate = Morte Súbita • Quem perder ZERA o cofre e o vencedor leva o prêmio!", Color("#fef08a"), 13)
+
+	var opp_grid := GridContainer.new()
+	opp_grid.columns = 2
+	opp_grid.add_theme_constant_override("h_separation", 8)
+	opp_grid.add_theme_constant_override("v_separation", 6)
+	modal_box.add_child(opp_grid)
+
+	var opp_btns: Array[Button] = []
+	var opp_ids: Array[int] = []
+	for i in range(players.size()):
+		if i == x1_challenger_idx:
+			continue
+		var fp: Dictionary = players[i]
+		var ob := Button.new()
+		ob.text = "⚔️ %s — Cofre: %s" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
+		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ob.custom_minimum_size = Vector2(0, 40)
+		var is_sel := (i == x1_opponent_idx)
+		_style_button(ob, Color("#dc2626") if is_sel else Color("#17192b"), Color("#991b1b"), Color("#fef08a") if is_sel else fp["color"], Color.WHITE, 14)
+		opp_btns.append(ob)
+		opp_ids.append(i)
+		opp_grid.add_child(ob)
+
+	for b_idx in range(opp_btns.size()):
+		var b_cap := b_idx
+		opp_btns[b_idx].pressed.connect(func():
+			x1_opponent_idx = opp_ids[b_cap]
+			narrator.play_sfx("select")
+			for k in range(opp_btns.size()):
+				var sel := (k == b_cap)
+				var col: Color = players[opp_ids[k]]["color"]
+				_style_button(opp_btns[k], Color("#dc2626") if sel else Color("#17192b"), Color("#991b1b"), Color("#fef08a") if sel else col, Color.WHITE, 14)
+		)
+
+	var len_row := HBoxContainer.new()
+	len_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	len_row.add_theme_constant_override("separation", 10)
+	modal_box.add_child(len_row)
+
+	var len_lbl := Label.new()
+	len_lbl.text = "Perguntas por jogador:"
+	len_lbl.add_theme_font_size_override("font_size", 13)
+	len_lbl.add_theme_color_override("font_color", Color("#93c5fd"))
+	len_row.add_child(len_lbl)
+
+	var btn_10 := Button.new()
+	btn_10.text = "⚔️ 10 perguntas cada (Padrão)"
+	var btn_5 := Button.new()
+	btn_5.text = "⚡ 5 perguntas cada (Rápido)"
+	_style_button(btn_10, Color("#21c25e") if x1_questions_per_player == 10 else Color("#1e293b"), Color("#334155"), Color("#86efac"), Color("#022c22") if x1_questions_per_player == 10 else Color.WHITE, 12)
+	_style_button(btn_5, Color("#21c25e") if x1_questions_per_player == 5 else Color("#1e293b"), Color("#334155"), Color("#86efac"), Color("#022c22") if x1_questions_per_player == 5 else Color.WHITE, 12)
+	btn_10.pressed.connect(func():
+		x1_questions_per_player = 10
+		_style_button(btn_10, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 12)
+		_style_button(btn_5, Color("#1e293b"), Color("#334155"), Color("#475569"), Color.WHITE, 12)
+	)
+	btn_5.pressed.connect(func():
+		x1_questions_per_player = 5
+		_style_button(btn_5, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 12)
+		_style_button(btn_10, Color("#1e293b"), Color("#334155"), Color("#475569"), Color.WHITE, 12)
+	)
+	len_row.add_child(btn_10)
+	len_row.add_child(btn_5)
+
+	var start_x1 := Button.new()
+	start_x1.text = "⚔️ COMEÇAR DUELO X1 AGORA!"
+	start_x1.custom_minimum_size = Vector2(0, 48)
+	_style_button(start_x1, Color("#dc2626"), Color("#ef4444"), Color("#fef08a"), Color.WHITE, 16)
+	start_x1.pressed.connect(func():
+		_close_modal()
+		_begin_x1_match(tok)
+	)
+	modal_box.add_child(start_x1)
+	modal_backdrop.visible = true
+
+
+func _begin_x1_match(tok: int) -> void:
+	if tok != _session_token:
+		return
+	x1_scores = [0, 0]
+	x1_answered = [0, 0]
+	x1_active_slot = 0
+	x1_sudden_death = false
+
+	var p1: Dictionary = players[x1_challenger_idx]
+	var p2: Dictionary = players[x1_opponent_idx]
+	narrator.play_sfx("suspense")
+	stage.set_mood("duel_x1")
+	stage.led_wall.show_title("%s  VS  %s" % [p1["name"], p2["name"]], "DUELO X1 • %d PERGUNTAS PRA CADA • QUEM PERDER ZERA!" % x1_questions_per_player, Color("#ef4444"))
+	chars.trigger_contestant_reaction(x1_opponent_idx, "two_hand_wave", 2.2)
+	await _speak_and_wait("Duelo confirmado! %s desafiou %s para um X1 de %d perguntas para cada um! Quem perder, perde os pontos do cofre! Valendo!" % [p1["name"], p2["name"], x1_questions_per_player], "hype")
+	if tok != _session_token:
+		return
+	await _present_x1_question(tok)
+
+
+func _get_x1_difficulty_for_q(q_index_1based: int, is_sd: bool) -> String:
+	if is_sd or q_index_1based >= x1_questions_per_player:
+		return "Milhão"
+	var ratio: float = float(q_index_1based) / float(max(1, x1_questions_per_player))
+	if ratio <= 0.35:
+		return "Fácil"
+	elif ratio <= 0.65:
+		return "Média"
+	return "Difícil"
+
+
+func _present_x1_question(tok: int) -> void:
+	if tok != _session_token:
+		return
+	var p1: Dictionary = players[x1_challenger_idx]
+	var p2: Dictionary = players[x1_opponent_idx]
+	var cur_player_idx: int = x1_challenger_idx if x1_active_slot == 0 else x1_opponent_idx
+	var cur_p: Dictionary = players[cur_player_idx]
+	var q_num: int = x1_answered[x1_active_slot] + 1
+	var diff_tier := _get_x1_difficulty_for_q(q_num, x1_sudden_death)
+
+	current_q = _draw_question(diff_tier)
+	phase = "x1_question"
+	selected_opt = -1
+	eliminated_opts.clear()
+
+	ladder_panel_wrap.visible = false
+	stakes_footer_row.visible = false
+	univ_banner.visible = false
+	explanation_banner.visible = false
+
+	_sync_all_vip_plaques(cur_player_idx)
+	stage.set_mood("million" if x1_sudden_death else "duel_x1")
+	narrator.set_bgm_mood("million" if x1_sudden_death else "tension")
+	if x1_active_slot == 0:
+		stage.clear_follow_spotlight()
+		cam_director.set_preset("duel")
+	else:
+		var opp_chair: Dictionary = stage.vip_chairs[x1_opponent_idx]
+		stage.set_follow_spotlight_point(opp_chair["seat_anchor"] + Vector3(0.0, 0.85, 0.0))
+		cam_director.set_preset("vip_chair", {"seat_pos": opp_chair["seat_anchor"]})
+
+	stage.led_wall.show_x1_duel(
+		p1["name"], x1_scores[0], p1["color"],
+		p2["name"], x1_scores[1], p2["color"],
+		x1_active_slot, q_num, x1_questions_per_player,
+		current_q["question"], x1_sudden_death
+	)
+
+	var role_tag := "⚔️ DESAFIANTE" if x1_active_slot == 0 else "🛡️ ADVERSÁRIO"
+	var sd_txt := "⚡ MORTE SÚBITA" if x1_sudden_death else ("Pergunta %d/%d" % [q_num, x1_questions_per_player])
+	lbl_active_player.text = "%s: %s   |   Placar X1: %s %d x %d %s" % [
+		role_tag, cur_p["name"], p1["name"], x1_scores[0], x1_scores[1], p2["name"]
+	]
+	lbl_diff_badge.text = "● NÍVEL %s" % diff_tier.to_upper()
+	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(diff_tier))
+	lbl_q_meta.text = "%s  •  %s" % [current_q["category"], sd_txt]
+	lbl_question.text = current_q["question"]
+
+	var opts: Array = current_q["options"]
+	for i in range(4):
+		var b := opt_buttons[i]
+		b.text = "  %s)  %s" % [GameConfig.LETTERS[i], str(opts[i])]
+		b.disabled = false
+		_style_button(b, Color("#0d1e40"), Color("#123952"), cur_p["color"], Color.WHITE, 16)
+
+	game_hud.visible = true
+	if timer_enabled:
+		timer_left = 30.0
+		timer_active = true
+		lbl_timer.visible = true
+		lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
+	else:
+		lbl_timer.visible = false
+
+	var prefix := ("Morte súbita para %s!" % cur_p["name"]) if x1_sudden_death else ("Pergunta %d de %d para %s!" % [q_num, x1_questions_per_player, cur_p["name"]])
+	narrator.speak("%s %s" % [prefix, current_q["question"]], "BUIU", "tension" if x1_sudden_death else "normal")
+
+	if bool(cur_p["is_bot"]):
+		await get_tree().create_timer(1.4).timeout
+		if tok == _session_token and phase == "x1_question":
+			var ans: int = int(current_q["answer"])
+			var acc := 0.78 if diff_tier == "Fácil" else (0.65 if diff_tier == "Média" else (0.52 if diff_tier == "Difícil" else 0.42))
+			var pick: int = ans if randf() < acc else randi() % 4
+			_resolve_x1_answer(pick)
+
+
+func _on_x1_option_clicked(opt_idx: int) -> void:
+	if phase != "x1_question":
+		return
+	narrator.play_sfx("select")
+	_resolve_x1_answer(opt_idx)
+
+
+func _resolve_x1_answer(chosen_idx: int) -> void:
+	var tok := _session_token
+	timer_active = false
+	phase = "result"
+
+	var cur_player_idx: int = x1_challenger_idx if x1_active_slot == 0 else x1_opponent_idx
+	var cur_p: Dictionary = players[cur_player_idx]
+	var p1: Dictionary = players[x1_challenger_idx]
+	var p2: Dictionary = players[x1_opponent_idx]
+	var ans: int = int(current_q["answer"])
+	var is_correct := (chosen_idx == ans)
+	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
+
+	x1_answered[x1_active_slot] += 1
+	if is_correct:
+		x1_scores[x1_active_slot] += 1
+		cur_p["correct_count"] = int(cur_p["correct_count"]) + 1
+
+	for i in range(4):
+		var b := opt_buttons[i]
+		b.disabled = true
+		if i == ans:
+			_style_button(b, Color("#065f46"), Color("#065f46"), Color("#34d399"), Color.WHITE, 16)
+		elif i == chosen_idx:
+			_style_button(b, Color("#7f1d1d"), Color("#7f1d1d"), Color("#f87171"), Color.WHITE, 16)
+
+	if is_correct:
+		narrator.play_sfx("correct")
+		stage.set_mood("correct")
+		chars.trigger_contestant_reaction(cur_player_idx, "cheering", 2.0)
+		lbl_explanation_banner.text = "✅ PONTO PARA %s! Placar X1: %s %d x %d %s  •  %s" % [
+			str(cur_p["name"]).to_upper(), p1["name"], x1_scores[0], x1_scores[1], p2["name"], exp_txt
+		]
+		narrator.speak("Ponto de %s! Placar agora: %s %d, %s %d!" % [cur_p["name"], p1["name"], x1_scores[0], p2["name"], x1_scores[1]], "BUIU", "celebrate")
+	else:
+		narrator.play_sfx("wrong")
+		stage.set_mood("wrong")
+		chars.trigger_contestant_reaction(cur_player_idx, "defeated", 2.0)
+		lbl_explanation_banner.text = "❌ ERROU! Certa: %s) %s. Placar X1: %s %d x %d %s" % [
+			GameConfig.LETTERS[ans], str(current_q["options"][ans]), p1["name"], x1_scores[0], x1_scores[1], p2["name"]
+		]
+		narrator.speak("Errou! A certa era %s. Placar segue %s %d, %s %d!" % [str(current_q["options"][ans]), p1["name"], x1_scores[0], p2["name"], x1_scores[1]], "BUIU", "normal")
+	explanation_banner.visible = true
+
+	# Verifica se ambos completaram a rodada atual (slot 1 acabou de responder)
+	var duel_over := false
+	var enter_sd := false
+	if x1_active_slot == 1 and x1_answered[0] >= x1_questions_per_player and x1_answered[1] >= x1_questions_per_player:
+		if x1_scores[0] != x1_scores[1]:
+			duel_over = true
+		else:
+			enter_sd = true
+
+	var next_label := "Ver Resultado Final do X1" if duel_over else ("⚡ Ir para Morte Súbita!" if enter_sd else ("Próxima vez: %s" % (p2["name"] if x1_active_slot == 0 else p1["name"])))
+	await _wait_manual_advance(next_label)
+	if tok != _session_token:
+		return
+
+	if duel_over:
+		await _finish_x1_duel(tok)
+	else:
+		if enter_sd:
+			x1_sudden_death = true
+			narrator.play_sfx("suspense")
+			_show_money_toast("⚡ EMPATE! MORTE SÚBITA NO X1!", Color("#facc15"))
+		x1_active_slot = 1 - x1_active_slot
+		await _present_x1_question(tok)
+
+
+func _finish_x1_duel(tok: int) -> void:
+	if tok != _session_token:
+		return
+	phase = "result"
+	game_hud.visible = false
+	stage.clear_follow_spotlight()
+
+	var challenger_won: bool = (int(x1_scores[0]) > int(x1_scores[1]))
+	var winner_idx: int = x1_challenger_idx if challenger_won else x1_opponent_idx
+	var loser_idx: int = x1_opponent_idx if challenger_won else x1_challenger_idx
+	var winner: Dictionary = players[winner_idx]
+	var loser: Dictionary = players[loser_idx]
+
+	var lost_points: int = int(loser["balance"])
+	loser["balance"] = 0
+	var reward: int = max(lost_points, 100000)
+	winner["balance"] = int(winner["balance"]) + reward
+	winner["x1_wins"] = int(winner["x1_wins"]) + 1
+
+	_sync_all_vip_plaques(winner_idx)
+	stage.set_mood("million")
+	stage.burst_confetti(true)
+	narrator.set_bgm_mood("studio")
+	narrator.play_sfx("heist_steal")
+	cam_director.set_preset("celebration")
+	chars.trigger_contestant_reaction(winner_idx, "victory", 3.6)
+	chars.trigger_contestant_reaction(loser_idx, "defeated", 3.6)
+	chars.trigger_host_gesture("cheering", 3.2)
+
+	var p1: Dictionary = players[x1_challenger_idx]
+	var p2: Dictionary = players[x1_opponent_idx]
+	var score_line := "%s %d x %d %s" % [p1["name"], x1_scores[0], x1_scores[1], p2["name"]]
+	stage.led_wall.show_title("⚔️ %s VENCEU O X1!" % winner["name"], "%s • %s PERDEU TUDO (%s)!" % [score_line, loser["name"], GameConfig.format_money(lost_points)], Color("#facc15"))
+	_show_money_toast("⚔️ %s VENCEU (+%s)! %s ZEROU O COFRE!" % [str(winner["name"]).to_upper(), GameConfig.format_money(reward), str(loser["name"]).to_upper()], Color("#ef4444"))
+
+	_clear_modal()
+	_add_modal_title("⚔️ FIM DO DUELO X1 MATA-MATA!", Color("#ef4444"), 15)
+	_add_modal_title("🏆 %s VENCEU POR %s!" % [str(winner["name"]).to_upper(), score_line], Color("#fef08a"), 23)
+	_add_modal_title("💀 %s perdeu o X1 e perdeu todos os pontos do cofre (%s -> R$ 0)!" % [loser["name"], GameConfig.format_money(lost_points)], Color("#fca5a5"), 15)
+	_add_modal_title("💰 %s faturou +%s e agora soma %s!" % [winner["name"], GameConfig.format_money(reward), GameConfig.format_money(int(winner["balance"]))], Color("#4ade80"), 16)
+
+	var cont_btn := Button.new()
+	cont_btn.text = "▶ Próximo Desafiante do Duelo X1 (Espaço)" if x1_turn_idx + 1 < players.size() else "▶ Encerrar Duelo X1 (Espaço)"
+	cont_btn.custom_minimum_size = Vector2(0, 44)
+	_style_button(cont_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	cont_btn.pressed.connect(_trigger_manual_advance)
+	modal_box.add_child(cont_btn)
+	modal_backdrop.visible = true
+
+	narrator.speak("Fim de papo no Duelo X1! %s venceu %s por %d a %d! Com a derrota, %s perdeu os pontos e zerou o cofre, enquanto %s faturou %s!" % [
+		winner["name"], loser["name"], max(x1_scores[0], x1_scores[1]), min(x1_scores[0], x1_scores[1]),
+		loser["name"], winner["name"], GameConfig.format_money(reward)
+	], "BUIU", "celebrate")
+
+	await _wait_manual_advance("Continuar")
+	_close_modal()
+	if tok != _session_token:
+		return
+
+	phase = "walking_out"
+	stage.set_follow_spotlight_node(chars.contestants[x1_challenger_idx]["container"])
+	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[x1_challenger_idx]["container"]})
+	chars.walk_contestant_back_to_vip(x1_challenger_idx, challenger_won)
+	await chars.walk_completed
+	stage.clear_follow_spotlight()
+	if tok != _session_token:
+		return
+	await _run_x1_turn(x1_turn_idx + 1, tok)
+
+
+# =============================================================================
+# MINIGAME 4: GRANDE FINAL TUDO OU NADA (3 RODADAS DE APOSTA SECRETA — 2x)
 # =============================================================================
 func _start_finale_minigame(tok: int) -> void:
 	if tok != _session_token:
@@ -2816,12 +3266,15 @@ func _show_final_podium() -> void:
 
 	var best_univ: Dictionary = ranked[0]
 	var best_thief: Dictionary = ranked[0]
+	var best_x1: Dictionary = ranked[0]
 	var best_allin: Dictionary = ranked[0]
 	for rp in ranked:
 		if int(rp["bonus"]) > int(best_univ["bonus"]):
 			best_univ = rp
 		if int(rp["steals_count"]) > int(best_thief["steals_count"]):
 			best_thief = rp
+		if int(rp["x1_wins"]) > int(best_x1["x1_wins"]):
+			best_x1 = rp
 		if int(rp["biggest_wager_win"]) > int(best_allin["biggest_wager_win"]):
 			best_allin = rp
 
@@ -2838,13 +3291,13 @@ func _show_final_podium() -> void:
 	for i in range(ranked.size()):
 		var rp: Dictionary = ranked[i]
 		var rlbl := Label.new()
-		rlbl.text = "%s   %s  —  %s   (Acertos: %d | Bônus: %s | Roubos: %d)" % [
+		rlbl.text = "%s   %s  —  %s   (Acertos: %d | Roubos: %d | X1: %d)" % [
 			"👑 1º" if i == 0 else "#%d" % (i + 1),
 			rp["name"],
 			GameConfig.format_money(int(rp["balance"])),
 			int(rp["correct_count"]),
-			GameConfig.format_money(int(rp["bonus"])),
 			int(rp["steals_count"]),
+			int(rp["x1_wins"]),
 		]
 		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rlbl.add_theme_font_size_override("font_size", 15 if i == 0 else 13)
@@ -2855,7 +3308,9 @@ func _show_final_podium() -> void:
 	if int(best_univ["bonus"]) > 0:
 		awards.append("🎓 Melhor Universitário: %s (+%s)" % [best_univ["name"], GameConfig.format_money(int(best_univ["bonus"]))])
 	if int(best_thief["steals_count"]) > 0:
-		awards.append("🦹 Maior Ladrão de Cofres: %s (%d roubos)" % [best_thief["name"], int(best_thief["steals_count"])])
+		awards.append("🦹 Maior Ladrão: %s (%d)" % [best_thief["name"], int(best_thief["steals_count"])])
+	if int(best_x1["x1_wins"]) > 0:
+		awards.append("⚔️ Rei do X1: %s (%d vitórias)" % [best_x1["name"], int(best_x1["x1_wins"])])
 	if int(best_allin["biggest_wager_win"]) > 0:
 		awards.append("🔥 Rei do All-In: %s (+%s)" % [best_allin["name"], GameConfig.format_money(int(best_allin["biggest_wager_win"]))])
 	if not awards.is_empty():
@@ -2867,7 +3322,7 @@ func _show_final_podium() -> void:
 	modal_box.add_child(row)
 
 	var again := Button.new()
-	again.text = "🏆 Nova Temporada (3 Minigames)"
+	again.text = "🏆 Nova Temporada (4 Minigames)"
 	_style_button(again, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	again.pressed.connect(func(): _start_season(false))
 	row.add_child(again)

@@ -315,12 +315,66 @@ func show_question(player_name: String, category: String, prize_label: String, q
 func show_minigame_banner(num: int, mg_title: String, mg_sub: String, accent: Color) -> void:
 	_reset_dynamic_boxes()
 	_set_accent(accent)
-	badge_label.text = "★ TEMPORADA SHOW DO BUIU  •  MINIGAME %d DE 3 ★" % num
+	badge_label.text = "★ TEMPORADA SHOW DO BUIU  •  MINIGAME %d DE %d ★" % [num, GameConfig.MINIGAMES.size()]
 	title_label.add_theme_font_size_override("font_size", 96)
 	title_label.text = mg_title.to_upper()
 	subtitle_label.visible = true
 	subtitle_label.text = mg_sub.to_upper()
 	subtitle_label.add_theme_color_override("font_color", Color("#fef08a"))
+
+
+func show_x1_duel(p1_name: String, p1_score: int, p1_color: Color, p2_name: String, p2_score: int, p2_color: Color, active_slot: int, q_num: int, total_q: int, q_text: String, is_sudden_death: bool = false) -> void:
+	_reset_dynamic_boxes()
+	var accent := p1_color if active_slot == 0 else p2_color
+	_set_accent(accent)
+	var round_tag := "⚡ MORTE SÚBITA!" if is_sudden_death else ("PERGUNTA %d DE %d" % [q_num, total_q])
+	var turn_name := p1_name if active_slot == 0 else p2_name
+	badge_label.text = "⚔️ DUELO X1 MATA-MATA  •  VEZ DE %s  •  %s  •  QUEM PERDER ZERA O COFRE!" % [turn_name.to_upper(), round_tag]
+	var q_sz := 42 if q_text.length() > 105 else (50 if q_text.length() > 70 else 58)
+	title_label.add_theme_font_size_override("font_size", q_sz)
+	title_label.text = q_text
+	subtitle_label.visible = false
+	custom_cards_box.visible = true
+
+	var specs := [
+		{"name": p1_name, "score": p1_score, "color": p1_color, "active": active_slot == 0, "role": "⚔️ DESAFIANTE"},
+		{"name": p2_name, "score": p2_score, "color": p2_color, "active": active_slot == 1, "role": "🛡️ ADVERSÁRIO"},
+	]
+	for i in range(2):
+		if i == 1:
+			var vs := Label.new()
+			vs.text = "VS"
+			vs.add_theme_font_size_override("font_size", 62)
+			vs.add_theme_color_override("font_color", Color("#facc15"))
+			custom_cards_box.add_child(vs)
+		var sp: Dictionary = specs[i]
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(520, 155)
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.10, 0.14, 0.25, 0.96) if bool(sp["active"]) else Color(0.03, 0.07, 0.16, 0.90)
+		st.border_color = Color("#facc15") if bool(sp["active"]) else sp["color"]
+		st.set_border_width_all(6 if bool(sp["active"]) else 3)
+		st.set_corner_radius_all(18)
+		card.add_theme_stylebox_override("panel", st)
+		custom_cards_box.add_child(card)
+
+		var col := VBoxContainer.new()
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		card.add_child(col)
+
+		var rl := Label.new()
+		rl.text = "%s  •  %s" % [sp["role"], str(sp["name"]).to_upper()]
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rl.add_theme_font_size_override("font_size", 28)
+		rl.add_theme_color_override("font_color", sp["color"])
+		col.add_child(rl)
+
+		var sl := Label.new()
+		sl.text = "%d ACERTOS" % int(sp["score"])
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.add_theme_font_size_override("font_size", 50)
+		sl.add_theme_color_override("font_color", Color("#fef08a") if bool(sp["active"]) else Color.WHITE)
+		col.add_child(sl)
 
 
 func show_heist_duel(attacker_name: String, target_name: String, category: String, q_text: String, accent: Color) -> void:
