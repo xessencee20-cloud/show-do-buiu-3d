@@ -41,48 +41,63 @@ func _build_viewport_ui() -> void:
 
 	bg_rect = ColorRect.new()
 	bg_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg_rect.color = Color("#041024")
+	bg_rect.color = Color("#1b1966")
 	root.add_child(bg_rect)
 
+	# Faixas diagonais/decorativas sutis roxas e azuis estilo estúdio party-game
+	var accent_glow := ColorRect.new()
+	accent_glow.position = Vector2(0, 0)
+	accent_glow.size = Vector2(1920, 220)
+	accent_glow.color = Color(0.28, 0.16, 0.68, 0.42)
+	root.add_child(accent_glow)
+
+	var accent_bot := ColorRect.new()
+	accent_bot.position = Vector2(0, 440)
+	accent_bot.size = Vector2(1920, 200)
+	accent_bot.color = Color(0.08, 0.20, 0.56, 0.48)
+	root.add_child(accent_bot)
+
 	top_bar = ColorRect.new()
-	top_bar.position = Vector2(80, 20)
-	top_bar.size = Vector2(1760, 10)
-	top_bar.color = Color("#21c25e")
+	top_bar.position = Vector2(72, 22)
+	top_bar.size = Vector2(1776, 12)
+	top_bar.color = Color("#facc15")
 	root.add_child(top_bar)
 
 	bottom_bar = ColorRect.new()
-	bottom_bar.position = Vector2(80, 610)
-	bottom_bar.size = Vector2(1760, 10)
-	bottom_bar.color = Color("#21c25e")
+	bottom_bar.position = Vector2(72, 606)
+	bottom_bar.size = Vector2(1776, 12)
+	bottom_bar.color = Color("#38bdf8")
 	root.add_child(bottom_bar)
 
 	var vbox := VBoxContainer.new()
-	vbox.position = Vector2(96, 40)
-	vbox.size = Vector2(1728, 560)
+	vbox.position = Vector2(96, 42)
+	vbox.size = Vector2(1728, 556)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 14)
 	root.add_child(vbox)
 
 	badge_label = Label.new()
 	badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge_label.add_theme_font_size_override("font_size", 30)
-	badge_label.add_theme_color_override("font_color", Color("#93c5fd"))
+	badge_label.add_theme_font_size_override("font_size", 32)
+	badge_label.add_theme_color_override("font_color", Color("#bae6fd"))
 	vbox.add_child(badge_label)
 
 	title_label = Label.new()
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title_label.add_theme_font_size_override("font_size", 108)
-	title_label.add_theme_color_override("font_color", Color("#fffbeb"))
-	title_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
-	title_label.add_theme_constant_override("shadow_offset_y", 6)
+	title_label.add_theme_font_size_override("font_size", 118)
+	title_label.add_theme_color_override("font_color", Color("#fde047"))
+	title_label.add_theme_color_override("font_outline_color", Color("#1e1b4b"))
+	title_label.add_theme_constant_override("outline_size", 14)
+	title_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.04, 0.22, 0.90))
+	title_label.add_theme_constant_override("shadow_offset_y", 7)
 	vbox.add_child(title_label)
 
 	subtitle_label = Label.new()
 	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle_label.add_theme_font_size_override("font_size", 46)
-	subtitle_label.add_theme_color_override("font_color", Color("#facc15"))
+	subtitle_label.add_theme_color_override("font_color", Color("#ffffff"))
 	vbox.add_child(subtitle_label)
 
 	custom_cards_box = HBoxContainer.new()
@@ -112,7 +127,7 @@ func _make_stake_pill(parent: HBoxContainer, title: String, accent: Color) -> La
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(420, 102)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.02, 0.05, 0.12, 0.92)
+	style.bg_color = Color(0.06, 0.08, 0.24, 0.92)
 	style.border_color = accent
 	style.set_border_width_all(4)
 	style.set_corner_radius_all(18)
@@ -188,32 +203,35 @@ func _build_curved_mesh() -> void:
 	add_child(screen_mesh)
 
 	var frame_mat := StandardMaterial3D.new()
-	frame_mat.albedo_color = Color("#111b2e")
-	frame_mat.metallic = 0.88
-	frame_mat.roughness = 0.24
+	frame_mat.albedo_color = Color("#1e2559")
+	frame_mat.metallic = 0.72
+	frame_mat.roughness = 0.28
 
+	# Moldura dourada brilhante estilo estúdio de TV party-game (sem estourar bloom!)
 	trim_mat = StandardMaterial3D.new()
-	trim_mat.albedo_color = Color("#21c25e")
+	trim_mat.albedo_color = Color("#eab308")
+	trim_mat.metallic = 0.85
+	trim_mat.roughness = 0.22
 	trim_mat.emission_enabled = true
-	trim_mat.emission = Color("#21c25e")
-	trim_mat.emission_energy_multiplier = 1.45
+	trim_mat.emission = Color("#f59e0b")
+	trim_mat.emission_energy_multiplier = 0.65
 
 	var edge_z: float = ((width * 0.5) * (width * 0.5)) * 0.017
 	for side in [-1.0, 1.0]:
 		var col := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(0.45, 7.6, 0.45)
+		box.size = Vector3(0.48, 7.6, 0.48)
 		col.mesh = box
 		col.material_override = frame_mat
-		col.position = Vector3(side * (width * 0.5 + 0.26), -0.8, edge_z - 0.06)
+		col.position = Vector3(side * (width * 0.5 + 0.28), -0.8, edge_z - 0.06)
 		add_child(col)
 
 		var strip := MeshInstance3D.new()
 		var sbox := BoxMesh.new()
-		sbox.size = Vector3(0.10, height + 0.35, 0.14)
+		sbox.size = Vector3(0.18, height + 0.45, 0.20)
 		strip.mesh = sbox
 		strip.material_override = trim_mat
-		strip.position = Vector3(side * (width * 0.5 + 0.04), 0.0, edge_z + 0.14)
+		strip.position = Vector3(side * (width * 0.5 + 0.06), 0.0, edge_z + 0.12)
 		add_child(strip)
 
 	for y_off in [height * 0.5 + 0.18, -height * 0.5 - 0.18]:

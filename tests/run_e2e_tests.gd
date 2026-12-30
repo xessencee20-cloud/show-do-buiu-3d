@@ -538,6 +538,19 @@ func _init() -> void:
 		"Pergunta escolhida pelo Apresentador entra imediatamente no ar no HUD TV 50/50 com close-up em Nynxy"
 	)
 
+	# 34. Novo Estúdio 3D Party-Game: Plateia 3D animada (120 bonequinhos) + ACES/Glow calibrado + zero cones
+	var crowd_cnt: int = main.stage.crowd_torso_mmi.multimesh.instance_count if main.stage.crowd_torso_mmi != null else 0
+	main.stage.trigger_crowd_cheer(2.0)
+	var cheer_active: bool = main.stage._crowd_cheer_timer > 0.0
+	main.stage.trigger_crowd_gasp(1.5)
+	var gasp_active: bool = main.stage._crowd_gasp_timer > 0.0 and main.stage._crowd_cheer_timer == 0.0
+	_assert(crowd_cnt >= 90 and crowd_cnt <= 140 and cheer_active and gasp_active,
+		"Plateia 3D curva com %d bonequinhos (MultiMeshInstance3D) + trigger_crowd_cheer() e trigger_crowd_gasp() ativos" % crowd_cnt)
+
+	var env: Environment = main.stage.world_env.environment
+	_assert(env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_intensity <= 0.25 and env.glow_bloom <= 0.08 and not env.fog_enabled and not env.volumetric_fog_enabled,
+		"WorldEnvironment ACES calibrado (exposure=%.1f, glow=%.2f, bloom=%.2f, fog=false, zero cones)" % [env.tonemap_exposure, env.glow_intensity, env.glow_bloom])
+
 	# Restaura padrão antes de sair
 	main._set_host_player(-1, false)
 	main.host_picks_questions = false

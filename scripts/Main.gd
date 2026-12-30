@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.5.2"
+const APP_VERSION := "3.6.0"
 const CONFIG_SCHEMA_VERSION := 350
 
 const HOST_GREETINGS := [
@@ -2986,6 +2986,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 		if cons > 0:
 			_show_money_toast("Consolação: +%s para %s" % [GameConfig.format_money(cons), p["name"]], Color("#fb923c"))
 		stage.set_mood("wrong")
+		stage.trigger_crowd_gasp(2.6)
 		narrator.set_bgm_mood("off")
 		cam_director.set_preset("hotseat_close")
 		cam_director.add_trauma(0.22)
@@ -3959,6 +3960,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 	if is_correct:
 		narrator.play_sfx("correct")
 		stage.set_mood("correct")
+		stage.trigger_crowd_cheer(2.0)
 		chars.trigger_contestant_reaction(cur_player_idx, "cheering", 2.0)
 		lbl_explanation_banner.text = "✅ PONTO PARA %s! Placar X1: %s %d x %d %s  •  %s" % [
 			str(cur_p["name"]).to_upper(), p1["name"], x1_scores[0], x1_scores[1], p2["name"], exp_txt
@@ -3967,6 +3969,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 	else:
 		narrator.play_sfx("wrong")
 		stage.set_mood("wrong")
+		stage.trigger_crowd_gasp(2.0)
 		chars.trigger_contestant_reaction(cur_player_idx, "defeated", 2.0)
 		lbl_explanation_banner.text = "❌ ERROU! Certa: %s) %s. Placar X1: %s %d x %d %s" % [
 			GameConfig.LETTERS[ans], str(current_q["options"][ans]), p1["name"], x1_scores[0], x1_scores[1], p2["name"]
