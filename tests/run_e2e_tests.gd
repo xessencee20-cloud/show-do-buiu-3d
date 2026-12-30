@@ -69,6 +69,14 @@ func _init() -> void:
 		if main.players[i]["name"] != expected_names[i]:
 			names_ok = false
 	_assert(names_ok, "7 participantes oficiais corretos: Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho")
+	var bios_ok: bool = (
+		GameConfig.get_bio_for_name("Buiu").contains("flamenguista")
+		and GameConfig.get_bio_for_name("Windust").contains("Painho")
+		and GameConfig.get_bio_for_name("Essency").contains("melhores do mundo")
+		and GameConfig.get_bio_for_name("Nynxy").contains("Soraka")
+		and GameConfig.get_bio_for_name("Fainho").contains("PCD")
+	)
+	_assert(bios_ok, "Anúncios personalizados carregados para Buiu, Windust, Essency, Nynxy e Fainho")
 
 	# Testa carregamento de todos os 3 apresentadores 3D
 	var all_hosts_ok := true

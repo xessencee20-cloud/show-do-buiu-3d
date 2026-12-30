@@ -257,15 +257,21 @@ func show_title(title: String, subtitle: String, accent: Color = Color("#21c25e"
 	subtitle_label.add_theme_color_override("font_color", Color("#fca5a5") if accent.r > 0.85 and accent.g < 0.35 else Color("#fef08a"))
 
 
-func show_spotlight(player_name: String, chair_num: int, money_text: String, accent: Color) -> void:
+func show_spotlight(player_name: String, chair_num: int, money_text: String, accent: Color, bio_text: String = "") -> void:
 	_reset_dynamic_boxes()
 	_set_accent(accent)
-	badge_label.text = "● APRESENTAÇÃO VIP  •  CADEIRA #%d" % chair_num
-	title_label.add_theme_font_size_override("font_size", 112)
+	badge_label.text = "● APRESENTAÇÃO VIP  •  CADEIRA #%d  •  COFRE: %s" % [chair_num, money_text]
+	title_label.add_theme_font_size_override("font_size", 104)
 	title_label.text = player_name.to_upper()
 	subtitle_label.visible = true
-	subtitle_label.text = "COFRE ATUAL: %s" % money_text
-	subtitle_label.add_theme_color_override("font_color", Color("#4ade80"))
+	if not bio_text.strip_edges().is_empty():
+		subtitle_label.add_theme_font_size_override("font_size", 36 if bio_text.length() > 85 else 42)
+		subtitle_label.text = bio_text
+		subtitle_label.add_theme_color_override("font_color", Color("#fef08a"))
+	else:
+		subtitle_label.add_theme_font_size_override("font_size", 46)
+		subtitle_label.text = "COFRE ATUAL: %s" % money_text
+		subtitle_label.add_theme_color_override("font_color", Color("#4ade80"))
 
 
 func show_question(player_name: String, category: String, prize_label: String, q_text: String, hit_t: String, stop_t: String, err_t: String, accent: Color, current_step_idx: int = 0, diff_label: String = "") -> void:

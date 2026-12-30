@@ -30,6 +30,7 @@ const CONTESTANTS := [
 		"full_name": "Buiu (Rowan)",
 		"path": "res://assets/models/contestants/rowan-abernathy.glb",
 		"color": Color("#38bdf8"),
+		"bio": "Cria do Rio de Janeiro, do complexo, ele vem pra mostrar que é o ser mais inteligente da história, flamenguista nato!",
 	},
 	{
 		"id": "bo-liang",
@@ -37,6 +38,7 @@ const CONTESTANTS := [
 		"full_name": "Windust (Bo Liang)",
 		"path": "res://assets/models/contestants/bo-liang.glb",
 		"color": Color("#f59e0b"),
+		"bio": "Teve sua cara queimada na infância, agora cuida de crianças de ONG, dirige ônibus por toda São Paulo e é eleitor ferrenho do Painho!",
 	},
 	{
 		"id": "freja-madsen",
@@ -44,6 +46,7 @@ const CONTESTANTS := [
 		"full_name": "Essency (Freja)",
 		"path": "res://assets/models/contestants/freja-madsen.glb",
 		"color": Color("#ec4899"),
+		"bio": "Um dos melhores do mundo em tudo!",
 	},
 	{
 		"id": "kavya-joshi",
@@ -51,6 +54,7 @@ const CONTESTANTS := [
 		"full_name": "Juju (Kavya)",
 		"path": "res://assets/models/contestants/kavya-joshi.glb",
 		"color": Color("#a78bfa"),
+		"bio": "Chegando com tudo no estúdio pronta para dominar o palco e levar o prêmio milionário!",
 	},
 	{
 		"id": "zoraida-juarez",
@@ -58,6 +62,7 @@ const CONTESTANTS := [
 		"full_name": "Nynxy (Zoraida)",
 		"path": "res://assets/models/contestants/zoraida-juarez.glb",
 		"color": Color("#06b6d4"),
+		"bio": "Uma pessoa com TDAH altíssimo e mono Soraka, agora é padeira e macumbeira!",
 	},
 	{
 		"id": "twiglet-sproutwood",
@@ -65,6 +70,7 @@ const CONTESTANTS := [
 		"full_name": "Remix (Twiglet)",
 		"path": "res://assets/models/contestants/twiglet-sproutwood.glb",
 		"color": Color("#22c55e"),
+		"bio": "Sempre na estratégia fina, pronto pra virar qualquer jogo no palco do Show do Buiu!",
 	},
 	{
 		"id": "amara-wanjiku",
@@ -72,8 +78,17 @@ const CONTESTANTS := [
 		"full_name": "Fainho (Amara)",
 		"path": "res://assets/models/contestants/amara-wanjiku.glb",
 		"color": Color("#fb7185"),
+		"bio": "Um ser corcunda, vem pra ganhar o prêmio milionário, porque é recusado em todos os trabalhos por ser PCD!",
 	},
 ]
+
+
+static func get_bio_for_name(player_name: String) -> String:
+	var target := player_name.strip_edges().to_lower()
+	for c in CONTESTANTS:
+		if str(c["name"]).to_lower() == target:
+			return str(c.get("bio", ""))
+	return ""
 
 # Catálogo completo de 9 avatares Cozy Storybook 3D disponíveis no editor do lobby
 const AVATAR_CATALOG := [

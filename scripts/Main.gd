@@ -5,7 +5,7 @@ extends Node3D
 ## 3 Minigames em Dinheiro: 1) Show do Buiu (Escada Progressiva)  2) Roubo do Cofre  3) Tudo ou Nada (2x).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.1.0"
+const APP_VERSION := "3.1.1"
 
 const HOST_GREETINGS := [
 	"Boa noite, auditório! Sejam muito bem-vindos ao Show do Buiu! Hoje a nossa turma de sete amigos vai disputar quatro minigames valendo muito dinheiro!",
@@ -248,6 +248,7 @@ func _init_players_data() -> void:
 			"name": c["name"],
 			"avatar_id": c["id"],
 			"color": c["color"],
+			"bio": str(c.get("bio", "")),
 			"is_bot": false,
 			"balance": 0,
 			"round_earned": 0,
@@ -261,6 +262,13 @@ func _init_players_data() -> void:
 			"skips_left": 2,
 			"correct_count": 0,
 		})
+
+
+func _get_player_bio(p: Dictionary) -> String:
+	var b: String = str(p.get("bio", "")).strip_edges()
+	if not b.is_empty():
+		return b
+	return GameConfig.get_bio_for_name(str(p.get("name", "")))
 
 
 func _reset_match() -> void:
@@ -302,6 +310,8 @@ func _load_saved_settings() -> void:
 			players[i]["name"] = str(cfg.get_value(sec, "name", players[i]["name"]))
 			players[i]["avatar_id"] = str(cfg.get_value(sec, "avatar_id", players[i]["avatar_id"]))
 			players[i]["is_bot"] = bool(cfg.get_value(sec, "is_bot", false))
+			var saved_bio: String = str(cfg.get_value(sec, "bio", "")).strip_edges()
+			players[i]["bio"] = saved_bio if not saved_bio.is_empty() else GameConfig.get_bio_for_name(players[i]["name"])
 
 
 func _apply_saved_audio_settings() -> void:
@@ -321,6 +331,7 @@ func _save_settings() -> void:
 		cfg.set_value(sec, "name", players[i]["name"])
 		cfg.set_value(sec, "avatar_id", players[i]["avatar_id"])
 		cfg.set_value(sec, "is_bot", players[i]["is_bot"])
+		cfg.set_value(sec, "bio", _get_player_bio(players[i]))
 	cfg.save(SETTINGS_PATH)
 
 
@@ -916,6 +927,18 @@ func _populate_lobby_players() -> void:
 		)
 		vb.add_child(av_opt)
 
+		var bio_edit := LineEdit.new()
+		bio_edit.placeholder_text = "Frase de anúncio..."
+		bio_edit.text = _get_player_bio(p)
+		bio_edit.tooltip_text = _get_player_bio(p)
+		bio_edit.add_theme_font_size_override("font_size", 11)
+		bio_edit.text_changed.connect(func(new_bio: String):
+			players[idx_cap]["bio"] = new_bio.strip_edges()
+			bio_edit.tooltip_text = new_bio
+			_save_settings()
+		)
+		vb.add_child(bio_edit)
+
 
 func _build_game_hud(parent: Control) -> void:
 	game_hud = Control.new()
@@ -1479,15 +1502,17 @@ func _run_auditorium_opening(tok: int) -> void:
 			break
 		var p: Dictionary = players[i]
 		var chair: Dictionary = stage.vip_chairs[i]
+		var bio: String = _get_player_bio(p)
 		_sync_all_vip_plaques(i)
 		stage.set_follow_spotlight_point(chair["seat_anchor"] + Vector3(0.0, 0.8, 0.0))
 		chars.face_host_toward(chair["seat_anchor"])
-		chars.trigger_host_gesture("pointing_forward", 2.0)
-		chars.trigger_contestant_reaction(i, "two_hand_wave", 2.4)
+		chars.trigger_host_gesture("pointing_forward", 2.4)
+		chars.trigger_contestant_reaction(i, "two_hand_wave", 3.0)
 		cam_director.set_preset("vip_chair", {"seat_pos": chair["seat_anchor"]})
-		stage.led_wall.show_spotlight(p["name"], i + 1, GameConfig.format_money(int(p["balance"])), p["color"])
+		stage.led_wall.show_spotlight(p["name"], i + 1, GameConfig.format_money(int(p["balance"])), p["color"], bio)
 		narrator.play_sfx("applause")
-		await _speak_and_wait("Na cadeira VIP número %d, fortes aplausos para %s!" % [i + 1, p["name"]], "hype")
+		var intro_line := "Na cadeira VIP número %d, fortes aplausos para %s! %s" % [i + 1, p["name"], bio] if not bio.is_empty() else "Na cadeira VIP número %d, fortes aplausos para %s!" % [i + 1, p["name"]]
+		await _speak_and_wait(intro_line, "hype")
 
 	stage.clear_follow_spotlight()
 	btn_skip_intro_live.visible = false
