@@ -88,9 +88,10 @@ func _init() -> void:
 		var skel: Skeleton3D = rig.get("skeleton", null)
 		var ap: AnimationPlayer = rig.get("anim_player", null)
 		var dims: Vector2 = main.chars._measure_true_height_and_min_y(rig["model"])
-		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10 or absf(dims.x - 1.75) > 0.08:
+		var target_h: float = GameConfig.get_avatar_target_height(str(rig.get("avatar_id", "")))
+		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10 or absf(dims.x - target_h) > 0.08:
 			standing_rig_ok = false
-	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (Buiu, Windust, Juju, Nynxy, Remix, Fainho) têm ~1.75m, 20 ossos Mixamo e 10 animações")
+	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (Brain Show ~1.52m) têm altura calibrada, 20 ossos Mixamo e 10 animações")
 
 	# Auditoria completa do Essency (cadeira motorizada 1,35 m, rodas em Y=0, sem duplicar cadeira VIP!)
 	var ess_rig: Dictionary = main.chars.contestants[2]
@@ -164,8 +165,8 @@ func _init() -> void:
 	main.chars.swap_contestant_avatar(6, "pia-barbarigo")
 	await process_frame
 	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[6]["skeleton"] != null, "Avatares clássicos extras (Rafaela e Pia) continuam carregando sem erros")
-	main.chars.swap_contestant_avatar(4, "nynxy-custom")
-	main.chars.swap_contestant_avatar(6, "fainho-custom")
+	main.chars.swap_contestant_avatar(4, "nynxy-brainshow")
+	main.chars.swap_contestant_avatar(6, "fainho-brainshow")
 	await process_frame
 
 	# Simulação física da caminhada da Cadeira Central #4 (Juju) até a Cadeira Quente e volta!
@@ -497,7 +498,7 @@ func _init() -> void:
 		main.host_player_idx == 0
 		and main.host_picks_questions == true
 		and main._get_host_name() == "Buiu"
-		and main.chars.host_actor["id"] == "buiu-custom"
+		and main.chars.host_actor["id"] == "buiu-brainshow"
 		and not main.chars.contestants[0]["container"].visible
 		and not main.stage.vip_chairs[0]["chair_node"].visible,
 		"Jogador como Apresentador (Buiu): boneco 3D assume o palco, oculta clone/cadeira VIP #1 e ativa Modo Host"
@@ -508,7 +509,7 @@ func _init() -> void:
 	await process_frame
 	_assert(
 		main.host_player_idx == 2
-		and main.chars.host_actor["id"] == "essency-custom"
+		and main.chars.host_actor["id"] == "essency-brainshow"
 		and bool(main.chars.host_actor.get("is_motorized", false)) == true
 		and not main.chars.contestants[2]["container"].visible
 		and main.chars.contestants[0]["container"].visible,

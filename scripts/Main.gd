@@ -5,8 +5,8 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.6.0"
-const CONFIG_SCHEMA_VERSION := 350
+const APP_VERSION := "3.7.0"
+const CONFIG_SCHEMA_VERSION := 370
 
 const HOST_GREETINGS := [
 	"Boa noite, Brasil! Tá no ar o Show do Buiu! Hoje nossa turma de sete amigos vai disputar o Show do Milhão e o Duelo X1 Mata-Mata... Quem será que sai milionário hoje?!",
@@ -361,15 +361,15 @@ func _load_saved_settings() -> void:
 	timer_enabled = bool(cfg.get_value("studio", "timer_enabled", false))
 	_saved_bgm_enabled = bool(cfg.get_value("studio", "bgm_enabled", true))
 
-	# Migração automática v3.4.0+: atualiza TODOS os 7 bonecos antigos para os novos modelos 3D oficiais!
+	# Migração automática v3.7.0+: promove automaticamente os 7 participantes para a nova edição Brain Show 3D!
 	var legacy_upgrade := {
-		"buiu": {"old": "rowan-abernathy", "new": "buiu-custom"},
-		"windust": {"old": "bo-liang", "new": "windust-custom"},
-		"essency": {"old": "freja-madsen", "new": "essency-custom"},
-		"juju": {"old": "kavya-joshi", "new": "juju-custom"},
-		"nynxy": {"old": "zoraida-juarez", "new": "nynxy-custom"},
-		"remix": {"old": "twiglet-sproutwood", "new": "remix-custom"},
-		"fainho": {"old": "amara-wanjiku", "new": "fainho-custom"},
+		"buiu": {"olds": ["rowan-abernathy", "buiu-custom"], "new": "buiu-brainshow"},
+		"windust": {"olds": ["bo-liang", "windust-custom"], "new": "windust-brainshow"},
+		"essency": {"olds": ["freja-madsen", "essency-custom"], "new": "essency-brainshow"},
+		"juju": {"olds": ["kavya-joshi", "juju-custom"], "new": "juju-brainshow"},
+		"nynxy": {"olds": ["zoraida-juarez", "nynxy-custom"], "new": "nynxy-brainshow"},
+		"remix": {"olds": ["twiglet-sproutwood", "remix-custom"], "new": "remix-brainshow"},
+		"fainho": {"olds": ["amara-wanjiku", "fainho-custom"], "new": "fainho-brainshow"},
 	}
 
 	for i in range(players.size()):
@@ -381,7 +381,7 @@ func _load_saved_settings() -> void:
 			var pname_l := str(players[i]["name"]).strip_edges().to_lower()
 			if schema_ver < CONFIG_SCHEMA_VERSION and legacy_upgrade.has(pname_l):
 				var upg: Dictionary = legacy_upgrade[pname_l]
-				if saved_av == str(upg["old"]):
+				if (upg["olds"] as Array).has(saved_av):
 					saved_av = str(upg["new"])
 					saved_hat = "none"
 			players[i]["avatar_id"] = saved_av

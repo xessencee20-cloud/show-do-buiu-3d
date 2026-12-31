@@ -189,7 +189,10 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 			bones["hips_height"] = clampf(hips_world_y, 0.35, 1.25)
 		if int(bones["head"]) >= 0:
 			var head_world_y: float = (skel.global_transform * skel.get_bone_global_rest(int(bones["head"])).origin).y - container.global_position.y
-			bones["head_crown_y"] = clampf(target_height - head_world_y, 0.14, 0.32)
+			var crown_h: float = clampf(target_height - head_world_y, 0.14, 0.58)
+			bones["head_crown_y"] = crown_h
+			if crown_h > 0.34:
+				bones["head_scale"] = clampf(crown_h / 0.33, 1.15, 1.45)
 
 		# Retarget das 10 animações Mixamo
 		var lib := AnimationLibrary.new()
@@ -221,15 +224,24 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 
 				var kcount := src.track_get_key_count(t)
 				var base_pos := Vector3.ZERO
+				var rest_hips_pos := Vector3.ZERO
+				var hip_scale: float = 1.0
 				if norm == "hips" and ttype == Animation.TYPE_POSITION_3D and kcount > 0:
 					base_pos = src.track_get_key_value(t, 0)
+					if int(bones["hips"]) >= 0:
+						rest_hips_pos = skel.get_bone_rest(int(bones["hips"])).origin
+						var base_len: float = base_pos.length()
+						var rest_len: float = rest_hips_pos.length()
+						if base_len > 0.05 and rest_len > 0.05:
+							hip_scale = rest_len / base_len
 
 				for k in range(kcount):
 					var ktime := src.track_get_key_time(t, k)
 					var kval: Variant = src.track_get_key_value(t, k)
 					if norm == "hips" and ttype == Animation.TYPE_POSITION_3D and kval is Vector3:
 						var v: Vector3 = kval
-						kval = Vector3(base_pos.x, v.y, base_pos.z)
+						var dz: float = (v.z - base_pos.z) * hip_scale
+						kval = Vector3(rest_hips_pos.x, rest_hips_pos.y, rest_hips_pos.z + dz)
 					dst.track_insert_key(nt, ktime, kval)
 
 			if dst.get_track_count() > 0:
@@ -521,8 +533,9 @@ func _apply_cosmetics_to_actor(rig: Dictionary, hat_id: String, aura_id: String)
 			rig["hat_node"] = att
 		elif bool(rig.get("is_motorized", false)) and is_instance_valid(rig["model"]):
 			var anchor := Node3D.new()
-			anchor.position = Vector3(0.0, 1.12, -0.04)
-			var prop := _build_hat_mesh(hat_id, 0.21, 0.78)
+			var is_chibi_mot: bool = str(rig.get("avatar_id", "")).ends_with("-brainshow")
+			anchor.position = Vector3(0.0, 1.12, -0.02 if is_chibi_mot else -0.04)
+			var prop := _build_hat_mesh(hat_id, 0.21, 1.15 if is_chibi_mot else 0.78)
 			anchor.add_child(prop)
 			rig["model"].add_child(anchor)
 			rig["hat_node"] = anchor
