@@ -40,6 +40,7 @@ func _find_local_relay_binary() -> String:
 	var candidates := [
 		exe_dir.path_join(bin_name),
 		ProjectSettings.globalize_path("res://build/win64/" + bin_name),
+		ProjectSettings.globalize_path("res://build/linux/buiu_relay_linux"),
 		"/tmp/buiu_relay_linux",
 	]
 	for p in candidates:

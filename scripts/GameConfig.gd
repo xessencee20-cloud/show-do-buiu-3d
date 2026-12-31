@@ -106,32 +106,29 @@ static func get_portrait_for_name(player_name: String) -> String:
 	return ""
 
 
-# Catálogo completo de avatares 3D (7 Brain Show 3D + 7 Realistas da Turma + 9 Clássicos)
+# Catálogo oficial: SOMENTE as 7 skins principais da turma (Brain Show 3D)
 const AVATAR_CATALOG := [
-	{"id": "buiu-brainshow", "label": "Buiu (Brain Show 3D)", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/models/contestants/buiu-brainshow.glb"},
-	{"id": "windust-brainshow", "label": "Windust (Brain Show 3D)", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/models/contestants/windust-brainshow.glb"},
-	{"id": "essency-brainshow", "label": "Essency (Brain Show • Motorizada)", "rarity": "LENDÁRIO", "custom": true, "motorized": true, "height": 1.35, "path": "res://assets/models/contestants/essency-brainshow.glb"},
-	{"id": "juju-brainshow", "label": "Juju (Brain Show 3D)", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.50, "path": "res://assets/models/contestants/juju-brainshow.glb"},
-	{"id": "nynxy-brainshow", "label": "Nynxy (Brain Show 3D)", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.50, "path": "res://assets/models/contestants/nynxy-brainshow.glb"},
-	{"id": "remix-brainshow", "label": "Remix (Brain Show 3D)", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/models/contestants/remix-brainshow.glb"},
-	{"id": "fainho-brainshow", "label": "Fainho (Brain Show 3D)", "rarity": "LENDÁRIO", "custom": true, "motorized": false, "height": 1.54, "path": "res://assets/models/contestants/fainho-brainshow.glb"},
-	{"id": "buiu-custom", "label": "Buiu (Realista 3D)", "rarity": "ÉPICO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/buiu-custom.glb"},
-	{"id": "windust-custom", "label": "Windust (Realista 3D)", "rarity": "ÉPICO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/windust-custom.glb"},
-	{"id": "essency-custom", "label": "Essency (Realista • Motorizada)", "rarity": "ÉPICO", "custom": true, "motorized": true, "height": 1.35, "path": "res://assets/models/contestants/essency-custom.glb"},
-	{"id": "juju-custom", "label": "Juju (Realista 3D)", "rarity": "ÉPICO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/juju-custom.glb"},
-	{"id": "nynxy-custom", "label": "Nynxy (Realista 3D)", "rarity": "ÉPICO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/nynxy-custom.glb"},
-	{"id": "remix-custom", "label": "Remix (Realista 3D)", "rarity": "ÉPICO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/remix-custom.glb"},
-	{"id": "fainho-custom", "label": "Fainho (Realista 3D)", "rarity": "ÉPICO", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/models/contestants/fainho-custom.glb"},
-	{"id": "rowan-abernathy", "label": "Rowan (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/rowan-abernathy.glb"},
-	{"id": "bo-liang", "label": "Bo Liang (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/bo-liang.glb"},
-	{"id": "freja-madsen", "label": "Freja (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/freja-madsen.glb"},
-	{"id": "kavya-joshi", "label": "Kavya (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/kavya-joshi.glb"},
-	{"id": "zoraida-juarez", "label": "Zoraida (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/zoraida-juarez.glb"},
-	{"id": "twiglet-sproutwood", "label": "Twiglet (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/twiglet-sproutwood.glb"},
-	{"id": "amara-wanjiku", "label": "Amara (Clássico)", "rarity": "COMUM", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/amara-wanjiku.glb"},
-	{"id": "rafaela-iglesias", "label": "Rafaela (Clássico)", "rarity": "RARO", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/rafaela-iglesias.glb"},
-	{"id": "pia-barbarigo", "label": "Pia (Clássico)", "rarity": "RARO", "custom": false, "motorized": false, "height": 1.44, "path": "res://assets/models/contestants/pia-barbarigo.glb"},
+	{"id": "buiu-brainshow", "label": "Buiu", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/models/contestants/buiu-brainshow.glb"},
+	{"id": "windust-brainshow", "label": "Windust", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/models/contestants/windust-brainshow.glb"},
+	{"id": "essency-brainshow", "label": "Essency (Motorizada)", "rarity": "PRINCIPAL", "custom": true, "motorized": true, "height": 1.35, "path": "res://assets/models/contestants/essency-brainshow.glb"},
+	{"id": "juju-brainshow", "label": "Juju", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.50, "path": "res://assets/models/contestants/juju-brainshow.glb"},
+	{"id": "nynxy-brainshow", "label": "Nynxy", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.50, "path": "res://assets/models/contestants/nynxy-brainshow.glb"},
+	{"id": "remix-brainshow", "label": "Remix", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/models/contestants/remix-brainshow.glb"},
+	{"id": "fainho-brainshow", "label": "Fainho", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.54, "path": "res://assets/models/contestants/fainho-brainshow.glb"},
 ]
+
+
+static func is_valid_avatar(avatar_id: String) -> bool:
+	for a in AVATAR_CATALOG:
+		if str(a["id"]) == avatar_id:
+			return true
+	return false
+
+
+static func get_default_avatar_for_slot(slot_idx: int) -> String:
+	if slot_idx >= 0 and slot_idx < CONTESTANTS.size():
+		return str(CONTESTANTS[slot_idx]["id"])
+	return str(CONTESTANTS[0]["id"])
 
 
 static func is_motorized_avatar(avatar_id: String) -> bool:
@@ -144,8 +141,8 @@ static func is_motorized_avatar(avatar_id: String) -> bool:
 static func get_avatar_target_height(avatar_id: String) -> float:
 	for a in AVATAR_CATALOG:
 		if str(a["id"]) == avatar_id:
-			return float(a.get("height", 1.75))
-	return 1.75
+			return float(a.get("height", 1.52))
+	return 1.52
 
 const ANIMATIONS := {
 	"breathing_idle": "res://assets/animations/breathing_idle.glb",
@@ -213,6 +210,7 @@ const RARITY_COLORS := {
 	"RARO": Color("#38bdf8"),
 	"ÉPICO": Color("#c084fc"),
 	"LENDÁRIO": Color("#facc15"),
+	"PRINCIPAL": Color("#facc15"),
 }
 
 const HATS_CATALOG := [

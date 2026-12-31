@@ -235,45 +235,44 @@
   const LETTERS = ['A', 'B', 'C', 'D'];
   const PORTRAITS = ['buiu', 'windust', 'essency', 'juju', 'nynxy', 'remix', 'fainho'];
   const AVATARS = [
-    ['buiu-brainshow', 'Buiu (Brain Show 3D)'],
-    ['windust-brainshow', 'Windust (Brain Show 3D)'],
-    ['essency-brainshow', 'Essency (Brain Show • Motorizada)'],
-    ['juju-brainshow', 'Juju (Brain Show 3D)'],
-    ['nynxy-brainshow', 'Nynxy (Brain Show 3D)'],
-    ['remix-brainshow', 'Remix (Brain Show 3D)'],
-    ['fainho-brainshow', 'Fainho (Brain Show 3D)'],
-    ['buiu-custom', 'Buiu (Realista 3D)'],
-    ['windust-custom', 'Windust (Realista 3D)'],
-    ['essency-custom', 'Essency (Realista • Motorizada)'],
-    ['juju-custom', 'Juju (Realista 3D)'],
-    ['nynxy-custom', 'Nynxy (Realista 3D)'],
-    ['remix-custom', 'Remix (Realista 3D)'],
-    ['fainho-custom', 'Fainho (Realista 3D)'],
+    ['buiu-brainshow', 'Buiu'],
+    ['windust-brainshow', 'Windust'],
+    ['essency-brainshow', 'Essency (Motorizada)'],
+    ['juju-brainshow', 'Juju'],
+    ['nynxy-brainshow', 'Nynxy'],
+    ['remix-brainshow', 'Remix'],
+    ['fainho-brainshow', 'Fainho'],
   ];
   const HATS = [
-    ['none', 'Sem Chapéu'],
+    ['none', 'Sem Acessório'],
+    ['cap_flame', 'Boné Rubro-Negro'],
+    ['party_cone', 'Chapéu Festa Neon'],
+    ['top_hat', 'Cartola Milionária'],
+    ['visor_cyber', 'Visor Cyber Neon'],
+    ['wizard_hat', 'Chapéu Místico'],
     ['crown_mini', 'Coroa Real VIP'],
-    ['top_hat', 'Cartola Dourada'],
-    ['cap_flame', 'Boné Chama'],
-    ['party_cone', 'Chapéu de Festa'],
-    ['wizard_hat', 'Chapéu Mago'],
-    ['halo_gold', 'Auréola Milionária'],
-    ['visor_cyber', 'Visor Cyber'],
+    ['halo_gold', 'Auréola Dourada'],
   ];
   const AURAS = [
     ['none', 'Sem Aura'],
-    ['gold_spark', 'Aura Milionária'],
-    ['flame_ring', 'Chamas da Arena'],
-    ['cyber_pulse', 'Pulso Cyber'],
-    ['star_burst', 'Estrelas VIP'],
+    ['emerald_vip', 'Brilho Esmeralda'],
+    ['neon_cyber', 'Pulso Cyber'],
+    ['flames_aura', 'Chamas da Arena'],
+    ['gold_ring', 'Aura Milionária'],
   ];
   const EMOTES = [
-    ['cheering', 'Comemorar'],
+    ['cheering', 'Torcida Insana'],
     ['victory', 'Vitória Épica'],
     ['two_hand_wave', 'Aceno VIP'],
-    ['clapping', 'Aplaudir'],
-    ['formal_bow', 'Reverência'],
+    ['clapping', 'Aplauso Deboche'],
+    ['formal_bow', 'Reverência Gala'],
   ];
+
+  function portraitForAvatar(avId, fallbackIdx) {
+    const k = String(avId || '').replace('-brainshow', '');
+    if (PORTRAITS.includes(k)) return k;
+    return PORTRAITS[fallbackIdx] || 'buiu';
+  }
 
   let clientId = localStorage.getItem('buiu_client_id');
   if (!clientId) {
@@ -407,13 +406,15 @@
 
   function renderLobby(st, myIdx) {
     const players = st.players || [];
-    const connectedCount = players.filter((p) => p.client_id).length;
-    const hostIdx = typeof st.host_player_idx === 'number' ? st.host_player_idx : -1;
+    const connected = players.filter((p) => p.client_id);
+    const connectedCount = connected.length;
+    const hostIdx = typeof st.host_player_idx === 'number' ? st.host_player_idx : 0;
+    const hostP = players[hostIdx] || players[0];
 
     let html = `
       <div class="card gold">
         <h2>Escolha seu Personagem (${connectedCount}/7 online)</h2>
-        <p class="sub">Somente os amigos conectados jogam (zero bots!). Escolha uma das 7 cadeiras VIP abaixo:</p>
+        <p class="sub">1 amigo apresenta com a própria skin no palco e os outros jogam como participantes (zero bots!):</p>
         <div class="roster-grid">
     `;
 
@@ -423,22 +424,36 @@
       const isHost = hostIdx === idx;
       const cls = isMine ? 'char-card mine' : (isTaken ? 'char-card taken' : 'char-card');
       let badge = '<span class="char-badge free">LIVRE</span>';
-      if (isMine && isHost) badge = '<span class="char-badge host">★ APRESENTADOR</span>';
+      if (isMine && isHost) badge = '<span class="char-badge host">🎙️ APRESENTADOR</span>';
       else if (isMine && p.ready) badge = '<span class="char-badge ready">✓ PRONTO</span>';
       else if (isMine) badge = '<span class="char-badge mine">SEU BONECO</span>';
-      else if (isTaken && isHost) badge = '<span class="char-badge host">APRESENTADOR</span>';
+      else if (isTaken && isHost) badge = '<span class="char-badge host">🎙️ APRESENTADOR</span>';
       else if (isTaken && p.ready) badge = '<span class="char-badge ready">✓ PRONTO</span>';
-      else if (isTaken) badge = '<span class="char-badge">OCUPADO</span>';
+      else if (isTaken) badge = '<span class="char-badge">PARTICIPANTE</span>';
 
       html += `
         <button class="${cls}" data-claim="${idx}" ${isTaken ? 'disabled' : ''}>
-          <img src="/portraits/${PORTRAITS[idx] || 'buiu'}.jpg" alt="${esc(p.name)}" />
+          <img src="/portraits/${portraitForAvatar(p.avatar_id, idx)}.jpg" alt="${esc(p.name)}" />
           <div class="char-name">${esc(p.name)}</div>
           ${badge}
         </button>
       `;
     });
     html += `</div></div>`;
+
+    if (connectedCount > 0) {
+      html += `
+        <div class="card purple">
+          <h2>🎙️ Apresentador do Show: ${esc(hostP ? hostP.name : '')}</h2>
+          <p class="sub">Toque em quem vai apresentar hoje — o apresentador entra no palco com a própria skin 3D e os outros jogam!</p>
+          <div class="react-row">
+      `;
+      connected.forEach((p) => {
+        const isH = p.index === hostIdx;
+        html += `<button class="btn sm ${isH ? 'gold' : 'ghost'}" data-set-host="${p.index}">${isH ? '🎙️ ' : ''}${esc(p.name)}${isH ? ' ✓' : ''}</button>`;
+      });
+      html += `</div></div>`;
+    }
 
     if (myIdx >= 0) {
       const me = players[myIdx];
@@ -448,13 +463,13 @@
       html += `
         <div class="card emerald">
           <h2>Seu Vestiário 3D ao Vivo — ${esc(me.name)}</h2>
-          <p class="sub">Tudo que você trocar aqui atualiza na hora no boneco 3D da tela do Host!</p>
+          <p class="sub">Tudo que você trocar aqui atualiza na hora no palco 3D${isHost ? ' (inclusive sua skin de Apresentador!)' : ''}!</p>
           <div class="row2">
             <button class="btn ${me.ready ? 'gold' : 'emerald'}" id="btnReady">
               ${me.ready ? '✅ PRONTO! (Clique p/ editar)' : '👍 MARCAR COMO PRONTO'}
             </button>
-            <button class="btn ${isHost ? 'purple' : 'ghost'}" id="btnHostRole">
-              ${isHost ? '🎙️ SOU O APRESENTADOR' : '🎙️ Virar Apresentador'}
+            <button class="btn ${isHost ? 'gold' : 'purple'}" id="btnHostRole">
+              ${isHost ? '🎙️ SOU O APRESENTADOR ✓' : '🎙️ Virar Apresentador'}
             </button>
           </div>
 
@@ -466,7 +481,7 @@
 
           <div class="custom-grid">
             <div>
-              <label class="fld" for="selAvatar">Boneco 3D</label>
+              <label class="fld" for="selAvatar">Skin Principal 3D</label>
               <select id="selAvatar">${optList(AVATARS, me.avatar_id)}</select>
             </div>
             <div>
@@ -786,6 +801,12 @@
   function bindEvents() {
     document.querySelectorAll('[data-claim]').forEach((b) => {
       b.onclick = () => sendAction('claim_slot', { slot_idx: Number(b.dataset.claim) });
+    });
+    document.querySelectorAll('[data-set-host]').forEach((b) => {
+      b.onclick = () => {
+        sendAction('set_host_slot', { slot_idx: Number(b.dataset.setHost) });
+        showToast('Apresentador atualizado no palco 3D!');
+      };
     });
     const btnReady = $('btnReady');
     if (btnReady) btnReady.onclick = () => sendAction('toggle_ready', {});

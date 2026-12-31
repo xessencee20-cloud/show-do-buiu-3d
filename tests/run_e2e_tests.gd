@@ -97,7 +97,7 @@ func _init() -> void:
 	var ess_rig: Dictionary = main.chars.contestants[2]
 	var ess_dims: Vector2 = main.chars._measure_true_height_and_min_y(ess_rig["model"])
 	var ess_vip_chair_hidden: bool = not (main.stage.vip_chairs[2]["chair_node"] as Node3D).visible
-	var other_vip_chair_visible: bool = (main.stage.vip_chairs[0]["chair_node"] as Node3D).visible
+	var other_vip_chair_visible: bool = (main.stage.vip_chairs[1]["chair_node"] as Node3D).visible
 	_assert(
 		bool(ess_rig.get("is_motorized", false))
 		and absf(ess_dims.x - 1.35) < 0.06
@@ -134,17 +134,30 @@ func _init() -> void:
 			portraits_ok = false
 	_assert(portraits_ok, "Todos os 7 retratos oficiais (incluindo Essency motorizado) carregáveis no projeto")
 
-	# Testa carregamento de todos os 3 apresentadores 3D
-	var all_hosts_ok := true
-	for hdef in GameConfig.HOSTS:
-		main.chars.load_host(hdef["id"])
-		await process_frame
-		var hap: AnimationPlayer = main.chars.host_actor.get("anim_player", null)
-		if hap == null or hap.get_animation_list().size() != 10:
-			all_hosts_ok = false
-	main.chars.load_host("julian-ashworth")
+	# Catálogo limpo: SOMENTE as 7 skins principais da turma (Brain Show 3D), sem clássicos nem duplicadas!
+	var main_ids_ok: bool = (GameConfig.AVATAR_CATALOG.size() == 7)
+	for av in GameConfig.AVATAR_CATALOG:
+		if not str(av["id"]).ends_with("-brainshow"):
+			main_ids_ok = false
+	_assert(main_ids_ok and not GameConfig.is_valid_avatar("rafaela-iglesias") and not GameConfig.is_valid_avatar("buiu-custom"),
+		"Catálogo de skins limpo: apenas as 7 skins principais da turma (zero skins antigas/clássicas)")
+
+	# Apresentador padrão já é um amigo do lobby (Buiu) e trocar para Juju coloca a skin EXATA da Juju no palco!
+	var boot_host_ok: bool = (main.host_player_idx == 0 and main.chars.host_actor["id"] == "buiu-brainshow")
+	main._set_host_player(3, false) # Juju vira Apresentadora!
 	await process_frame
-	_assert(all_hosts_ok, "Todos os 3 apresentadores 3D carregam com as 10 animações Mixamo")
+	var juju_host_ok: bool = (
+		main.host_player_idx == 3
+		and main._get_host_name() == "Juju"
+		and main.chars.host_actor["id"] == "juju-brainshow"
+		and not main.chars.contestants[3]["container"].visible
+		and not main.stage.vip_chairs[3]["chair_node"].visible
+		and main.chars.contestants[0]["container"].visible
+	)
+	main._set_host_player(0, false)
+	await process_frame
+	_assert(boot_host_ok and juju_host_ok,
+		"Apresentador do Lobby: padrão Buiu (skin própria) e ao escolher Juju, ela sobe ao palco com a skin exata juju-brainshow!")
 
 	# Pose sentada real 90° nas cadeiras VIP dos 6 personagens em pé (Essency usa sua própria cadeira motorizada!)
 	var all_seated_ok: bool = (main.stage.vip_chairs.size() == 7 and main.chars.contestants.size() == 7)
@@ -160,11 +173,11 @@ func _init() -> void:
 			all_seated_ok = false
 	_assert(all_seated_ok, "Todos os 6 bonecos em pé sentados corretamente nas cadeiras VIP (joelhos 90°)")
 
-	# Troca de avatares no Vestiário (clássicos + volta para custom)
-	main.chars.swap_contestant_avatar(4, "rafaela-iglesias")
-	main.chars.swap_contestant_avatar(6, "pia-barbarigo")
+	# Troca de skin principal no Vestiário entre os 7 amigos funciona sem erros
+	main.chars.swap_contestant_avatar(4, "juju-brainshow")
+	main.chars.swap_contestant_avatar(6, "remix-brainshow")
 	await process_frame
-	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[6]["skeleton"] != null, "Avatares clássicos extras (Rafaela e Pia) continuam carregando sem erros")
+	_assert(main.chars.contestants[4]["skeleton"] != null and main.chars.contestants[6]["skeleton"] != null, "Troca entre skins principais no Vestiário 3D funciona sem erros")
 	main.chars.swap_contestant_avatar(4, "nynxy-brainshow")
 	main.chars.swap_contestant_avatar(6, "fainho-brainshow")
 	await process_frame
@@ -552,13 +565,13 @@ func _init() -> void:
 	_assert(env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_intensity <= 0.25 and env.glow_bloom <= 0.08 and not env.fog_enabled and not env.volumetric_fog_enabled,
 		"WorldEnvironment ACES calibrado (exposure=%.1f, glow=%.2f, bloom=%.2f, fog=false, zero cones)" % [env.tonemap_exposure, env.glow_intensity, env.glow_bloom])
 
-	# Restaura padrão antes do teste Multiplayer
-	main._set_host_player(-1, false)
+	# Restaura padrão (Buiu host sem picker automático) antes do teste Multiplayer
+	main._set_host_player(0, false)
 	main.host_picks_questions = false
 	main._save_settings()
 
 	# -------------------------------------------------------------------------
-	# 35. MULTIPLAYER ONLINE ESTILO JACKBOX AO VIVO (buiu_relay + 3 WEBSOCKETS!)
+	# 35. MULTIPLAYER ONLINE ESTILO JACKBOX AO VIVO (buiu_relay + 4 WEBSOCKETS + JUJU APRESENTADORA!)
 	# -------------------------------------------------------------------------
 	main._open_multiplayer_lobby()
 	for _w in range(90):
@@ -576,50 +589,65 @@ func _init() -> void:
 		"Multiplayer Jackbox: sala %s aberta ao vivo em buiu_relay (%s)" % [room_code_live, join_url_live]
 	)
 
-	# Conecta 3 clientes WebSocket reais (Buiu, Essency, Nynxy) simulando 3 celulares/navegadores!
+	# Conecta 4 clientes WebSocket reais (Buiu, Essency, Juju, Nynxy) simulando 4 celulares/navegadores!
 	var ws_buiu := WebSocketPeer.new()
 	var ws_ess := WebSocketPeer.new()
+	var ws_juju := WebSocketPeer.new()
 	var ws_nyn := WebSocketPeer.new()
 	ws_buiu.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_buiu" % room_code_live)
 	ws_ess.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_essency" % room_code_live)
+	ws_juju.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_juju" % room_code_live)
 	ws_nyn.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_nynxy" % room_code_live)
 
 	for _w in range(60):
-		ws_buiu.poll()
-		ws_ess.poll()
-		ws_nyn.poll()
+		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll()
 		main.jackbox._process(0.04)
 		await process_frame
-		if ws_buiu.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_ess.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_nyn.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		if ws_buiu.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_ess.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_juju.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_nyn.get_ready_state() == WebSocketPeer.STATE_OPEN:
 			break
 
 	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 0}}))
 	ws_ess.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 2}}))
+	ws_juju.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 3}}))
 	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 4}}))
-	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "customize", "payload": {"hat_id": "crown_mini", "aura_id": "gold_spark"}}))
-	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "toggle_ready", "payload": {}}))
-
-	for _w in range(45):
-		ws_buiu.poll()
-		ws_ess.poll()
-		ws_nyn.poll()
+	for _w in range(40):
+		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll()
 		main.jackbox._process(0.04)
 		await process_frame
-		if main._get_connected_human_count() == 3 and str(main.players[4]["hat_id"]) == "crown_mini":
+		if main._get_connected_human_count() == 4:
+			break
+
+	# Um jogador do lobby (Buiu) escolhe a JUJU como Apresentadora! E Juju/Nynxy editam cosméticos ao vivo!
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "set_host_slot", "payload": {"slot_idx": 3}}))
+	ws_juju.send_text(JSON.stringify({"type": "action", "action": "customize", "payload": {"hat_id": "crown_mini", "aura_id": "gold_ring"}}))
+	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "customize", "payload": {"hat_id": "wizard_hat", "aura_id": "neon_cyber"}}))
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "toggle_ready", "payload": {}}))
+
+	for _w in range(55):
+		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll()
+		main.jackbox._process(0.04)
+		await process_frame
+		if main.host_player_idx == 3 and main.chars.host_actor.get("hat_node") != null and str(main.players[4]["hat_id"]) == "wizard_hat":
 			break
 
 	_assert(
-		main._get_connected_human_count() == 3
+		main._get_connected_human_count() == 4
 		and main._get_playing_human_count() == 3
+		and main.host_player_idx == 3
+		and main._get_host_name() == "Juju"
+		and main.chars.host_actor["id"] == "juju-brainshow"
+		and main.chars.host_actor.get("hat_node") != null
+		and not main.chars.contestants[3]["container"].visible
 		and main.chars.contestants[0]["container"].visible
 		and main.chars.contestants[2]["container"].visible
 		and main.chars.contestants[4]["container"].visible
 		and not main.chars.contestants[1]["container"].visible
-		and str(main.players[4]["hat_id"]) == "crown_mini",
-		"Multiplayer somente humanos: 3 amigos conectados (Buiu, Essency, Nynxy), cadeiras vazias ocultas e skin ao vivo sincronizada"
+		and str(main.players[4]["hat_id"]) == "wizard_hat",
+		"Multiplayer Lobby + Juju Apresentadora: Buiu escolhe Juju no lobby -> Juju sobe ao palco com skin juju-brainshow + coroa, cadeira #4 oculta e 3 participantes humanos (Buiu, Essency, Nynxy) jogam!"
 	)
 
-	# Show do Milhão remoto: Buiu pede Universitários -> Nynxy e Essency votam secretamente -> auto-revela -> Buiu acerta e amigos ganham +20%!
+	# Show do Milhão remoto (Juju apresentando sem trava de picker para testar resposta rápida): Buiu pede Universitários -> Essency e Nynxy votam secretamente!
+	main.host_picks_questions = false
 	main._reset_match()
 	main.active_idx = 0
 	main.ladder_idx = 0
@@ -629,7 +657,7 @@ func _init() -> void:
 
 	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "use_help", "payload": {"help": "universitarios"}}))
 	for _w in range(30):
-		ws_buiu.poll(); ws_ess.poll(); ws_nyn.poll(); main.jackbox._process(0.04); await process_frame
+		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll(); main.jackbox._process(0.04); await process_frame
 		if main.phase == "universitarios":
 			break
 	var univ_opened_mp: bool = (main.phase == "universitarios")
@@ -637,12 +665,12 @@ func _init() -> void:
 	ws_ess.send_text(JSON.stringify({"type": "action", "action": "univ_vote", "payload": {"opt_idx": mp_ans}}))
 	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "univ_vote", "payload": {"opt_idx": mp_ans}}))
 	for _w in range(40):
-		ws_buiu.poll(); ws_ess.poll(); ws_nyn.poll(); main.jackbox._process(0.04); await process_frame
+		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll(); main.jackbox._process(0.04); await process_frame
 		if main.phase == "question" and main.univ_votes.size() == 2:
 			break
 	_assert(
 		univ_opened_mp and main.phase == "question" and main.univ_votes.size() == 2,
-		"Universitários secretos multiplayer: Essency e Nynxy votam nos celulares e auto-revelam no palco!"
+		"Universitários secretos multiplayer: Essency e Nynxy votam nos celulares (Juju apresentadora não vota) e auto-revelam no palco!"
 	)
 
 	# Buiu escolhe a certa e confirma pelo celular -> ganha R$ 1.000 e Essency/Nynxy levam bônus +20%!
@@ -692,9 +720,10 @@ func _init() -> void:
 		"Duelo X1 remoto: Buiu escolheu Essency e pontuou no X1 direto pelo controle web!"
 	)
 
-	# Fecha sala limpa e restaura todas as 7 cadeiras no modo local
+	# Fecha sala limpa e restaura todas as cadeiras no modo local
 	ws_buiu.close()
 	ws_ess.close()
+	ws_juju.close()
 	ws_nyn.close()
 	main._close_multiplayer_room()
 	await process_frame
