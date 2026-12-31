@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.7.0"
+const APP_VERSION := "3.8.0"
 const CONFIG_SCHEMA_VERSION := 370
 
 const HOST_GREETINGS := [
@@ -158,6 +158,32 @@ var btn_skip_speech: Button
 var btn_advance: Button
 var vip_strip: HBoxContainer
 
+# Estado e UI do Modo Multiplayer Online (Estilo Jackbox — Link para Amigos)
+var jackbox: JackboxManager
+var mp_enabled: bool = false
+var mp_server_url: String = ""
+var mp_slots: Dictionary = {} # slot_idx (int) -> {"client_id": String, "ready": bool}
+var mp_univ_votes: Dictionary = {}
+var mp_univ_client_votes: Dictionary = {}
+var mp_univ_reveal_cb: Callable = Callable()
+var mp_univ_status_lbl: Label = null
+var mp_card_cbs: Array[Callable] = []
+var mp_host_cands: Array = []
+var mp_host_shuffle_cb: Callable = Callable()
+var mp_x1_start_tok: int = -1
+var mp_status_banner: String = ""
+var mp_reveal_answer: int = -1
+var btn_mp_pill: Button
+var mp_room_root: Control
+var lbl_mp_code: Label
+var lbl_mp_url: Label
+var lbl_mp_status: Label
+var mp_server_edit: LineEdit
+var mp_roster_box: VBoxContainer
+var btn_mp_start_season: Button
+var btn_mp_start_m1: Button
+var btn_mp_start_x1: Button
+
 var _cam_cycle_idx: int = 0
 const CAM_PRESETS := [
 	{"id": "wide", "label": "Palco"},
@@ -200,6 +226,14 @@ func _ready() -> void:
 	narrator.speaking_changed.connect(_on_speaking_changed)
 	narrator.tts_status_changed.connect(_on_tts_status_changed)
 	_apply_saved_audio_settings()
+
+	jackbox = JackboxManager.new()
+	add_child(jackbox)
+	jackbox.room_opened.connect(_on_jackbox_room_opened)
+	jackbox.status_changed.connect(_on_jackbox_status_changed)
+	jackbox.client_connected.connect(_on_jackbox_client_connected)
+	jackbox.client_disconnected.connect(_on_jackbox_client_disconnected)
+	jackbox.client_action.connect(_on_jackbox_action)
 
 	_build_ui()
 	_sync_all_vip_plaques(-1)
@@ -360,6 +394,7 @@ func _load_saved_settings() -> void:
 	ultra_quality = bool(cfg.get_value("studio", "ultra_quality", true))
 	timer_enabled = bool(cfg.get_value("studio", "timer_enabled", false))
 	_saved_bgm_enabled = bool(cfg.get_value("studio", "bgm_enabled", true))
+	mp_server_url = str(cfg.get_value("studio", "mp_server_url", "")).strip_edges()
 
 	# Migração automática v3.7.0+: promove automaticamente os 7 participantes para a nova edição Brain Show 3D!
 	var legacy_upgrade := {
@@ -411,6 +446,7 @@ func _save_settings() -> void:
 	cfg.set_value("studio", "ultra_quality", ultra_quality)
 	cfg.set_value("studio", "timer_enabled", timer_enabled)
 	cfg.set_value("studio", "bgm_enabled", narrator.bgm_enabled)
+	cfg.set_value("studio", "mp_server_url", mp_server_url)
 	for i in range(players.size()):
 		var sec := "player_%d" % i
 		cfg.set_value(sec, "name", players[i]["name"])
@@ -580,6 +616,13 @@ func _build_ui() -> void:
 	lbl_tts_status.add_theme_color_override("font_color", Color("#bae6fd"))
 	top_hbox.add_child(lbl_tts_status)
 
+	btn_mp_pill = Button.new()
+	btn_mp_pill.text = "🌐 SALA ONLINE"
+	btn_mp_pill.visible = false
+	_style_button(btn_mp_pill, Color("#0b2c20"), Color("#15803d"), Color("#4ade80"), Color("#bbf7d0"), 12)
+	btn_mp_pill.pressed.connect(_copy_mp_join_url)
+	top_hbox.add_child(btn_mp_pill)
+
 	btn_cam = Button.new()
 	btn_cam.text = "🎥 Câmera (V)"
 	_style_button(btn_cam, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
@@ -707,6 +750,8 @@ func _build_ui() -> void:
 	modal_box.add_theme_constant_override("separation", 10)
 	modal_card.add_child(modal_box)
 
+	_build_mp_room_panel(root)
+
 
 # =============================================================================
 # TELA INICIAL ESTILO STEAM PC (SOBRE O ESTÚDIO 3D AO VIVO)
@@ -770,10 +815,17 @@ func _build_title_screen(parent: Control) -> void:
 	roster_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
 	col.add_child(roster_lbl)
 
+	var btn_mp := Button.new()
+	btn_mp.text = "🌐 MULTIPLAYER ONLINE (LINK PARA AMIGOS)"
+	btn_mp.custom_minimum_size = Vector2(0, 48)
+	_style_button(btn_mp, Color("#4c1d95"), Color("#6d28d9"), Color("#facc15"), Color("#fef08a"), 15)
+	btn_mp.pressed.connect(_open_multiplayer_lobby)
+	col.add_child(btn_mp)
+
 	var btn_season := Button.new()
-	btn_season.text = "🏆 TEMPORADA COMPLETA (2 MINIGAMES)"
-	btn_season.custom_minimum_size = Vector2(0, 52)
-	_style_button(btn_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 16)
+	btn_season.text = "🏆 TEMPORADA LOCAL (1 PC • 2 MINIGAMES)"
+	btn_season.custom_minimum_size = Vector2(0, 46)
+	_style_button(btn_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	btn_season.pressed.connect(func(): _start_season(false))
 	col.add_child(btn_season)
 
@@ -849,13 +901,17 @@ func _show_title_screen() -> void:
 	game_hud.visible = false
 	if lobby_root != null:
 		lobby_root.visible = false
+	if mp_room_root != null:
+		mp_room_root.visible = false
 	lobby_panel.visible = false
 	btn_skip_intro_live.visible = false
 	subtitle_panel.visible = false
 	title_screen.visible = true
-	lbl_season_badge.text = "MENU PRINCIPAL • 7 AMIGOS"
+	lbl_season_badge.text = ("SALA %s • %d ONLINE" % [jackbox.room_code, _get_connected_human_count()]) if mp_enabled else "MENU PRINCIPAL • 7 AMIGOS"
 	phase = "title"
+	_sync_mp_seat_visibility()
 	_update_leader_crown()
+	_broadcast_mp_state()
 
 
 func _open_lobby_editor() -> void:
@@ -1983,8 +2039,10 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
 		var is_h := _is_player_host(i)
-		var disp_name: String = ("★ HOST: " + str(p["name"])) if is_h else (("👑 " + str(p["name"])) if i == leader_idx else str(p["name"]))
-		stage.update_vip_plaque(i, disp_name, int(p["balance"]), Color("#facc15") if is_h else p["color"], i == highlight_idx)
+		var is_empty_mp: bool = mp_enabled and not _has_connected_client(i)
+		var disp_name: String = "VAGA LIVRE" if is_empty_mp else (("★ HOST: " + str(p["name"])) if is_h else (("👑 " + str(p["name"])) if i == leader_idx else str(p["name"])))
+		var p_col: Color = Color("#475569") if is_empty_mp else (Color("#facc15") if is_h else p["color"])
+		stage.update_vip_plaque(i, disp_name, 0 if is_empty_mp else int(p["balance"]), p_col, i == highlight_idx and not is_empty_mp)
 	stage.highlight_vip_chair(highlight_idx)
 	_update_leader_crown()
 
@@ -1993,25 +2051,26 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
 		var is_h := _is_player_host(i)
+		var is_empty_mp: bool = mp_enabled and not _has_connected_client(i)
 		var chip := PanelContainer.new()
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var border_col: Color = Color("#facc15") if (i == highlight_idx or i == leader_idx or is_h) else p["color"]
-		chip.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.09, 0.02, 0.92) if is_h else Color(0.03, 0.07, 0.16, 0.90), border_col, 9, 2 if (i == highlight_idx or is_h) else 1))
+		var border_col: Color = Color("#334155") if is_empty_mp else (Color("#facc15") if (i == highlight_idx or i == leader_idx or is_h) else p["color"])
+		chip.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.04, 0.10, 0.65) if is_empty_mp else (Color(0.14, 0.09, 0.02, 0.92) if is_h else Color(0.03, 0.07, 0.16, 0.90)), border_col, 9, 2 if (i == highlight_idx or is_h) else 1))
 		vip_strip.add_child(chip)
 
 		var hb := HBoxContainer.new()
 		chip.add_child(hb)
 		var nl := Label.new()
-		nl.text = ("★ " + str(p["name"])) if is_h else ("%s%s" % ["👑 " if i == leader_idx else "#%d " % (i + 1), p["name"]])
+		nl.text = ("#%d Livre" % (i + 1)) if is_empty_mp else (("★ " + str(p["name"])) if is_h else ("%s%s" % ["👑 " if i == leader_idx else "#%d " % (i + 1), p["name"]]))
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nl.add_theme_font_size_override("font_size", 12)
-		nl.add_theme_color_override("font_color", Color("#fef08a") if (i == leader_idx or is_h) else Color.WHITE)
+		nl.add_theme_color_override("font_color", Color("#64748b") if is_empty_mp else (Color("#fef08a") if (i == leader_idx or is_h) else Color.WHITE))
 		hb.add_child(nl)
 
 		var ml := Label.new()
-		ml.text = "HOST" if is_h else GameConfig.format_money(int(p["balance"]))
+		ml.text = "—" if is_empty_mp else ("HOST" if is_h else GameConfig.format_money(int(p["balance"])))
 		ml.add_theme_font_size_override("font_size", 12)
-		ml.add_theme_color_override("font_color", Color("#facc15") if is_h else Color("#4ade80"))
+		ml.add_theme_color_override("font_color", Color("#475569") if is_empty_mp else (Color("#facc15") if is_h else Color("#4ade80")))
 		hb.add_child(ml)
 
 
@@ -2116,14 +2175,18 @@ func _start_season(skip_intro: bool) -> void:
 	stage.clear_follow_spotlight()
 	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
+	_sync_mp_seat_visibility()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
 	if lobby_root != null:
 		lobby_root.visible = false
+	if mp_room_root != null:
+		mp_room_root.visible = false
 	lobby_panel.visible = false
 	game_hud.visible = false
 	_close_modal()
 	intro_skipped = false
+	_broadcast_mp_state()
 
 	if not skip_intro:
 		await _run_auditorium_opening(tok)
@@ -2148,13 +2211,17 @@ func _start_single_minigame(mg_num: int) -> void:
 	stage.clear_follow_spotlight()
 	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
+	_sync_mp_seat_visibility()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
 	if lobby_root != null:
 		lobby_root.visible = false
+	if mp_room_root != null:
+		mp_room_root.visible = false
 	lobby_panel.visible = false
 	game_hud.visible = false
 	_close_modal()
+	_broadcast_mp_state()
 	await _launch_minigame(current_minigame, tok)
 
 
@@ -2227,7 +2294,12 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 	narrator.play_sfx("applause")
 	cam_director.set_preset("vip_gallery")
 
-	var ranked := players.duplicate()
+	var ranked: Array = []
+	for i in range(players.size()):
+		if _is_slot_playing(i):
+			ranked.append(players[i])
+	if ranked.is_empty():
+		ranked = players.duplicate()
 	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]))
 	var leader: Dictionary = ranked[0]
 	stage.led_wall.show_title("PLACAR DA TEMPORADA", "LÍDER: %s COM %s!" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color("#facc15"))
@@ -2294,7 +2366,7 @@ func _run_auditorium_opening(tok: int) -> void:
 	for i in range(players.size()):
 		if tok != _session_token or intro_skipped or phase != "intro":
 			break
-		if _is_player_host(i):
+		if not _is_slot_playing(i):
 			continue
 		var p: Dictionary = players[i]
 		var chair: Dictionary = stage.vip_chairs[i]
@@ -2520,6 +2592,9 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	filter_row.add_child(btn_sp)
 
 	var candidates: Array = _draw_question_candidates(diff_tier, 4, _host_picker_cat)
+	mp_host_cands = candidates
+	mp_host_shuffle_cb = func(): _open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
+	_send_mp_host_candidates(diff_tier, target_name, prize_label, candidates)
 	for cand in candidates:
 		var qdict: Dictionary = cand
 		var card := PanelContainer.new()
@@ -2623,7 +2698,7 @@ func _start_player_turn(p_idx: int, tok: int = -1) -> void:
 		tok = _session_token
 	if tok != _session_token:
 		return
-	while p_idx < players.size() and _is_player_host(p_idx):
+	while p_idx < players.size() and not _is_slot_playing(p_idx):
 		p_idx += 1
 	if p_idx >= players.size():
 		if season_mode:
@@ -2641,6 +2716,9 @@ func _start_player_turn(p_idx: int, tok: int = -1) -> void:
 	var p: Dictionary = players[p_idx]
 	var chair: Dictionary = stage.vip_chairs[p_idx]
 	phase = "walking_in"
+	mp_reveal_answer = -1
+	mp_status_banner = "%s está indo para a Cadeira Quente!" % p["name"]
+	_broadcast_mp_state()
 	game_hud.visible = false
 	_sync_all_vip_plaques(p_idx)
 	stage.set_mood("intro")
@@ -2691,7 +2769,10 @@ func _present_current_question(tok: int = -1) -> void:
 	selected_opt = -1
 	eliminated_opts.clear()
 	univ_votes.clear()
+	mp_reveal_answer = -1
+	mp_status_banner = ""
 	phase = "question"
+	_broadcast_mp_state()
 
 	ladder_panel_wrap.visible = true
 	stakes_footer_row.visible = true
@@ -2864,9 +2945,11 @@ func _on_option_clicked(opt_idx: int) -> void:
 		narrator.set_bgm_mood("million" if bool(step["is_million"]) else "studio")
 		_focus_answer_closeup_on(active_idx)
 		_render_question_hud()
+		_broadcast_mp_state()
 
 	_confirm_yes_cb = on_yes
 	_confirm_no_cb = on_no
+	_broadcast_mp_state()
 
 	_clear_modal()
 	_add_modal_title("★ CONFIRMAÇÃO OFICIAL DO %s" % host_name.to_upper(), Color("#4ade80"), 14)
@@ -2905,6 +2988,9 @@ func _resolve_answer(chosen_idx: int) -> void:
 	var ans: int = int(current_q["answer"])
 	var is_correct := (chosen_idx == ans)
 	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
+	mp_reveal_answer = ans
+	mp_status_banner = ("✅ ACERTOU! " + exp_txt) if is_correct else ("❌ ERROU! Gabarito: %s • %s" % [GameConfig.LETTERS[ans], exp_txt])
+	_broadcast_mp_state()
 
 	for i in range(4):
 		var b := opt_buttons[i]
@@ -3026,8 +3112,10 @@ func _confirm_stop() -> void:
 		phase = "question"
 		if timer_enabled:
 			timer_active = true
+		_broadcast_mp_state()
 	_confirm_yes_cb = on_yes
 	_confirm_no_cb = on_no
+	_broadcast_mp_state()
 
 	_clear_modal()
 	_add_modal_title("💰 PARAR E GARANTIR O COFRE", Color("#facc15"), 14)
@@ -3122,7 +3210,7 @@ func _open_universitarios() -> void:
 	var votes := {}
 	var friend_indices: Array[int] = []
 	for idx in range(players.size()):
-		if idx == active_idx or _is_player_host(idx):
+		if idx == active_idx or not _is_slot_playing(idx):
 			continue
 		friend_indices.append(idx)
 		if bool(players[idx]["is_bot"]):
@@ -3134,12 +3222,26 @@ func _open_universitarios() -> void:
 		else:
 			votes[idx] = avail[0]
 
+	if mp_enabled:
+		phase = "universitarios"
+		mp_univ_votes.clear()
+		mp_univ_client_votes.clear()
+		mp_univ_status_lbl = null
+
 	narrator.speak("Atenção, amigos nas cadeiras VIP! %s chamou os Universitários! Se acertar, cada amigo que indicar a resposta certa leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], _get_host_name().to_upper(), "hype")
 
 	_clear_modal()
 	_add_modal_title("🎓 UNIVERSITÁRIOS NAS CADEIRAS VIP", Color("#4ade80"), 14)
 	_add_modal_title("Os %d amigos vão ajudar ou blefar?" % friend_indices.size(), Color.WHITE, 20)
 	_add_modal_title("Bônus de 20%% (+%s) para cada amigo que marcar a certa!" % GameConfig.format_money(bonus_each), Color("#fef08a"), 14)
+
+	if mp_enabled:
+		mp_univ_status_lbl = Label.new()
+		mp_univ_status_lbl.text = "📱 Votação SECRETA aberta nos celulares/navegadores: 0/%d votaram..." % friend_indices.size()
+		mp_univ_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mp_univ_status_lbl.add_theme_font_size_override("font_size", 15)
+		mp_univ_status_lbl.add_theme_color_override("font_color", Color("#c4b5fd"))
+		modal_box.add_child(mp_univ_status_lbl)
 
 	for fidx in friend_indices:
 		var fp: Dictionary = players[fidx]
@@ -3154,7 +3256,13 @@ func _open_universitarios() -> void:
 		nlbl.add_theme_color_override("font_color", fp["color"])
 		row.add_child(nlbl)
 
-		if bool(fp["is_bot"]):
+		if mp_enabled:
+			var ml := Label.new()
+			ml.name = "mp_univ_slot_%d" % fidx
+			ml.text = "⏳ Votando no celular/PC..."
+			ml.add_theme_color_override("font_color", Color("#93c5fd"))
+			row.add_child(ml)
+		elif bool(fp["is_bot"]):
 			var bl := Label.new()
 			bl.text = "Palpite secreto pronto 🤖"
 			bl.add_theme_color_override("font_color", Color("#94a3b8"))
@@ -3177,27 +3285,41 @@ func _open_universitarios() -> void:
 				)
 				row.add_child(ob)
 
-	var rev_btn := Button.new()
-	rev_btn.text = "🎓 Revelar Palpites dos %d Amigos no Telão" % friend_indices.size()
-	_style_button(rev_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
-	rev_btn.pressed.connect(func():
+	var revealed_once := [false]
+	var do_reveal := func():
+		if revealed_once[0]:
+			return
+		revealed_once[0] = true
+		mp_univ_reveal_cb = Callable()
+		mp_univ_status_lbl = null
 		univ_votes.clear()
 		var speech_parts: Array[String] = []
 		var led_cards: Array = []
 		for fidx in friend_indices:
-			var l_str: String = str(int(votes[fidx]) + 1)
-			univ_votes.append({"player_idx": fidx, "opt_idx": int(votes[fidx])})
+			var chosen_o: int = int(mp_univ_votes.get(fidx, votes[fidx])) if mp_enabled else int(votes[fidx])
+			var l_str: String = str(chosen_o + 1)
+			univ_votes.append({"player_idx": fidx, "opt_idx": chosen_o})
 			speech_parts.append("%s foi na %s" % [players[fidx]["name"], l_str])
 			led_cards.append({"name": players[fidx]["name"], "color": players[fidx]["color"], "letter": l_str})
 		_close_modal()
+		phase = "question"
 		stage.set_mood("studio")
 		_focus_answer_closeup_on(active_idx)
 		stage.led_wall.show_universitarios(led_cards, GameConfig.format_money(bonus_each))
 		_render_question_hud()
+		mp_status_banner = "🎓 Universitários: " + ", ".join(speech_parts)
+		_broadcast_mp_state()
 		narrator.speak("Palpites revelados no telão! %s. E agora, %s, vai confiar na galera?" % [", ".join(speech_parts), p["name"]], _get_host_name().to_upper(), "hype")
-	)
+
+	mp_univ_reveal_cb = do_reveal
+
+	var rev_btn := Button.new()
+	rev_btn.text = "🎓 Revelar Palpites dos %d Amigos no Telão" % friend_indices.size()
+	_style_button(rev_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
+	rev_btn.pressed.connect(do_reveal)
 	modal_box.add_child(rev_btn)
 	_show_modal_animated()
+	_broadcast_mp_state()
 
 
 func _open_cartas() -> void:
@@ -3208,6 +3330,8 @@ func _open_cartas() -> void:
 		return
 
 	p["used_cards"] = true
+	if mp_enabled:
+		phase = "cartas"
 	_render_question_hud()
 	narrator.play_sfx("suspense")
 
@@ -3236,16 +3360,18 @@ func _open_cartas() -> void:
 	res_lbl.add_theme_color_override("font_color", Color("#86efac"))
 
 	var picked_flag := [false]
+	mp_card_cbs.clear()
 	for i in range(4):
 		var cbtn := Button.new()
 		cbtn.text = "★\nBUIU"
 		cbtn.custom_minimum_size = Vector2(115, 130)
 		_style_button(cbtn, Color("#0f294a"), Color("#1b4375"), Color("#facc15"), Color("#facc15"), 20)
 		var card_cap: Dictionary = deck[i]
-		cbtn.pressed.connect(func():
+		var pick_cb := func():
 			if picked_flag[0]:
 				return
 			picked_flag[0] = true
+			mp_card_cbs.clear()
 			narrator.play_sfx("card")
 			cbtn.text = "%s\n%s" % [card_cap["label"], card_cap["name"]]
 			_style_button(cbtn, Color("#fef08a"), Color("#fef08a"), Color("#f59e0b"), Color("#0f172a"), 22)
@@ -3273,12 +3399,16 @@ func _open_cartas() -> void:
 			if tok != _session_token:
 				return
 			_close_modal()
+			phase = "question"
 			_render_question_hud()
-		)
+			_broadcast_mp_state()
+		cbtn.pressed.connect(pick_cb)
+		mp_card_cbs.append(pick_cb)
 		crow.add_child(cbtn)
 
 	modal_box.add_child(res_lbl)
 	_show_modal_animated()
+	_broadcast_mp_state()
 
 
 func _use_skip() -> void:
@@ -3656,7 +3786,7 @@ func _start_x1_minigame(tok: int) -> void:
 func _run_x1_turn(p_idx: int, tok: int) -> void:
 	if tok != _session_token:
 		return
-	while p_idx < players.size() and _is_player_host(p_idx):
+	while p_idx < players.size() and not _is_slot_playing(p_idx):
 		p_idx += 1
 	if p_idx >= players.size():
 		await _show_final_podium()
@@ -3676,6 +3806,9 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 	var chair: Dictionary = stage.vip_chairs[p_idx]
 
 	phase = "walking_in"
+	mp_reveal_answer = -1
+	mp_status_banner = "⚔️ %s está indo escolher seu adversário no X1!" % p["name"]
+	_broadcast_mp_state()
 	game_hud.visible = false
 	_sync_all_vip_plaques(p_idx)
 	stage.set_mood("duel_x1")
@@ -3704,11 +3837,10 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 		await get_tree().create_timer(1.0).timeout
 		if tok != _session_token:
 			return
-		# Bot desafia o adversário com maior cofre (ignorando o Apresentador)
 		var best_opp := -1
 		var max_b := -1
 		for i in range(players.size()):
-			if i != p_idx and not _is_player_host(i) and int(players[i]["balance"]) > max_b:
+			if i != p_idx and _is_slot_playing(i) and int(players[i]["balance"]) > max_b:
 				max_b = int(players[i]["balance"])
 				best_opp = i
 		if best_opp < 0:
@@ -3721,12 +3853,18 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 
 
 func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
+	mp_x1_start_tok = tok
 	x1_opponent_idx = -1
 	var max_b := -1
 	for i in range(players.size()):
-		if i != x1_challenger_idx and not _is_player_host(i) and int(players[i]["balance"]) > max_b:
+		if i != x1_challenger_idx and _is_slot_playing(i) and int(players[i]["balance"]) > max_b:
 			max_b = int(players[i]["balance"])
 			x1_opponent_idx = i
+	if x1_opponent_idx < 0:
+		for i in range(players.size()):
+			if i != x1_challenger_idx and _is_slot_playing(i):
+				x1_opponent_idx = i
+				break
 	if x1_opponent_idx < 0:
 		x1_opponent_idx = (x1_challenger_idx + 1) % players.size()
 
@@ -3744,7 +3882,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 	var opp_btns: Array[Button] = []
 	var opp_ids: Array[int] = []
 	for i in range(players.size()):
-		if i == x1_challenger_idx or _is_player_host(i):
+		if i == x1_challenger_idx or not _is_slot_playing(i):
 			continue
 		var fp: Dictionary = players[i]
 		var ob := Button.new()
@@ -3808,6 +3946,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 	)
 	modal_box.add_child(start_x1)
 	_show_modal_animated()
+	_broadcast_mp_state()
 
 
 func _begin_x1_match(tok: int) -> void:
@@ -3861,6 +4000,9 @@ func _present_x1_question(tok: int) -> void:
 	phase = "x1_question"
 	selected_opt = -1
 	eliminated_opts.clear()
+	mp_reveal_answer = -1
+	mp_status_banner = ""
+	_broadcast_mp_state()
 
 	ladder_panel_wrap.visible = false
 	stakes_footer_row.visible = false
@@ -3948,6 +4090,9 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 	if is_correct:
 		x1_scores[x1_active_slot] += 1
 		cur_p["correct_count"] = int(cur_p["correct_count"]) + 1
+	mp_reveal_answer = ans
+	mp_status_banner = ("✅ PONTO PARA %s! (%d x %d)" % [cur_p["name"], x1_scores[0], x1_scores[1]]) if is_correct else ("❌ ERROU! Gabarito: %s" % GameConfig.LETTERS[ans])
+	_broadcast_mp_state()
 
 	for i in range(4):
 		var b := opt_buttons[i]
@@ -4364,12 +4509,13 @@ func _show_final_podium() -> void:
 
 	var ranked: Array = []
 	for i in range(players.size()):
-		if not _is_player_host(i):
+		if _is_slot_playing(i):
 			ranked.append(players[i])
 	if ranked.is_empty():
 		ranked = players.duplicate()
 	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]) or (int(a["balance"]) == int(b["balance"]) and int(a["correct_count"]) > int(b["correct_count"])))
 	var champ: Dictionary = ranked[0]
+	_broadcast_mp_state()
 
 	var best_univ: Dictionary = ranked[0]
 	var best_thief: Dictionary = ranked[0]
@@ -4491,3 +4637,668 @@ func _trigger_manual_advance() -> void:
 		waiting_advance = false
 		btn_advance.visible = false
 		manual_advance_pressed.emit()
+
+
+# =============================================================================
+# MULTIPLAYER ONLINE (ESTILO JACKBOX — LINK PARA AMIGOS, 0% LAG, ZERO BOTS!)
+# =============================================================================
+func _has_connected_client(slot_idx: int) -> bool:
+	if not mp_slots.has(slot_idx):
+		return false
+	return not str(mp_slots[slot_idx].get("client_id", "")).is_empty()
+
+
+func _is_slot_playing(slot_idx: int) -> bool:
+	if _is_player_host(slot_idx):
+		return false
+	if not mp_enabled:
+		return true
+	return _has_connected_client(slot_idx)
+
+
+func _get_connected_human_count() -> int:
+	var n := 0
+	for k in mp_slots.keys():
+		if not str(mp_slots[k].get("client_id", "")).is_empty():
+			n += 1
+	return n
+
+
+func _get_playing_human_count() -> int:
+	var n := 0
+	for i in range(players.size()):
+		if _is_slot_playing(i):
+			n += 1
+	return n
+
+
+func _find_slot_by_client_id(cid: String) -> int:
+	if cid.is_empty():
+		return -1
+	for k in mp_slots.keys():
+		if str(mp_slots[k].get("client_id", "")) == cid:
+			return int(k)
+	return -1
+
+
+func _sync_mp_seat_visibility() -> void:
+	if chars == null or chars.contestants.is_empty():
+		return
+	for i in range(chars.contestants.size()):
+		var c: Dictionary = chars.contestants[i]
+		var is_h := _is_player_host(i)
+		var occupied := (not mp_enabled) or _has_connected_client(i)
+		if is_instance_valid(c.get("container")):
+			(c["container"] as Node3D).visible = occupied and (not is_h)
+		var is_mot: bool = bool(c.get("is_motorized", false))
+		stage.set_vip_chair_visible(i, (not is_h) and ((not is_mot) or (not occupied)))
+
+
+func _build_mp_room_panel(root: Control) -> void:
+	mp_room_root = Control.new()
+	mp_room_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mp_room_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mp_room_root.visible = false
+	root.add_child(mp_room_root)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_top", 62)
+	margin.add_theme_constant_override("margin_bottom", 62)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mp_room_root.add_child(margin)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(490, 0)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.06, 0.16, 0.94), Color("#facc15"), 18, 2))
+	margin.add_child(card)
+
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	card.add_child(sc)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 10)
+	sc.add_child(col)
+
+	var hdr := Label.new()
+	hdr.text = "🌐 SALA MULTIPLAYER ONLINE (ESTILO JACKBOX)"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 16)
+	hdr.add_theme_color_override("font_color", Color("#fef08a"))
+	col.add_child(hdr)
+
+	var sub := Label.new()
+	sub.text = "Mande o link abaixo pros seus amigos abrirem no navegador ou celular (0% lag, sem baixar nada!). Somente amigos conectados jogam!"
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 12)
+	sub.add_theme_color_override("font_color", Color("#cbd5e1"))
+	col.add_child(sub)
+
+	var code_box := PanelContainer.new()
+	code_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.04, 0.22, 0.95), Color("#a78bfa"), 14, 2))
+	col.add_child(code_box)
+
+	var ccol := VBoxContainer.new()
+	ccol.add_theme_constant_override("separation", 4)
+	code_box.add_child(ccol)
+
+	lbl_mp_status = Label.new()
+	lbl_mp_status.text = "Abrindo servidor de salas..."
+	lbl_mp_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_mp_status.add_theme_font_size_override("font_size", 12)
+	lbl_mp_status.add_theme_color_override("font_color", Color("#86efac"))
+	ccol.add_child(lbl_mp_status)
+
+	lbl_mp_code = Label.new()
+	lbl_mp_code.text = "BUIU-...."
+	lbl_mp_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_mp_code.add_theme_font_size_override("font_size", 36)
+	lbl_mp_code.add_theme_color_override("font_color", Color("#facc15"))
+	ccol.add_child(lbl_mp_code)
+
+	lbl_mp_url = Label.new()
+	lbl_mp_url.text = "Aguardando link da sala..."
+	lbl_mp_url.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_mp_url.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_mp_url.add_theme_font_size_override("font_size", 13)
+	lbl_mp_url.add_theme_color_override("font_color", Color("#38bdf8"))
+	ccol.add_child(lbl_mp_url)
+
+	var btn_copy := Button.new()
+	btn_copy.text = "📋 COPIAR LINK DA SALA PARA ENVIAR NO DISCORD"
+	btn_copy.custom_minimum_size = Vector2(0, 40)
+	_style_button(btn_copy, Color("#1d4ed8"), Color("#2563eb"), Color("#93c5fd"), Color.WHITE, 13)
+	btn_copy.pressed.connect(_copy_mp_join_url)
+	ccol.add_child(btn_copy)
+
+	# Configuração opcional de servidor na nuvem (vazio = servidor local buiu_relay.exe na porta 18770)
+	var srv_row := HBoxContainer.new()
+	srv_row.add_theme_constant_override("separation", 6)
+	col.add_child(srv_row)
+
+	mp_server_edit = LineEdit.new()
+	mp_server_edit.placeholder_text = "Servidor (vazio = Local/LAN/Radmin ou cole https://...run.app)"
+	mp_server_edit.text = mp_server_url
+	mp_server_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	srv_row.add_child(mp_server_edit)
+
+	var btn_srv := Button.new()
+	btn_srv.text = "🔄 Conectar"
+	_style_button(btn_srv, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
+	btn_srv.pressed.connect(func():
+		mp_server_url = mp_server_edit.text.strip_edges()
+		_save_settings()
+		mp_slots.clear()
+		jackbox.open_room(mp_server_url)
+		_refresh_mp_lobby_ui()
+	)
+	srv_row.add_child(btn_srv)
+
+	var r_hdr := Label.new()
+	r_hdr.text = "AMIGOS CONECTADOS NAS CADEIRAS VIP (SOMENTE HUMANOS):"
+	r_hdr.add_theme_font_size_override("font_size", 11)
+	r_hdr.add_theme_color_override("font_color", Color("#94a3b8"))
+	col.add_child(r_hdr)
+
+	mp_roster_box = VBoxContainer.new()
+	mp_roster_box.add_theme_constant_override("separation", 5)
+	col.add_child(mp_roster_box)
+
+	btn_mp_start_season = Button.new()
+	btn_mp_start_season.text = "🏆 COMEÇAR TEMPORADA MULTIPLAYER (AGUARDANDO 2+ AMIGOS)"
+	btn_mp_start_season.custom_minimum_size = Vector2(0, 46)
+	_style_button(btn_mp_start_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 14)
+	btn_mp_start_season.pressed.connect(func():
+		if _get_playing_human_count() < 2:
+			_show_money_toast("Conecte pelo menos 2 amigos jogadores!", Color("#f59e0b"))
+			return
+		_start_season(false)
+	)
+	col.add_child(btn_mp_start_season)
+
+	var mg_row := HBoxContainer.new()
+	mg_row.add_theme_constant_override("separation", 8)
+	col.add_child(mg_row)
+
+	btn_mp_start_m1 = Button.new()
+	btn_mp_start_m1.text = "💰 Só Show do Milhão"
+	btn_mp_start_m1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_mp_start_m1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 13)
+	btn_mp_start_m1.pressed.connect(func():
+		if _get_playing_human_count() < 1:
+			_show_money_toast("Pelo menos 1 amigo precisa escolher um boneco!", Color("#f59e0b"))
+			return
+		_start_single_minigame(1)
+	)
+	mg_row.add_child(btn_mp_start_m1)
+
+	btn_mp_start_x1 = Button.new()
+	btn_mp_start_x1.text = "⚔️ Só Duelo X1"
+	btn_mp_start_x1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_button(btn_mp_start_x1, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 13)
+	btn_mp_start_x1.pressed.connect(func():
+		if _get_playing_human_count() < 2:
+			_show_money_toast("O Duelo X1 precisa de pelo menos 2 amigos conectados!", Color("#f59e0b"))
+			return
+		_start_single_minigame(2)
+	)
+	mg_row.add_child(btn_mp_start_x1)
+
+	var btn_close := Button.new()
+	btn_close.text = "🔌 Fechar Sala Online e Voltar ao Menu Local"
+	_style_button(btn_close, Color("#2a0f18"), Color("#451a28"), Color("#f87171"), Color("#fecaca"), 12)
+	btn_close.pressed.connect(_close_multiplayer_room)
+	col.add_child(btn_close)
+
+
+func _open_multiplayer_lobby() -> void:
+	_session_token += 1
+	mp_enabled = true
+	phase = "lobby"
+	title_screen.visible = false
+	if lobby_root != null:
+		lobby_root.visible = false
+	lobby_panel.visible = false
+	game_hud.visible = false
+	_close_modal()
+	chars.exit_locker_preview()
+	chars.reset_all_to_vip()
+	cam_director.set_preset("wide")
+	stage.set_mood("studio")
+	mp_room_root.visible = true
+	btn_mp_pill.visible = true
+	if mp_server_edit != null:
+		mp_server_edit.text = mp_server_url
+
+	if not jackbox.active:
+		mp_slots.clear()
+		jackbox.open_room(mp_server_url)
+
+	_sync_mp_seat_visibility()
+	_sync_all_vip_plaques(-1)
+	_refresh_mp_lobby_ui()
+	_broadcast_mp_state()
+
+
+func _close_multiplayer_room() -> void:
+	mp_enabled = false
+	mp_slots.clear()
+	jackbox.close_room()
+	if btn_mp_pill != null:
+		btn_mp_pill.visible = false
+	if mp_room_root != null:
+		mp_room_root.visible = false
+	_sync_mp_seat_visibility()
+	_sync_all_vip_plaques(-1)
+	_show_title_screen()
+
+
+func _copy_mp_join_url() -> void:
+	if jackbox == null or jackbox.join_url.is_empty():
+		_show_money_toast("Aguardando link da sala...", Color("#f59e0b"))
+		return
+	DisplayServer.clipboard_set(jackbox.join_url)
+	_show_money_toast("📋 Link copiado: %s" % jackbox.join_url, Color("#4ade80"))
+
+
+func _refresh_mp_lobby_ui() -> void:
+	if mp_roster_box == null:
+		return
+	for c in mp_roster_box.get_children():
+		c.queue_free()
+
+	var playing_cnt := _get_playing_human_count()
+	var total_cnt := _get_connected_human_count()
+	if btn_mp_pill != null and mp_enabled:
+		var rcode_lbl := jackbox.room_code if not jackbox.room_code.is_empty() else "SALA"
+		btn_mp_pill.text = "🌐 %s • %d ONLINE (Copiar Link)" % [rcode_lbl, total_cnt]
+		btn_mp_pill.visible = true
+		if lbl_season_badge != null and (phase == "lobby" or phase == "title"):
+			lbl_season_badge.text = "SALA %s • %d ONLINE" % [rcode_lbl, total_cnt]
+
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var occ := _has_connected_client(i)
+		var is_h := _is_player_host(i)
+		var is_rdy := occ and bool(mp_slots[i].get("ready", false))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		mp_roster_box.add_child(row)
+
+		var lbl := Label.new()
+		if occ:
+			var tag := "🎙️ APRESENTADOR" if is_h else ("✅ PRONTO" if is_rdy else "🎨 Editando no celular/PC...")
+			lbl.text = "#%d %s  —  %s" % [i + 1, p["name"], tag]
+			lbl.add_theme_color_override("font_color", Color("#fef08a") if (is_h or is_rdy) else p["color"])
+		else:
+			lbl.text = "#%d %s  —  Vaga livre (entre pelo link)" % [i + 1, p["name"]]
+			lbl.add_theme_color_override("font_color", Color("#64748b"))
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 13)
+		row.add_child(lbl)
+
+	if btn_mp_start_season != null:
+		if playing_cnt >= 2:
+			btn_mp_start_season.text = "🏆 COMEÇAR TEMPORADA COM %d AMIGOS!" % playing_cnt
+			btn_mp_start_season.disabled = false
+		else:
+			btn_mp_start_season.text = "🏆 AGUARDANDO AMIGOS (%d/2+ conectados)" % playing_cnt
+			btn_mp_start_season.disabled = false
+
+
+func _on_jackbox_room_opened(code: String, url: String, _ips: Array) -> void:
+	if lbl_mp_code != null:
+		lbl_mp_code.text = code
+	if lbl_mp_url != null:
+		lbl_mp_url.text = url
+	if lbl_mp_status != null:
+		lbl_mp_status.text = "● SALA AO VIVO — PRONTA PARA RECEBER AMIGOS!"
+		lbl_mp_status.add_theme_color_override("font_color", Color("#4ade80"))
+	stage.led_wall.show_title("SALA %s" % code, "ENTRE PELO LINK: %s" % url, Color("#a78bfa"))
+	lbl_season_badge.text = "SALA %s • %d ONLINE" % [code, _get_connected_human_count()]
+	_refresh_mp_lobby_ui()
+	_broadcast_mp_state()
+
+
+func _on_jackbox_status_changed(is_online: bool, label_txt: String) -> void:
+	if lbl_mp_status != null:
+		lbl_mp_status.text = ("● " if is_online else "⏳ ") + label_txt
+		lbl_mp_status.add_theme_color_override("font_color", Color("#4ade80") if is_online else Color("#facc15"))
+
+
+func _on_jackbox_client_connected(_cid: String) -> void:
+	_broadcast_mp_state()
+
+
+func _on_jackbox_client_disconnected(cid: String) -> void:
+	var s_idx := _find_slot_by_client_id(cid)
+	if s_idx >= 0 and (phase == "title" or phase == "lobby"):
+		mp_slots.erase(s_idx)
+		if host_player_idx == s_idx:
+			_set_host_player(-1, false)
+		_sync_mp_seat_visibility()
+		_sync_all_vip_plaques(-1)
+		_refresh_mp_lobby_ui()
+		_broadcast_mp_state()
+
+
+func _send_mp_host_candidates(diff_tier: String, target_name: String, prize_label: String, cands: Array) -> void:
+	if not mp_enabled or host_player_idx < 0 or not _has_connected_client(host_player_idx):
+		return
+	var host_cid: String = str(mp_slots[host_player_idx].get("client_id", ""))
+	if host_cid.is_empty():
+		return
+	var clean_cands: Array = []
+	for q in cands:
+		clean_cands.append({
+			"category": str(q.get("category", "")),
+			"question": str(q.get("question", "")),
+			"options": q.get("options", []),
+			"answer": int(q.get("answer", 0)),
+		})
+	jackbox.send_private_state(host_cid, {
+		"kind": "host_pick",
+		"diff_tier": diff_tier,
+		"target_name": target_name,
+		"prize_label": prize_label,
+		"candidates": clean_cands,
+	})
+	_broadcast_mp_state()
+
+
+func _broadcast_mp_state() -> void:
+	if not mp_enabled or jackbox == null or not jackbox.active:
+		return
+	var p_list: Array = []
+	for i in range(players.size()):
+		var p: Dictionary = players[i]
+		var slot_info: Dictionary = mp_slots.get(i, {})
+		p_list.append({
+			"index": i,
+			"name": str(p.get("name", "")),
+			"bio": _get_player_bio(p),
+			"balance": int(p.get("balance", 0)),
+			"avatar_id": str(p.get("avatar_id", "")),
+			"hat_id": str(p.get("hat_id", "none")),
+			"aura_id": str(p.get("aura_id", "none")),
+			"emote_id": str(p.get("emote_id", "cheering")),
+			"client_id": str(slot_info.get("client_id", "")),
+			"ready": bool(slot_info.get("ready", false)),
+		})
+
+	var step: Dictionary = GameConfig.PRIZE_LADDER[clampi(ladder_idx, 0, GameConfig.PRIZE_LADDER.size() - 1)]
+	var active_p: Dictionary = players[clampi(active_idx, 0, players.size() - 1)]
+	var q_pub := {}
+	if not current_q.is_empty():
+		q_pub = {
+			"category": str(current_q.get("category", "")),
+			"question": str(current_q.get("question", "")),
+			"options": current_q.get("options", []),
+		}
+
+	var elig_x1: Array = []
+	for i in range(players.size()):
+		if i != x1_challenger_idx and _is_slot_playing(i):
+			elig_x1.append(i)
+
+	var x1_active_p_idx := x1_challenger_idx if x1_active_slot == 0 else x1_opponent_idx
+	var state := {
+		"phase": phase,
+		"minigame": current_minigame,
+		"host_player_idx": host_player_idx,
+		"active_idx": active_idx,
+		"selected_opt": selected_opt,
+		"eliminated_opts": eliminated_opts.duplicate(),
+		"reveal_answer": mp_reveal_answer,
+		"status_banner": mp_status_banner,
+		"step_label": str(step.get("label", "")),
+		"diff_tier": str(current_q.get("difficulty", step.get("difficulty", ""))),
+		"stakes": {
+			"hit": int(step.get("hit", 0)),
+			"stop": int(step.get("stop", 0)),
+			"err": int(step.get("err", 0)),
+		},
+		"helps": {
+			"univ": (not bool(active_p.get("used_univ", false))) and (not bool(step.get("is_million", false))),
+			"cards": (not bool(active_p.get("used_cards", false))) and (not bool(step.get("is_million", false))),
+			"skips": 0 if bool(step.get("is_million", false)) else int(active_p.get("skips_left", 0)),
+		},
+		"univ_voted_clients": mp_univ_client_votes.duplicate(),
+		"question": q_pub,
+		"x1": {
+			"challenger_idx": x1_challenger_idx,
+			"opponent_idx": x1_opponent_idx,
+			"active_player_idx": x1_active_p_idx,
+			"score0": int(x1_scores[0]),
+			"score1": int(x1_scores[1]),
+			"q_num": int(x1_answered[x1_active_slot]) + 1,
+			"q_total": x1_questions_per_player,
+			"sudden_death": x1_sudden_death,
+			"eligible_targets": elig_x1,
+		},
+		"players": p_list,
+	}
+	jackbox.broadcast_state(state)
+
+
+func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> void:
+	if not mp_enabled or cid.is_empty():
+		return
+	var my_slot := _find_slot_by_client_id(cid)
+
+	match action:
+		"claim_slot":
+			if phase != "title" and phase != "lobby":
+				return
+			var target := int(payload.get("slot_idx", -1))
+			if target < 0 or target >= players.size():
+				return
+			if _has_connected_client(target) and str(mp_slots[target].get("client_id", "")) != cid:
+				return
+			if my_slot >= 0 and my_slot != target:
+				mp_slots.erase(my_slot)
+				if host_player_idx == my_slot:
+					_set_host_player(-1, false)
+			mp_slots[target] = {"client_id": cid, "ready": false}
+			players[target]["is_bot"] = false
+			_sync_mp_seat_visibility()
+			_sync_all_vip_plaques(target)
+			chars.trigger_contestant_reaction(target, "cheering", 2.2)
+			stage.trigger_crowd_cheer(1.4)
+			narrator.play_sfx("ui_click")
+			_show_money_toast("🎮 %s entrou na Bancada VIP #%d!" % [players[target]["name"], target + 1], players[target]["color"])
+			_refresh_mp_lobby_ui()
+			_broadcast_mp_state()
+
+		"release_slot":
+			if my_slot < 0 or (phase != "title" and phase != "lobby"):
+				return
+			mp_slots.erase(my_slot)
+			if host_player_idx == my_slot:
+				_set_host_player(-1, false)
+			_sync_mp_seat_visibility()
+			_sync_all_vip_plaques(-1)
+			_refresh_mp_lobby_ui()
+			_broadcast_mp_state()
+
+		"toggle_ready":
+			if my_slot < 0 or (phase != "title" and phase != "lobby"):
+				return
+			mp_slots[my_slot]["ready"] = not bool(mp_slots[my_slot].get("ready", false))
+			if bool(mp_slots[my_slot]["ready"]):
+				chars.trigger_contestant_reaction(my_slot, "victory", 1.8)
+				narrator.play_sfx("select")
+			_refresh_mp_lobby_ui()
+			_broadcast_mp_state()
+
+		"toggle_host_role":
+			if my_slot < 0 or (phase != "title" and phase != "lobby"):
+				return
+			if host_player_idx == my_slot:
+				_set_host_player(-1, false)
+			else:
+				_set_host_player(my_slot, true)
+			_sync_mp_seat_visibility()
+			_sync_all_vip_plaques(-1)
+			_refresh_mp_lobby_ui()
+			_broadcast_mp_state()
+
+		"customize":
+			if my_slot < 0 or (phase != "title" and phase != "lobby"):
+				return
+			var p: Dictionary = players[my_slot]
+			var new_name := str(payload.get("name", "")).strip_edges()
+			if not new_name.is_empty():
+				p["name"] = new_name.substr(0, 16)
+			var new_bio := str(payload.get("bio", "")).strip_edges()
+			if not new_bio.is_empty():
+				p["bio"] = new_bio.substr(0, 120)
+			var new_av := str(payload.get("avatar_id", "")).strip_edges()
+			var new_hat := str(payload.get("hat_id", p.get("hat_id", "none")))
+			var new_aura := str(payload.get("aura_id", p.get("aura_id", "none")))
+			var new_em := str(payload.get("emote_id", p.get("emote_id", "cheering")))
+			p["hat_id"] = new_hat
+			p["aura_id"] = new_aura
+			p["emote_id"] = new_em
+			if not new_av.is_empty() and new_av != str(p["avatar_id"]):
+				p["avatar_id"] = new_av
+				chars.swap_contestant_avatar(my_slot, new_av, new_hat, new_aura)
+			else:
+				chars.apply_contestant_cosmetics(my_slot, new_hat, new_aura)
+			if host_player_idx == my_slot:
+				_sync_stage_host()
+			_sync_mp_seat_visibility()
+			_sync_all_vip_plaques(my_slot)
+			_refresh_mp_lobby_ui()
+			_broadcast_mp_state()
+
+		"test_emote":
+			if my_slot < 0:
+				return
+			var em := str(payload.get("emote_id", "cheering"))
+			chars.trigger_contestant_reaction(my_slot, em, 2.2)
+
+		"select_option":
+			if phase != "question" or my_slot != active_idx:
+				return
+			var opt_i := int(payload.get("opt_idx", -1))
+			if opt_i >= 0 and opt_i < 4 and not eliminated_opts.has(opt_i):
+				_on_option_clicked(opt_i)
+
+		"confirm_answer":
+			if phase != "confirm" or my_slot != active_idx:
+				return
+			if bool(payload.get("confirmed", false)):
+				if _confirm_yes_cb.is_valid():
+					_confirm_yes_cb.call()
+			else:
+				if _confirm_no_cb.is_valid():
+					_confirm_no_cb.call()
+
+		"use_help":
+			if phase != "question" or my_slot != active_idx:
+				return
+			match str(payload.get("help", "")):
+				"universitarios":
+					_open_universitarios()
+				"cartas":
+					_open_cartas()
+				"pular":
+					_use_skip()
+				"parar":
+					_confirm_stop()
+
+		"pick_card":
+			if phase != "cartas" or my_slot != active_idx:
+				return
+			var ci := int(payload.get("card_idx", -1))
+			if ci >= 0 and ci < mp_card_cbs.size() and mp_card_cbs[ci].is_valid():
+				mp_card_cbs[ci].call()
+
+		"univ_vote":
+			if phase != "universitarios" or my_slot < 0 or my_slot == active_idx or _is_player_host(my_slot):
+				return
+			var o_idx := int(payload.get("opt_idx", -1))
+			if o_idx < 0 or o_idx > 3 or eliminated_opts.has(o_idx):
+				return
+			mp_univ_votes[my_slot] = o_idx
+			mp_univ_client_votes[cid] = o_idx
+			var slot_lbl: Label = modal_box.find_child("mp_univ_slot_%d" % my_slot, true, false) as Label
+			if slot_lbl != null:
+				slot_lbl.text = "✅ Palpite secreto enviado!"
+				slot_lbl.add_theme_color_override("font_color", Color("#4ade80"))
+			var expected_voters := 0
+			for i in range(players.size()):
+				if i != active_idx and _is_slot_playing(i):
+					expected_voters += 1
+			if mp_univ_status_lbl != null:
+				mp_univ_status_lbl.text = "📱 Votação SECRETA: %d/%d amigos já votaram!" % [mp_univ_votes.size(), expected_voters]
+			narrator.play_sfx("select")
+			_broadcast_mp_state()
+			if expected_voters > 0 and mp_univ_votes.size() >= expected_voters and mp_univ_reveal_cb.is_valid():
+				mp_univ_reveal_cb.call()
+
+		"host_pick_question":
+			if phase != "host_pick" or my_slot != host_player_idx:
+				return
+			var ci := int(payload.get("candidate_idx", -1))
+			if ci >= 0 and ci < mp_host_cands.size():
+				var picked_q: Dictionary = mp_host_cands[ci]
+				mp_host_cands.clear()
+				jackbox.send_private_state(cid, {"kind": "clear"})
+				_close_modal()
+				host_question_picked.emit(picked_q)
+
+		"host_shuffle_questions":
+			if phase != "host_pick" or my_slot != host_player_idx:
+				return
+			if mp_host_shuffle_cb.is_valid():
+				mp_host_shuffle_cb.call()
+
+		"x1_pick_opponent":
+			if phase != "x1_setup" or my_slot != x1_challenger_idx:
+				return
+			var t_idx := int(payload.get("target_idx", -1))
+			if t_idx >= 0 and t_idx < players.size() and t_idx != x1_challenger_idx and _is_slot_playing(t_idx):
+				x1_opponent_idx = t_idx
+				_close_modal()
+				_begin_x1_match(mp_x1_start_tok)
+
+		"x1_answer":
+			if phase != "x1_question":
+				return
+			var expected_slot := x1_challenger_idx if x1_active_slot == 0 else x1_opponent_idx
+			if my_slot != expected_slot:
+				return
+			var opt_i := int(payload.get("opt_idx", -1))
+			if opt_i >= 0 and opt_i < 4:
+				_on_x1_option_clicked(opt_i)
+
+		"react":
+			if my_slot < 0:
+				return
+			var r_kind := str(payload.get("reaction", "clap"))
+			var pname: String = str(players[my_slot]["name"])
+			match r_kind:
+				"clap":
+					chars.trigger_contestant_reaction(my_slot, "clapping", 2.0)
+					narrator.play_sfx("applause")
+					_show_money_toast("👏 %s aplaudiu!" % pname, players[my_slot]["color"])
+				"cheer":
+					chars.trigger_contestant_reaction(my_slot, "cheering", 2.2)
+					stage.trigger_crowd_cheer(1.8)
+					_show_money_toast("🔥 %s está torcendo!" % pname, Color("#facc15"))
+				"laugh":
+					chars.trigger_contestant_reaction(my_slot, "two_hand_wave", 2.0)
+					_show_money_toast("😂 %s mandou um blefe!" % pname, Color("#c084fc"))
+				"gasp":
+					chars.trigger_contestant_reaction(my_slot, "defeated", 1.8)
+					stage.trigger_crowd_gasp(1.4)
+					_show_money_toast("😱 %s ficou em choque!" % pname, Color("#f87171"))
+

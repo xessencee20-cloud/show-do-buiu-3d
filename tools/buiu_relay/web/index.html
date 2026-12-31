@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>SHOW DO BUIU 3D — Controle de Auditório</title>
+<style>
+  :root {
+    --bg: #080c20;
+    --bg2: #101738;
+    --card: rgba(18, 25, 62, 0.92);
+    --border: rgba(147, 197, 253, 0.22);
+    --gold: #facc15;
+    --gold-deep: #d97706;
+    --emerald: #21c25e;
+    --emerald-dark: #15803d;
+    --blue: #2563eb;
+    --blue-hi: #3b82f6;
+    --red: #ef4444;
+    --purple: #8b5cf6;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: radial-gradient(circle at 50% -10%, #1e2a6e 0%, #0b102b 52%, #050714 100%);
+    color: var(--text);
+  }
+  .wrap {
+    max-width: 640px; margin: 0 auto; padding: 14px 14px 28px;
+    min-height: 100dvh; display: flex; flex-direction: column; gap: 12px;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(10, 15, 42, 0.92); border: 1px solid rgba(250, 204, 21, 0.35);
+    border-radius: 14px; padding: 10px 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .brand { font-weight: 900; letter-spacing: 0.6px; font-size: 16px; color: var(--gold); }
+  .brand span { color: #fff; font-weight: 700; font-size: 12px; display: block; opacity: 0.78; letter-spacing: 0.2px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 800;
+    background: rgba(30, 41, 88, 0.9); border: 1px solid var(--border);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+  .dot.warn { background: var(--gold); }
+  .dot.err { background: var(--red); }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+    padding: 16px; box-shadow: 0 12px 32px rgba(0,0,0,0.42);
+  }
+  .card.gold { border-color: rgba(250, 204, 21, 0.55); }
+  .card.emerald { border-color: rgba(33, 194, 94, 0.65); background: linear-gradient(160deg, rgba(16, 48, 34, 0.94), rgba(10, 22, 46, 0.95)); }
+  .card.purple { border-color: rgba(167, 139, 250, 0.65); background: linear-gradient(160deg, rgba(42, 20, 82, 0.94), rgba(12, 18, 46, 0.95)); }
+  .card.red { border-color: rgba(239, 68, 68, 0.65); background: linear-gradient(160deg, rgba(64, 16, 28, 0.94), rgba(12, 16, 40, 0.95)); }
+
+  h1, h2, h3 { margin: 0 0 8px; }
+  h2 { font-size: 20px; font-weight: 900; color: var(--gold); }
+  p.sub { margin: 0 0 12px; color: var(--muted); font-size: 13.5px; line-height: 1.4; }
+
+  .btn {
+    width: 100%; border: none; border-radius: 13px; padding: 13px 16px;
+    font-size: 15px; font-weight: 800; color: #fff; cursor: pointer;
+    background: linear-gradient(180deg, var(--blue-hi), var(--blue));
+    border: 1.5px solid rgba(147, 197, 253, 0.45);
+    transition: transform 0.08s ease, filter 0.12s ease, opacity 0.15s ease;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; filter: grayscale(0.5); }
+  .btn.emerald { background: linear-gradient(180deg, #22c55e, #15803d); border-color: #86efac; }
+  .btn.gold { background: linear-gradient(180deg, #facc15, #d97706); color: #111827; border-color: #fef08a; }
+  .btn.red { background: linear-gradient(180deg, #ef4444, #b91c1c); border-color: #fca5a5; }
+  .btn.purple { background: linear-gradient(180deg, #8b5cf6, #6d28d9); border-color: #ddd6fe; }
+  .btn.ghost { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.18); color: #e2e8f0; }
+  .btn.sm { padding: 9px 12px; font-size: 13px; border-radius: 10px; }
+
+  input[type="text"], select {
+    width: 100%; background: rgba(6, 10, 28, 0.88); color: #fff;
+    border: 1.5px solid rgba(147, 197, 253, 0.35); border-radius: 12px;
+    padding: 12px 14px; font-size: 16px; font-weight: 700; outline: none;
+  }
+  input[type="text"]:focus, select:focus { border-color: var(--gold); }
+  label.fld { display: block; font-size: 12px; font-weight: 800; color: #cbd5e1; margin: 10px 0 5px; text-transform: uppercase; letter-spacing: 0.5px; }
+
+  .code-input {
+    text-align: center; font-size: 26px !important; letter-spacing: 4px;
+    text-transform: uppercase; color: var(--gold) !important;
+  }
+
+  /* Grid de 7 Personagens Brain Show */
+  .roster-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+  }
+  @media (min-width: 520px) {
+    .roster-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  .char-card {
+    background: rgba(11, 17, 46, 0.92); border: 2px solid rgba(148, 163, 184, 0.25);
+    border-radius: 15px; padding: 10px 8px; text-align: center; cursor: pointer;
+    transition: transform 0.1s ease, border-color 0.15s ease;
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .char-card:active:not(.taken) { transform: scale(0.97); }
+  .char-card.mine { border-color: var(--emerald); background: rgba(14, 48, 34, 0.85); box-shadow: 0 0 18px rgba(33, 194, 94, 0.35); }
+  .char-card.taken { opacity: 0.48; cursor: not-allowed; filter: grayscale(0.4); }
+  .char-card img {
+    width: 82px; height: 82px; object-fit: cover; object-position: top center;
+    border-radius: 12px; background: #d6dbe5; border: 2px solid rgba(255,255,255,0.2);
+  }
+  .char-name { font-weight: 900; font-size: 15px; }
+  .char-badge {
+    font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+    background: rgba(255,255,255,0.1); color: #e2e8f0; text-transform: uppercase;
+  }
+  .char-badge.free { background: rgba(37, 99, 235, 0.35); color: #93c5fd; }
+  .char-badge.mine { background: var(--emerald); color: #052e16; }
+  .char-badge.ready { background: var(--gold); color: #111827; }
+  .char-badge.host { background: var(--purple); color: #fff; }
+
+  /* Show do Milhão Stakes & Options */
+  .stakes {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px;
+  }
+  .stake-box {
+    border-radius: 12px; padding: 8px 6px; text-align: center;
+    background: rgba(8, 12, 32, 0.85); border: 1.5px solid rgba(255,255,255,0.15);
+  }
+  .stake-box small { display: block; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; opacity: 0.78; }
+  .stake-box b { font-size: 15px; font-weight: 900; }
+  .stake-box.hit { border-color: var(--emerald); color: #86efac; }
+  .stake-box.stop { border-color: var(--gold); color: #fde047; }
+  .stake-box.err { border-color: var(--red); color: #fca5a5; }
+
+  .q-box {
+    background: linear-gradient(135deg, #163e28, #0f2942);
+    border: 2px solid rgba(33, 194, 94, 0.55); border-radius: 16px;
+    padding: 14px; margin-bottom: 12px;
+  }
+  .q-meta { font-size: 11.5px; font-weight: 800; color: var(--gold); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .q-text { font-size: 17px; font-weight: 900; line-height: 1.32; color: #fff; }
+
+  .opts-list { display: flex; flex-direction: column; gap: 9px; }
+  .opt-btn {
+    width: 100%; text-align: left; display: flex; align-items: center; gap: 12px;
+    padding: 13px 14px; border-radius: 14px; border: 2px solid rgba(147, 197, 253, 0.45);
+    background: linear-gradient(180deg, #1d4ed8, #1e3a8a); color: #fff;
+    font-size: 15px; font-weight: 800; cursor: pointer;
+    transition: transform 0.08s ease, border-color 0.12s ease, opacity 0.15s ease;
+  }
+  .opt-btn:active:not(:disabled) { transform: scale(0.98); }
+  .opt-btn:disabled { opacity: 0.32; cursor: not-allowed; text-decoration: line-through; }
+  .opt-btn.selected { border-color: var(--gold); background: linear-gradient(180deg, #ca8a04, #92400e); }
+  .opt-btn.correct { border-color: #86efac; background: linear-gradient(180deg, #16a34a, #14532d); opacity: 1 !important; text-decoration: none !important; }
+  .opt-btn.wrong { border-color: #fca5a5; background: linear-gradient(180deg, #dc2626, #7f1d1d); opacity: 1 !important; }
+  .opt-letter {
+    flex: 0 0 34px; height: 34px; border-radius: 50%; background: #fff; color: #1d4ed8;
+    font-weight: 900; font-size: 16px; display: flex; align-items: center; justify-content: center;
+  }
+
+  .help-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+  .react-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+  .cards-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .play-card {
+    aspect-ratio: 2 / 3; border-radius: 12px; border: 2px solid var(--gold);
+    background: linear-gradient(155deg, #1e1b4b, #4c1d95); color: var(--gold);
+    font-size: 26px; font-weight: 900; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  }
+  .play-card small { font-size: 10px; color: #e2e8f0; }
+
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.96); border: 1.5px solid var(--gold);
+    color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 800;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55); z-index: 99; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .toast.show { opacity: 1; }
+  .score-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(6, 10, 28, 0.85); border: 1px solid rgba(250, 204, 21, 0.35);
+    border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-weight: 900;
+  }
+  .podium-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; background: rgba(8, 12, 34, 0.85);
+    border: 1px solid rgba(255,255,255,0.12); margin-bottom: 8px;
+  }
+  .podium-item.first { border-color: var(--gold); background: rgba(113, 63, 18, 0.35); }
+  .cand-card {
+    background: rgba(8, 12, 32, 0.92); border: 1.5px solid rgba(167, 139, 250, 0.45);
+    border-radius: 14px; padding: 12px; margin-bottom: 10px; cursor: pointer;
+  }
+  .cand-card:active { transform: scale(0.99); }
+  .cand-ans { color: #86efac; font-size: 12px; font-weight: 800; margin-top: 6px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      ★ SHOW DO BUIU 3D
+      <span id="subBrand">CONTROLE DE AUDITÓRIO</span>
+    </div>
+    <div class="pill" id="connPill"><span class="dot" id="connDot"></span><span id="connTxt">OFFLINE</span></div>
+  </div>
+
+  <!-- TELA 1: ENTRAR NA SALA -->
+  <div id="viewJoin" class="card gold">
+    <h2>Entrar na Sala ao Vivo</h2>
+    <p class="sub">Digite o código exibido na tela do Host (ex.: <b>BUIU-4829</b>) para assumir seu boneco 3D sem baixar nada!</p>
+    <label class="fld" for="roomInput">Código da Sala</label>
+    <input id="roomInput" class="code-input" type="text" maxlength="10" placeholder="BUIU-4829" autocomplete="off" />
+    <div style="height: 12px;"></div>
+    <button class="btn emerald" id="btnJoin">🎮 ENTRAR NA SALA</button>
+    <p id="joinErr" class="sub" style="color:#fca5a5; margin-top:10px; margin-bottom:0;"></p>
+  </div>
+
+  <!-- TELA 2: CONECTADO (RENDERIZADA DINAMICAMENTE CONFORME FASE DO JOGO) -->
+  <div id="viewGame" class="hidden" style="display:flex; flex-direction:column; gap:12px;"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const LETTERS = ['A', 'B', 'C', 'D'];
+  const PORTRAITS = ['buiu', 'windust', 'essency', 'juju', 'nynxy', 'remix', 'fainho'];
+  const AVATARS = [
+    ['buiu-brainshow', 'Buiu (Brain Show 3D)'],
+    ['windust-brainshow', 'Windust (Brain Show 3D)'],
+    ['essency-brainshow', 'Essency (Brain Show • Motorizada)'],
+    ['juju-brainshow', 'Juju (Brain Show 3D)'],
+    ['nynxy-brainshow', 'Nynxy (Brain Show 3D)'],
+    ['remix-brainshow', 'Remix (Brain Show 3D)'],
+    ['fainho-brainshow', 'Fainho (Brain Show 3D)'],
+    ['buiu-custom', 'Buiu (Realista 3D)'],
+    ['windust-custom', 'Windust (Realista 3D)'],
+    ['essency-custom', 'Essency (Realista • Motorizada)'],
+    ['juju-custom', 'Juju (Realista 3D)'],
+    ['nynxy-custom', 'Nynxy (Realista 3D)'],
+    ['remix-custom', 'Remix (Realista 3D)'],
+    ['fainho-custom', 'Fainho (Realista 3D)'],
+  ];
+  const HATS = [
+    ['none', 'Sem Chapéu'],
+    ['crown_mini', 'Coroa Real VIP'],
+    ['top_hat', 'Cartola Dourada'],
+    ['cap_flame', 'Boné Chama'],
+    ['party_cone', 'Chapéu de Festa'],
+    ['wizard_hat', 'Chapéu Mago'],
+    ['halo_gold', 'Auréola Milionária'],
+    ['visor_cyber', 'Visor Cyber'],
+  ];
+  const AURAS = [
+    ['none', 'Sem Aura'],
+    ['gold_spark', 'Aura Milionária'],
+    ['flame_ring', 'Chamas da Arena'],
+    ['cyber_pulse', 'Pulso Cyber'],
+    ['star_burst', 'Estrelas VIP'],
+  ];
+  const EMOTES = [
+    ['cheering', 'Comemorar'],
+    ['victory', 'Vitória Épica'],
+    ['two_hand_wave', 'Aceno VIP'],
+    ['clapping', 'Aplaudir'],
+    ['formal_bow', 'Reverência'],
+  ];
+
+  let clientId = localStorage.getItem('buiu_client_id');
+  if (!clientId) {
+    clientId = 'p_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    localStorage.setItem('buiu_client_id', clientId);
+  }
+
+  let ws = null;
+  let roomCode = '';
+  let gameState = null;
+  let privateState = null;
+  let reconnectTimer = null;
+  let reactCooldownUntil = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const money = (v) => 'R$ ' + Number(v || 0).toLocaleString('pt-BR');
+
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(t._tm);
+    t._tm = setTimeout(() => t.classList.remove('show'), 2400);
+  }
+
+  function setConn(kind, label) {
+    $('connDot').className = 'dot ' + kind;
+    $('connTxt').textContent = label;
+  }
+
+  function sendAction(action, payload = {}) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      showToast('Reconectando à sala...');
+      return;
+    }
+    ws.send(JSON.stringify({ type: 'action', action, payload }));
+  }
+
+  function connect(code) {
+    code = String(code || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (code.length === 4 && !code.startsWith('BUIU-')) code = 'BUIU-' + code;
+    if (!code) { $('joinErr').textContent = 'Digite o código da sala.'; return; }
+    roomCode = code;
+    $('joinErr').textContent = '';
+    setConn('warn', 'CONECTANDO...');
+
+    if (ws) { try { ws.close(); } catch (_) {} }
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${location.host}/ws?role=client&room=${encodeURIComponent(code)}&client_id=${encodeURIComponent(clientId)}`;
+    ws = new WebSocket(url);
+
+    ws.onopen = () => {
+      setConn('ok', roomCode);
+      $('subBrand').textContent = 'SALA ' + roomCode;
+    };
+
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.type === 'error') {
+        $('joinErr').textContent = msg.error || 'Erro ao entrar na sala.';
+        setConn('err', 'ERRO');
+        $('viewJoin').classList.remove('hidden');
+        $('viewGame').classList.add('hidden');
+        return;
+      }
+      if (msg.type === 'joined') {
+        roomCode = msg.room || roomCode;
+        $('viewJoin').classList.add('hidden');
+        $('viewGame').classList.remove('hidden');
+        setConn('ok', roomCode);
+        $('subBrand').textContent = 'SALA ' + roomCode;
+        try { history.replaceState(null, '', '/sala/' + encodeURIComponent(roomCode)); } catch (_) {}
+        render();
+        return;
+      }
+      if (msg.type === 'state') {
+        gameState = msg.payload || {};
+        render();
+        return;
+      }
+      if (msg.type === 'private_state') {
+        privateState = msg.payload || null;
+        render();
+        return;
+      }
+      if (msg.type === 'host_disconnected') {
+        setConn('warn', 'HOST PAUSADO');
+        showToast('O Host desconectou temporariamente...');
+        return;
+      }
+      if (msg.type === 'kicked') {
+        showToast(msg.error || 'Removido da sala.');
+        roomCode = '';
+        $('viewJoin').classList.remove('hidden');
+        $('viewGame').classList.add('hidden');
+        setConn('err', 'OFFLINE');
+      }
+    };
+
+    ws.onclose = () => {
+      if (roomCode && !$('viewGame').classList.contains('hidden')) {
+        setConn('warn', 'RECONECTANDO...');
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => connect(roomCode), 2200);
+      }
+    };
+  }
+
+  function mySlotIndex() {
+    if (!gameState || !Array.isArray(gameState.players)) return -1;
+    return gameState.players.findIndex((p) => p.client_id === clientId);
+  }
+
+  function renderReactionsBar() {
+    return `
+      <div class="card">
+        <div style="font-size:12px;font-weight:800;color:#cbd5e1;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:4px;">
+          Reações ao Vivo no Palco 3D
+        </div>
+        <div class="react-row">
+          <button class="btn sm ghost" data-react="clap">👏 Aplaudir</button>
+          <button class="btn sm purple" data-react="cheer">🔥 Torcer!</button>
+          <button class="btn sm gold" data-react="laugh">😂 Blefe / Rir</button>
+          <button class="btn sm red" data-react="gasp">😱 Choque!</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderLobby(st, myIdx) {
+    const players = st.players || [];
+    const connectedCount = players.filter((p) => p.client_id).length;
+    const hostIdx = typeof st.host_player_idx === 'number' ? st.host_player_idx : -1;
+
+    let html = `
+      <div class="card gold">
+        <h2>Escolha seu Personagem (${connectedCount}/7 online)</h2>
+        <p class="sub">Somente os amigos conectados jogam (zero bots!). Escolha uma das 7 cadeiras VIP abaixo:</p>
+        <div class="roster-grid">
+    `;
+
+    players.forEach((p, idx) => {
+      const isMine = p.client_id === clientId;
+      const isTaken = Boolean(p.client_id) && !isMine;
+      const isHost = hostIdx === idx;
+      const cls = isMine ? 'char-card mine' : (isTaken ? 'char-card taken' : 'char-card');
+      let badge = '<span class="char-badge free">LIVRE</span>';
+      if (isMine && isHost) badge = '<span class="char-badge host">★ APRESENTADOR</span>';
+      else if (isMine && p.ready) badge = '<span class="char-badge ready">✓ PRONTO</span>';
+      else if (isMine) badge = '<span class="char-badge mine">SEU BONECO</span>';
+      else if (isTaken && isHost) badge = '<span class="char-badge host">APRESENTADOR</span>';
+      else if (isTaken && p.ready) badge = '<span class="char-badge ready">✓ PRONTO</span>';
+      else if (isTaken) badge = '<span class="char-badge">OCUPADO</span>';
+
+      html += `
+        <button class="${cls}" data-claim="${idx}" ${isTaken ? 'disabled' : ''}>
+          <img src="/portraits/${PORTRAITS[idx] || 'buiu'}.jpg" alt="${esc(p.name)}" />
+          <div class="char-name">${esc(p.name)}</div>
+          ${badge}
+        </button>
+      `;
+    });
+    html += `</div></div>`;
+
+    if (myIdx >= 0) {
+      const me = players[myIdx];
+      const isHost = hostIdx === myIdx;
+      const optList = (arr, cur) => arr.map(([id, lbl]) => `<option value="${esc(id)}" ${id === cur ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+
+      html += `
+        <div class="card emerald">
+          <h2>Seu Vestiário 3D ao Vivo — ${esc(me.name)}</h2>
+          <p class="sub">Tudo que você trocar aqui atualiza na hora no boneco 3D da tela do Host!</p>
+          <div class="row2">
+            <button class="btn ${me.ready ? 'gold' : 'emerald'}" id="btnReady">
+              ${me.ready ? '✅ PRONTO! (Clique p/ editar)' : '👍 MARCAR COMO PRONTO'}
+            </button>
+            <button class="btn ${isHost ? 'purple' : 'ghost'}" id="btnHostRole">
+              ${isHost ? '🎙️ SOU O APRESENTADOR' : '🎙️ Virar Apresentador'}
+            </button>
+          </div>
+
+          <label class="fld" for="inpName">Seu Nome na Placa VIP</label>
+          <input id="inpName" type="text" maxlength="16" value="${esc(me.name)}" />
+
+          <label class="fld" for="inpBio">Anúncio na Abertura Dublada</label>
+          <input id="inpBio" type="text" maxlength="120" value="${esc(me.bio || '')}" />
+
+          <div class="custom-grid">
+            <div>
+              <label class="fld" for="selAvatar">Boneco 3D</label>
+              <select id="selAvatar">${optList(AVATARS, me.avatar_id)}</select>
+            </div>
+            <div>
+              <label class="fld" for="selHat">Chapéu 3D</label>
+              <select id="selHat">${optList(HATS, me.hat_id || 'none')}</select>
+            </div>
+            <div>
+              <label class="fld" for="selAura">Aura 3D</label>
+              <select id="selAura">${optList(AURAS, me.aura_id || 'none')}</select>
+            </div>
+            <div>
+              <label class="fld" for="selEmote">Emote</label>
+              <select id="selEmote">${optList(EMOTES, me.emote_id || 'cheering')}</select>
+            </div>
+          </div>
+
+          <div class="row2" style="margin-top:12px;">
+            <button class="btn sm purple" id="btnSaveCustom">💾 Aplicar no 3D</button>
+            <button class="btn sm ghost" id="btnTestEmote">🕺 Testar Emote</button>
+          </div>
+          <div style="margin-top:8px;">
+            <button class="btn sm red" id="btnRelease">↩️ Trocar de Cadeira</button>
+          </div>
+        </div>
+      `;
+    }
+    return html;
+  }
+
+  function renderHostPicker(priv) {
+    const cands = priv.candidates || [];
+    let html = `
+      <div class="card purple">
+        <h2>🎙️ Painel do Apresentador</h2>
+        <p class="sub">Só você vê esta tela! Escolha a pergunta para <b>${esc(priv.target_name)}</b> (${esc(priv.prize_label)} • Nível ${esc(priv.diff_tier)}):</p>
+    `;
+    cands.forEach((c, idx) => {
+      const ansTxt = (c.options && c.options[c.answer]) ? c.options[c.answer] : '';
+      html += `
+        <div class="cand-card" data-pick-cand="${idx}">
+          <div style="font-size:11px;font-weight:800;color:#c4b5fd;margin-bottom:4px;">${esc(c.category || 'Geral')} • Opção #${idx + 1}</div>
+          <div style="font-weight:900;font-size:15px;">${esc(c.question)}</div>
+          <div class="cand-ans">✓ Gabarito secreto: ${LETTERS[c.answer] || ''}) ${esc(ansTxt)}</div>
+        </div>
+      `;
+    });
+    html += `
+        <button class="btn sm ghost" id="btnShuffleCands">🔄 Sortear Outras 4 Perguntas</button>
+      </div>
+    `;
+    return html;
+  }
+
+  function renderShowDoMilhao(st, myIdx) {
+    const q = st.question || {};
+    const activeIdx = st.active_idx;
+    const isMyTurn = (myIdx >= 0 && myIdx === activeIdx);
+    const activePlayer = (st.players || [])[activeIdx] || { name: 'Participante' };
+    const elim = st.eliminated_opts || [];
+    const sel = typeof st.selected_opt === 'number' ? st.selected_opt : -1;
+    const phase = st.phase || 'question';
+    const revealAns = typeof st.reveal_answer === 'number' ? st.reveal_answer : -1;
+
+    // 1. Se for Apresentador escolhendo pergunta (privateState ativo!)
+    if (phase === 'host_pick' && privateState && privateState.kind === 'host_pick') {
+      return renderHostPicker(privateState);
+    }
+    if (phase === 'host_pick') {
+      return `
+        <div class="card purple">
+          <h2>🎙️ O Apresentador está escolhendo a pergunta...</h2>
+          <p class="sub">Prepare-se, <b>${esc(activePlayer.name)}</b>! A próxima pergunta entra no ar em instantes.</p>
+        </div>
+        ${renderReactionsBar()}
+      `;
+    }
+
+    // 2. Votação SECRETA dos Universitários para os OUTROS amigos conectados!
+    if (phase === 'universitarios' && !isMyTurn && myIdx >= 0 && myIdx !== st.host_player_idx) {
+      const myVote = st.univ_voted_clients && st.univ_voted_clients[clientId];
+      if (myVote !== undefined && myVote !== null) {
+        return `
+          <div class="card purple">
+            <h2>✅ Palpite Secreto Enviado!</h2>
+            <p class="sub">Você indicou a alternativa <b>${LETTERS[myVote]}</b> para ${esc(activePlayer.name)}. Aguardando os outros universitários revelarem no palco!</p>
+          </div>
+          ${renderReactionsBar()}
+        `;
+      }
+      let h = `
+        <div class="card purple">
+          <h2>👥 AJUDA DOS UNIVERSITÁRIOS (SECRETO!)</h2>
+          <p class="sub"><b>${esc(activePlayer.name)}</b> pediu sua ajuda! Ajude de verdade ou blefe — se acertar e ${esc(activePlayer.name)} ganhar, você fatura <b>+20% de bônus em R$</b>!</p>
+          <div class="q-box">
+            <div class="q-meta"><span>${esc(q.category || '')}</span><span>${esc(st.diff_tier || '')}</span></div>
+            <div class="q-text">${esc(q.question || '')}</div>
+          </div>
+          <div class="opts-list">
+      `;
+      (q.options || []).forEach((opt, i) => {
+        const disabled = elim.includes(i);
+        h += `<button class="opt-btn" data-univ="${i}" ${disabled ? 'disabled' : ''}><span class="opt-letter">${LETTERS[i]}</span><span>${esc(opt)}</span></button>`;
+      });
+      h += `</div></div>`;
+      return h;
+    }
+
+    // 3. Cartas abertas na vez do jogador
+    if (phase === 'cartas' && isMyTurn) {
+      let h = `
+        <div class="card gold">
+          <h2>🃏 ESCOLHA UMA CARTA!</h2>
+          <p class="sub">Rei = 0 • Ás = 1 • Dois = 2 • Três = 3 alternativas erradas eliminadas!</p>
+          <div class="cards-row">
+            ${[0,1,2,3].map((ci) => `<button class="play-card" data-card="${ci}">🂠<small>CARTA ${ci+1}</small></button>`).join('')}
+          </div>
+        </div>
+      `;
+      return h;
+    }
+
+    // 4. Confirmação "Posso perguntar? Você tem certeza?" na vez do jogador
+    if (phase === 'confirm' && isMyTurn) {
+      const chosenTxt = (q.options || [])[sel] || '';
+      return `
+        <div class="card gold">
+          <h2>❓ POSSO PERGUNTAR? VOCÊ TEM CERTEZA?</h2>
+          <p class="sub">Você escolheu a alternativa <b>${LETTERS[sel]}</b>:</p>
+          <div class="q-box"><div class="q-text">${LETTERS[sel]}) ${esc(chosenTxt)}</div></div>
+          <div class="row2">
+            <button class="btn emerald" id="btnConfirmYes">✅ SIM, TENHO CERTEZA!</button>
+            <button class="btn ghost" id="btnConfirmNo">↩️ TROCAR OPÇÃO</button>
+          </div>
+        </div>
+      `;
+    }
+
+    // 5. Tela padrão da Pergunta (Jogador da Vez vs Espectador VIP)
+    const stakes = st.stakes || {};
+    let html = `
+      <div class="card ${isMyTurn ? 'emerald' : ''}">
+        <div class="score-banner">
+          <span>${isMyTurn ? '🔥 SUA VEZ NA CADEIRA QUENTE!' : '👀 ASSISTINDO: ' + esc(activePlayer.name)}</span>
+          <span style="color:var(--gold);">${esc(st.step_label || '')}</span>
+        </div>
+        <div class="stakes">
+          <div class="stake-box err"><small>SE ERRAR</small><b>${money(stakes.err)}</b></div>
+          <div class="stake-box stop"><small>SE PARAR</small><b>${money(stakes.stop)}</b></div>
+          <div class="stake-box hit"><small>SE ACERTAR</small><b>${money(stakes.hit)}</b></div>
+        </div>
+        <div class="q-box">
+          <div class="q-meta"><span>${esc(q.category || '')}</span><span>${esc(st.diff_tier || '')}</span></div>
+          <div class="q-text">${esc(q.question || 'Aguardando pergunta...')}</div>
+        </div>
+        <div class="opts-list">
+    `;
+    (q.options || []).forEach((opt, i) => {
+      const isElim = elim.includes(i);
+      let cls = 'opt-btn';
+      if (revealAns >= 0) {
+        if (i === revealAns) cls += ' correct';
+        else if (i === sel) cls += ' wrong';
+      } else if (i === sel) {
+        cls += ' selected';
+      }
+      const canClick = isMyTurn && phase === 'question' && !isElim;
+      html += `<button class="${cls}" data-opt="${i}" ${canClick ? '' : 'disabled'}><span class="opt-letter">${LETTERS[i]}</span><span>${esc(opt)}</span></button>`;
+    });
+    html += `</div>`;
+
+    if (isMyTurn && phase === 'question') {
+      const helps = st.helps || {};
+      html += `
+        <div class="help-row">
+          <button class="btn sm purple" data-help="universitarios" ${helps.univ ? '' : 'disabled'}>👥 Universitários</button>
+          <button class="btn sm gold" data-help="cartas" ${helps.cards ? '' : 'disabled'}>🃏 Cartas</button>
+          <button class="btn sm" data-help="pular" ${helps.skips > 0 ? '' : 'disabled'}>⏭ Pular (${helps.skips || 0})</button>
+          <button class="btn sm red" data-help="parar">🛑 Parar (${money(stakes.stop)})</button>
+        </div>
+      `;
+    } else if (phase === 'universitarios' && isMyTurn) {
+      html += `<p class="sub" style="margin-top:12px;color:#fde047;font-weight:800;">👥 Seus amigos estão votando secretamente nos celulares/navegadores deles...</p>`;
+    } else if (st.status_banner) {
+      html += `<p class="sub" style="margin-top:12px;color:#f8fafc;font-weight:800;">${esc(st.status_banner)}</p>`;
+    }
+    html += `</div>`;
+
+    if (!isMyTurn) html += renderReactionsBar();
+    return html;
+  }
+
+  function renderX1(st, myIdx) {
+    const x1 = st.x1 || {};
+    const players = st.players || [];
+    const phase = st.phase || '';
+
+    if (phase === 'x1_setup') {
+      const isChallenger = (myIdx >= 0 && myIdx === x1.challenger_idx);
+      const ch = players[x1.challenger_idx] || { name: 'Desafiante' };
+      if (!isChallenger) {
+        return `
+          <div class="card red">
+            <h2>⚔️ DUELO X1: MATA-MATA</h2>
+            <p class="sub"><b>${esc(ch.name)}</b> está escolhendo quem vai desafiar no X1 de 10 perguntas!</p>
+          </div>
+          ${renderReactionsBar()}
+        `;
+      }
+      let h = `
+        <div class="card red">
+          <h2>⚔️ ESCOLHA SEU ADVERSÁRIO NO X1!</h2>
+          <p class="sub">10 perguntas para cada um — quem perder zera o cofre e o vencedor leva tudo!</p>
+          <div class="roster-grid">
+      `;
+      (x1.eligible_targets || []).forEach((tIdx) => {
+        const tp = players[tIdx];
+        if (!tp) return;
+        h += `
+          <button class="char-card" data-x1-target="${tIdx}">
+            <img src="/portraits/${PORTRAITS[tIdx] || 'buiu'}.jpg" alt="${esc(tp.name)}" />
+            <div class="char-name">${esc(tp.name)}</div>
+            <span class="char-badge ready">${money(tp.balance)}</span>
+          </button>
+        `;
+      });
+      h += `</div></div>`;
+      return h;
+    }
+
+    const activeIdx = x1.active_player_idx;
+    const isMyTurn = (myIdx >= 0 && myIdx === activeIdx);
+    const p1 = players[x1.challenger_idx] || { name: 'P1' };
+    const p2 = players[x1.opponent_idx] || { name: 'P2' };
+    const q = st.question || {};
+    const revealAns = typeof st.reveal_answer === 'number' ? st.reveal_answer : -1;
+    const sel = typeof st.selected_opt === 'number' ? st.selected_opt : -1;
+
+    let html = `
+      <div class="card ${isMyTurn ? 'red' : ''}">
+        <div class="score-banner">
+          <span>⚔️ ${esc(p1.name)} ${x1.score0 || 0} × ${x1.score1 || 0} ${esc(p2.name)}</span>
+          <span style="color:var(--gold);">${x1.sudden_death ? '⚡ MORTE SÚBITA' : ('Q ' + (x1.q_num || 1) + '/' + (x1.q_total || 10))}</span>
+        </div>
+        <p class="sub" style="color:${isMyTurn ? '#fde047' : '#cbd5e1'};font-weight:800;">
+          ${isMyTurn ? '🔥 SUA VEZ DE RESPONDER NO X1!' : ('👀 Vez de ' + esc((players[activeIdx] || {}).name || ''))}
+        </p>
+        <div class="q-box">
+          <div class="q-meta"><span>${esc(q.category || '')}</span><span>${esc(st.diff_tier || '')}</span></div>
+          <div class="q-text">${esc(q.question || '')}</div>
+        </div>
+        <div class="opts-list">
+    `;
+    (q.options || []).forEach((opt, i) => {
+      let cls = 'opt-btn';
+      if (revealAns >= 0) {
+        if (i === revealAns) cls += ' correct';
+        else if (i === sel) cls += ' wrong';
+      } else if (i === sel) {
+        cls += ' selected';
+      }
+      const canClick = isMyTurn && phase === 'x1_question';
+      html += `<button class="${cls}" data-x1-opt="${i}" ${canClick ? '' : 'disabled'}><span class="opt-letter">${LETTERS[i]}</span><span>${esc(opt)}</span></button>`;
+    });
+    html += `</div></div>`;
+    if (!isMyTurn) html += renderReactionsBar();
+    return html;
+  }
+
+  function renderPodium(st) {
+    const ranked = [...(st.players || [])].filter((p) => p.client_id).sort((a, b) => (b.balance || 0) - (a.balance || 0));
+    let html = `<div class="card gold"><h2>🏆 GRANDE PÓDIO FINAL!</h2><p class="sub">Placar oficial da temporada:</p>`;
+    ranked.forEach((p, idx) => {
+      html += `
+        <div class="podium-item ${idx === 0 ? 'first' : ''}">
+          <b>#${idx + 1} ${esc(p.name)}</b>
+          <span style="color:var(--gold);font-weight:900;">${money(p.balance)}</span>
+        </div>
+      `;
+    });
+    html += `</div>${renderReactionsBar()}`;
+    return html;
+  }
+
+  function render() {
+    const el = $('viewGame');
+    if (!gameState) {
+      el.innerHTML = `<div class="card"><h2>Conectado à sala ${esc(roomCode)}!</h2><p class="sub">Sincronizando estúdio 3D com o Host...</p></div>`;
+      return;
+    }
+    const st = gameState;
+    const myIdx = mySlotIndex();
+    const phase = st.phase || 'title';
+
+    let html = '';
+    if (phase === 'title' || phase === 'lobby') {
+      html = renderLobby(st, myIdx);
+    } else if (phase === 'podium') {
+      html = renderPodium(st);
+    } else if (phase.startsWith('x1_')) {
+      html = renderX1(st, myIdx);
+    } else if (phase === 'question' || phase === 'confirm' || phase === 'universitarios' || phase === 'cartas' || phase === 'host_pick' || phase === 'result') {
+      html = renderShowDoMilhao(st, myIdx);
+    } else {
+      html = `
+        <div class="card gold">
+          <h2>🎬 Olhe para a tela do Estúdio 3D!</h2>
+          <p class="sub">${esc(st.status_banner || 'Apresentação ao vivo no palco do Show do Buiu...')}</p>
+        </div>
+        ${renderReactionsBar()}
+      `;
+    }
+
+    el.innerHTML = html;
+    bindEvents();
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('[data-claim]').forEach((b) => {
+      b.onclick = () => sendAction('claim_slot', { slot_idx: Number(b.dataset.claim) });
+    });
+    const btnReady = $('btnReady');
+    if (btnReady) btnReady.onclick = () => sendAction('toggle_ready', {});
+    const btnHostRole = $('btnHostRole');
+    if (btnHostRole) btnHostRole.onclick = () => sendAction('toggle_host_role', {});
+    const btnRelease = $('btnRelease');
+    if (btnRelease) btnRelease.onclick = () => sendAction('release_slot', {});
+    const btnTestEmote = $('btnTestEmote');
+    if (btnTestEmote) btnTestEmote.onclick = () => {
+      sendAction('test_emote', { emote_id: $('selEmote')?.value || 'cheering' });
+      showToast('Emote disparado no estúdio 3D!');
+    };
+    const btnSave = $('btnSaveCustom');
+    if (btnSave) btnSave.onclick = () => {
+      sendAction('customize', {
+        name: $('inpName')?.value || '',
+        bio: $('inpBio')?.value || '',
+        avatar_id: $('selAvatar')?.value || '',
+        hat_id: $('selHat')?.value || 'none',
+        aura_id: $('selAura')?.value || 'none',
+        emote_id: $('selEmote')?.value || 'cheering',
+      });
+      showToast('Boneco 3D atualizado no palco!');
+    };
+    ['selAvatar', 'selHat', 'selAura', 'selEmote'].forEach((id) => {
+      const s = $(id);
+      if (s) s.onchange = () => {
+        sendAction('customize', {
+          name: $('inpName')?.value || '',
+          bio: $('inpBio')?.value || '',
+          avatar_id: $('selAvatar')?.value || '',
+          hat_id: $('selHat')?.value || 'none',
+          aura_id: $('selAura')?.value || 'none',
+          emote_id: $('selEmote')?.value || 'cheering',
+        });
+      };
+    });
+
+    document.querySelectorAll('[data-opt]').forEach((b) => {
+      b.onclick = () => sendAction('select_option', { opt_idx: Number(b.dataset.opt) });
+    });
+    const btnYes = $('btnConfirmYes');
+    if (btnYes) btnYes.onclick = () => sendAction('confirm_answer', { confirmed: true });
+    const btnNo = $('btnConfirmNo');
+    if (btnNo) btnNo.onclick = () => sendAction('confirm_answer', { confirmed: false });
+
+    document.querySelectorAll('[data-help]').forEach((b) => {
+      b.onclick = () => sendAction('use_help', { help: b.dataset.help });
+    });
+    document.querySelectorAll('[data-card]').forEach((b) => {
+      b.onclick = () => sendAction('pick_card', { card_idx: Number(b.dataset.card) });
+    });
+    document.querySelectorAll('[data-univ]').forEach((b) => {
+      b.onclick = () => {
+        sendAction('univ_vote', { opt_idx: Number(b.dataset.univ) });
+        showToast('Voto secreto enviado!');
+      };
+    });
+    document.querySelectorAll('[data-pick-cand]').forEach((b) => {
+      b.onclick = () => {
+        sendAction('host_pick_question', { candidate_idx: Number(b.dataset.pickCand) });
+        showToast('Pergunta enviada para o palco!');
+      };
+    });
+    const btnShuffle = $('btnShuffleCands');
+    if (btnShuffle) btnShuffle.onclick = () => sendAction('host_shuffle_questions', {});
+
+    document.querySelectorAll('[data-x1-target]').forEach((b) => {
+      b.onclick = () => sendAction('x1_pick_opponent', { target_idx: Number(b.dataset.x1Target) });
+    });
+    document.querySelectorAll('[data-x1-opt]').forEach((b) => {
+      b.onclick = () => sendAction('x1_answer', { opt_idx: Number(b.dataset.x1Opt) });
+    });
+    document.querySelectorAll('[data-react]').forEach((b) => {
+      b.onclick = () => {
+        const now = Date.now();
+        if (now < reactCooldownUntil) { showToast('Aguarde 2s para reagir de novo!'); return; }
+        reactCooldownUntil = now + 2000;
+        sendAction('react', { reaction: b.dataset.react });
+        showToast('Reação enviada ao palco 3D!');
+      };
+    });
+  }
+
+  $('btnJoin').onclick = () => connect($('roomInput').value);
+  $('roomInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') connect($('roomInput').value); });
+
+  // Auto-preenche e conecta automaticamente se veio pelo link /sala/BUIU-XXXX!
+  const m = location.pathname.match(/\/sala\/([A-Za-z0-9\-]+)/i);
+  if (m && m[1]) {
+    $('roomInput').value = m[1].toUpperCase();
+    connect(m[1].toUpperCase());
+  }
+})();
+</script>
+</body>
+</html>

@@ -552,10 +552,158 @@ func _init() -> void:
 	_assert(env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_intensity <= 0.25 and env.glow_bloom <= 0.08 and not env.fog_enabled and not env.volumetric_fog_enabled,
 		"WorldEnvironment ACES calibrado (exposure=%.1f, glow=%.2f, bloom=%.2f, fog=false, zero cones)" % [env.tonemap_exposure, env.glow_intensity, env.glow_bloom])
 
-	# Restaura padrão antes de sair
+	# Restaura padrão antes do teste Multiplayer
 	main._set_host_player(-1, false)
 	main.host_picks_questions = false
 	main._save_settings()
+
+	# -------------------------------------------------------------------------
+	# 35. MULTIPLAYER ONLINE ESTILO JACKBOX AO VIVO (buiu_relay + 3 WEBSOCKETS!)
+	# -------------------------------------------------------------------------
+	main._open_multiplayer_lobby()
+	for _w in range(90):
+		main.jackbox._process(0.05)
+		await process_frame
+		if not main.jackbox.room_code.is_empty():
+			break
+	var room_code_live: String = main.jackbox.room_code
+	var join_url_live: String = main.jackbox.join_url
+	_assert(
+		main.mp_enabled
+		and room_code_live.begins_with("BUIU-")
+		and room_code_live != "BUIU-AUTO"
+		and join_url_live.contains("/sala/" + room_code_live),
+		"Multiplayer Jackbox: sala %s aberta ao vivo em buiu_relay (%s)" % [room_code_live, join_url_live]
+	)
+
+	# Conecta 3 clientes WebSocket reais (Buiu, Essency, Nynxy) simulando 3 celulares/navegadores!
+	var ws_buiu := WebSocketPeer.new()
+	var ws_ess := WebSocketPeer.new()
+	var ws_nyn := WebSocketPeer.new()
+	ws_buiu.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_buiu" % room_code_live)
+	ws_ess.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_essency" % room_code_live)
+	ws_nyn.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_nynxy" % room_code_live)
+
+	for _w in range(60):
+		ws_buiu.poll()
+		ws_ess.poll()
+		ws_nyn.poll()
+		main.jackbox._process(0.04)
+		await process_frame
+		if ws_buiu.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_ess.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_nyn.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			break
+
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 0}}))
+	ws_ess.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 2}}))
+	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 4}}))
+	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "customize", "payload": {"hat_id": "crown_mini", "aura_id": "gold_spark"}}))
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "toggle_ready", "payload": {}}))
+
+	for _w in range(45):
+		ws_buiu.poll()
+		ws_ess.poll()
+		ws_nyn.poll()
+		main.jackbox._process(0.04)
+		await process_frame
+		if main._get_connected_human_count() == 3 and str(main.players[4]["hat_id"]) == "crown_mini":
+			break
+
+	_assert(
+		main._get_connected_human_count() == 3
+		and main._get_playing_human_count() == 3
+		and main.chars.contestants[0]["container"].visible
+		and main.chars.contestants[2]["container"].visible
+		and main.chars.contestants[4]["container"].visible
+		and not main.chars.contestants[1]["container"].visible
+		and str(main.players[4]["hat_id"]) == "crown_mini",
+		"Multiplayer somente humanos: 3 amigos conectados (Buiu, Essency, Nynxy), cadeiras vazias ocultas e skin ao vivo sincronizada"
+	)
+
+	# Show do Milhão remoto: Buiu pede Universitários -> Nynxy e Essency votam secretamente -> auto-revela -> Buiu acerta e amigos ganham +20%!
+	main._reset_match()
+	main.active_idx = 0
+	main.ladder_idx = 0
+	main._present_current_question(main._session_token)
+	await process_frame
+	var mp_ans: int = int(main.current_q["answer"])
+
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "use_help", "payload": {"help": "universitarios"}}))
+	for _w in range(30):
+		ws_buiu.poll(); ws_ess.poll(); ws_nyn.poll(); main.jackbox._process(0.04); await process_frame
+		if main.phase == "universitarios":
+			break
+	var univ_opened_mp: bool = (main.phase == "universitarios")
+
+	ws_ess.send_text(JSON.stringify({"type": "action", "action": "univ_vote", "payload": {"opt_idx": mp_ans}}))
+	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "univ_vote", "payload": {"opt_idx": mp_ans}}))
+	for _w in range(40):
+		ws_buiu.poll(); ws_ess.poll(); ws_nyn.poll(); main.jackbox._process(0.04); await process_frame
+		if main.phase == "question" and main.univ_votes.size() == 2:
+			break
+	_assert(
+		univ_opened_mp and main.phase == "question" and main.univ_votes.size() == 2,
+		"Universitários secretos multiplayer: Essency e Nynxy votam nos celulares e auto-revelam no palco!"
+	)
+
+	# Buiu escolhe a certa e confirma pelo celular -> ganha R$ 1.000 e Essency/Nynxy levam bônus +20%!
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "select_option", "payload": {"opt_idx": mp_ans}}))
+	for _w in range(30):
+		ws_buiu.poll(); main.jackbox._process(0.04); await process_frame
+		if main.phase == "confirm":
+			break
+	var confirm_opened_mp: bool = (main.phase == "confirm")
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "confirm_answer", "payload": {"confirmed": true}}))
+	for _w in range(30):
+		ws_buiu.poll(); main.jackbox._process(0.04); await process_frame
+		if main.phase == "result":
+			break
+	_assert(
+		confirm_opened_mp
+		and main.phase == "result"
+		and int(main.players[2]["bonus"]) > 0
+		and int(main.players[4]["bonus"]) > 0,
+		"Show do Milhão remoto: opção + 'Você tem certeza?' pelo navegador resolvem a pergunta e pagam bônus +20% aos Universitários"
+	)
+
+	# Duelo X1 remoto: Buiu escolhe Essency pelo celular e responde pergunta do X1 remotamente!
+	main._session_token += 1
+	main.x1_challenger_idx = 0
+	main.x1_questions_per_player = 5
+	main.phase = "x1_setup"
+	main._open_x1_setup_modal(main.players[0], main._session_token)
+	await process_frame
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "x1_pick_opponent", "payload": {"target_idx": 2}}))
+	for _w in range(30):
+		ws_buiu.poll(); ws_ess.poll(); main.jackbox._process(0.05); await process_frame
+	await create_timer(1.25).timeout
+	for _w in range(30):
+		ws_buiu.poll(); ws_ess.poll(); main.jackbox._process(0.05); await process_frame
+		if main.phase == "x1_question" and main.x1_opponent_idx == 2:
+			break
+	var x1_started_mp: bool = (main.phase == "x1_question" and main.x1_opponent_idx == 2)
+	var x1_ans_mp: int = int(main.current_q["answer"])
+	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "x1_answer", "payload": {"opt_idx": x1_ans_mp}}))
+	for _w in range(35):
+		ws_buiu.poll(); main.jackbox._process(0.04); await process_frame
+		if int(main.x1_scores[0]) == 1:
+			break
+	_assert(
+		x1_started_mp and int(main.x1_scores[0]) == 1,
+		"Duelo X1 remoto: Buiu escolheu Essency e pontuou no X1 direto pelo controle web!"
+	)
+
+	# Fecha sala limpa e restaura todas as 7 cadeiras no modo local
+	ws_buiu.close()
+	ws_ess.close()
+	ws_nyn.close()
+	main._close_multiplayer_room()
+	await process_frame
+	_assert(
+		not main.mp_enabled
+		and not main.jackbox.active
+		and main.chars.contestants[1]["container"].visible,
+		"Fechamento da Sala Online encerra buiu_relay com segurança e restaura o Modo Local"
+	)
 
 	main.queue_free()
 	await process_frame
