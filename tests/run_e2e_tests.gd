@@ -91,20 +91,20 @@ func _init() -> void:
 		var target_h: float = GameConfig.get_avatar_target_height(str(rig.get("avatar_id", "")))
 		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10 or absf(dims.x - target_h) > 0.08:
 			standing_rig_ok = false
-	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (Brain Show ~1.52m) têm altura calibrada, 20 ossos Mixamo e 10 animações")
+	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (~1.62m) têm altura calibrada, 20 ossos Mixamo e 10 animações")
 
-	# Auditoria completa do Essency (cadeira motorizada 1,35 m, rodas em Y=0, sem duplicar cadeira VIP!)
+	# Auditoria completa do Essency (cadeira motorizada 1,52 m, rodas em Y=0, sem duplicar cadeira VIP!)
 	var ess_rig: Dictionary = main.chars.contestants[2]
 	var ess_dims: Vector2 = main.chars._measure_true_height_and_min_y(ess_rig["model"])
 	var ess_vip_chair_hidden: bool = not (main.stage.vip_chairs[2]["chair_node"] as Node3D).visible
 	var other_vip_chair_visible: bool = (main.stage.vip_chairs[1]["chair_node"] as Node3D).visible
 	_assert(
 		bool(ess_rig.get("is_motorized", false))
-		and absf(ess_dims.x - 1.35) < 0.06
+		and absf(ess_dims.x - 1.52) < 0.06
 		and absf(float(ess_rig["ground_offset_y"])) < 0.03
 		and ess_vip_chair_hidden
 		and other_vip_chair_visible,
-		"Essency motorizado em ~1.35m com rodas em Y=0 e cadeira VIP fixa oculta (zero assento duplicado)"
+		"Essency motorizado em ~1.52m com rodas em Y=0 e cadeira VIP fixa oculta (zero assento duplicado)"
 	)
 
 	# Simulação do deslocamento motorizado do Essency até a cadeira quente (oculta cadeira quente fixa e volta restaurando!)

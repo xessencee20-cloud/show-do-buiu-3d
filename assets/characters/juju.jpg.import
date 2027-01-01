@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ieoj8j37oan4"
-path.bptc="res://.godot/imported/juju.jpg-974ce903a369eec3c3bd7cce8e3d934c.bptc.ctex"
+path.s3tc="res://.godot/imported/juju.jpg-974ce903a369eec3c3bd7cce8e3d934c.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,7 +12,7 @@ metadata={
 [deps]
 
 source_file="res://assets/characters/juju.jpg"
-dest_files=["res://.godot/imported/juju.jpg-974ce903a369eec3c3bd7cce8e3d934c.bptc.ctex"]
+dest_files=["res://.godot/imported/juju.jpg-974ce903a369eec3c3bd7cce8e3d934c.s3tc.ctex"]
 
 [params]
 

@@ -90,7 +90,8 @@ func _measure_true_height_and_min_y(model: Node3D) -> Vector2:
 	return Vector2(best_h, best_min_y)
 
 
-func _normalize_character_materials(model: Node3D) -> void:
+func _normalize_character_materials(model: Node3D, scene_path: String = "") -> ShaderMaterial:
+	var face_mat: ShaderMaterial = null
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(model, meshes)
 	for m in meshes:
@@ -103,6 +104,11 @@ func _normalize_character_materials(model: Node3D) -> void:
 			if src_mat == null:
 				src_mat = m.mesh.surface_get_material(s)
 			if src_mat is StandardMaterial3D:
+				var fm := FaceFx.material_for(scene_path, (src_mat as StandardMaterial3D).albedo_texture)
+				if fm != null:
+					m.set_surface_override_material(s, fm)
+					face_mat = fm
+					continue
 				var mat: StandardMaterial3D = (src_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 				mat.emission_enabled = false
 				mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
@@ -116,6 +122,7 @@ func _normalize_character_materials(model: Node3D) -> void:
 				mat.albedo_color = Color(1.0, 1.0, 1.0, mat.albedo_color.a)
 				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				m.set_surface_override_material(s, mat)
+	return face_mat
 
 
 func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
@@ -128,7 +135,7 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 	var model: Node3D = packed.instantiate() as Node3D
 	container.add_child(model)
 	add_child(container)
-	_normalize_character_materials(model)
+	var face_mat := _normalize_character_materials(model, scene_path)
 
 	# Escala real exata em metros (1.82m apresentador, 1.75m participantes, 1.35m motorizado) e pés alinhados em y = 0
 	var dims := _measure_true_height_and_min_y(model)
@@ -193,10 +200,14 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 			bones["hips_height"] = clampf(hips_world_y, 0.35, 1.25)
 		if int(bones["head"]) >= 0:
 			var head_world_y: float = (skel.global_transform * skel.get_bone_global_rest(int(bones["head"])).origin).y - container.global_position.y
-			var crown_h: float = clampf(target_height - head_world_y, 0.14, 0.58)
+			var crown_h: float = clampf(target_height - head_world_y, 0.14, 1.0)
 			bones["head_crown_y"] = crown_h
 			if crown_h > 0.34:
 				bones["head_scale"] = clampf(crown_h / 0.33, 1.15, 1.45)
+			if crown_h > 0.6:
+				# Boneco cabeçudo: chapéu maior e encaixado na curva do cabelo
+				bones["head_crown_y"] = crown_h - 0.045
+				bones["head_scale"] = 1.85
 
 		# Retarget das 10 animações Mixamo
 		var lib := AnimationLibrary.new()
@@ -220,6 +231,9 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 				var raw_bname := str(tpath.get_subname(0))
 				var norm := _norm_bone(raw_bname)
 				if not bone_map.has(norm):
+					continue
+				# As animações são de um corpo adulto: só a rotação vale para os bonecos (a posição vem do esqueleto deles)
+				if ttype == Animation.TYPE_POSITION_3D and norm != "hips":
 					continue
 				var target_bname: String = bone_map[norm]
 				var nt := dst.add_track(ttype)
@@ -267,11 +281,39 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 		"sit_target": 0.0,
 		"seat_surface_offset": 0.0,
 		"is_talking": false,
+		"face_mat": face_mat,
+		"altura": target_height,
 	}
 
 	# Aplica pose sentada / gestos de fala IMEDIATAMENTE APÓS o AnimationPlayer cada frame!
 	anim_player.mixer_applied.connect(_on_actor_mixer_applied.bind(rig))
 	return rig
+
+
+## Os bonecos têm corpo largo e cabeça grande: abre os braços para não atravessarem a barriga nem o cabelo.
+func _keep_arms_clear(skel: Skeleton3D, bones: Dictionary) -> void:
+	for side in [["l_arm", 1.0], ["r_arm", -1.0]]:
+		var bidx: int = int(bones.get(side[0], -1))
+		if bidx < 0:
+			continue
+		var g: Basis = skel.get_bone_global_pose(bidx).basis.orthonormalized()
+		# No esqueleto: x = lado, +z = para baixo, y = frente
+		var ang: float = rad_to_deg(atan2(g.y.x * float(side[1]), g.y.z))
+		var want: float = ang
+		if Vector2(g.y.x, g.y.z).length() < 0.45:
+			continue
+		if ang > -60.0 and ang < 30.0:
+			want = 30.0
+		elif ang > 118.0 or ang < -120.0:
+			want = 118.0
+		if is_equal_approx(want, ang):
+			continue
+		if ang < -120.0:
+			ang += 360.0
+		var rot := Basis(Vector3(0.0, 1.0, 0.0), deg_to_rad(want - ang) * float(side[1]))
+		var p_idx := skel.get_bone_parent(bidx)
+		var pb: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
+		skel.set_bone_pose_rotation(bidx, (pb.inverse() * rot * g).get_rotation_quaternion())
 
 
 func _on_actor_mixer_applied(actor: Dictionary) -> void:
@@ -280,6 +322,8 @@ func _on_actor_mixer_applied(actor: Dictionary) -> void:
 	var skel: Skeleton3D = actor["skeleton"]
 	var model: Node3D = actor["model"]
 	var bones: Dictionary = actor["bones"]
+
+	_keep_arms_clear(skel, bones)
 
 	# Movimento sutil de cabeça enquanto apresentador fala
 	if bool(actor.get("is_talking", false)):
@@ -538,8 +582,8 @@ func _apply_cosmetics_to_actor(rig: Dictionary, hat_id: String, aura_id: String)
 		elif bool(rig.get("is_motorized", false)) and is_instance_valid(rig["model"]):
 			var anchor := Node3D.new()
 			var is_chibi_mot: bool = str(rig.get("avatar_id", "")).ends_with("-brainshow")
-			anchor.position = Vector3(0.0, 1.12, -0.02 if is_chibi_mot else -0.04)
-			var prop := _build_hat_mesh(hat_id, 0.21, 1.15 if is_chibi_mot else 0.78)
+			anchor.position = Vector3(0.0, 1.20, -0.02 if is_chibi_mot else -0.04)
+			var prop := _build_hat_mesh(hat_id, 0.21, 1.75 if is_chibi_mot else 0.78)
 			anchor.add_child(prop)
 			rig["model"].add_child(anchor)
 			rig["hat_node"] = anchor
@@ -1133,6 +1177,13 @@ func _update_motorized_actor_fx(actor: Dictionary, delta: float, is_moving: bool
 
 
 func _process(delta: float) -> void:
+	FaceFx.update(host_actor, delta)
+	for actor in contestants:
+		FaceFx.update(actor, delta)
+		# Altura do topo da cabeça (em pé ou sentado), usada pela coroa do líder
+		if is_instance_valid(actor.get("model")):
+			actor["container"].set_meta("topo", actor["model"].position.y - float(actor["ground_offset_y"]) + float(actor.get("altura", 1.62)))
+
 	# Atualiza movimentação do apresentador (humanoide ou motorizado)
 	if not host_actor.is_empty() and is_instance_valid(host_actor["container"]):
 		var c: Node3D = host_actor["container"]

@@ -2,6 +2,12 @@
 
 Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e **Brain Show**, construído em **Godot 4.4.1 (Forward+)** com **layout de TV 50/50 ao vivo**, **Jogador como Apresentador + Painel de Escolha de Perguntas**, **todos os 7 bonecos 3D customizados coloridos e animados** (`Buiu`, `Windust`, `Essency` em cadeira de rodas motorizada, `Juju`, `Nynxy`, `Remix` e `Fainho`), dublagem neural HD PT-BR fluida (**Edge-TTS 96kbps** + **Piper offline**), **Vestiário 3D / Loja de Skins**, **2 minigames principais em dinheiro**, **1.237 perguntas em PT-BR** com progressão de 4 níveis e **Launcher Auto-Updater via GitHub**.
 
+## Novidades da v4.1.0 — Bonecos fofinhos
+- **7 bonecos novos**, esculpidos a partir das imagens em A-pose: cabeça grande, olhos grandes, acabamento de brinquedo. O Essency vem na cadeira motorizada.
+- **Rosto vivo:** piscam e o apresentador mexe a boca quando fala (`scripts/FaceFx.gd`).
+- Chapéus, coroa do líder, câmera da pergunta, retratos e plateia ajustados aos novos bonecos.
+- Ferramentas: `tools/bonecos_fofinhos/` (`all.sh` refaz tudo; os caminhos apontam para as imagens de origem).
+
 ## Novidades da v4.0.0 — Reforma geral
 - **Bonecos com proporção adulta:** os 7 personagens usam os modelos realistas, com textura 2048 px refeita e esqueleto novo.
 - **Estúdio novo:** piso de LED, palco em degraus, telão animado, parede de ripas, feixes de luz e plateia 3D com a cara da turma.

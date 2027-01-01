@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bt530ngs6u863"
-path.bptc="res://.godot/imported/fainho.jpg-c0d95dee1c08097407ba356d559411a6.bptc.ctex"
+path.s3tc="res://.godot/imported/fainho.jpg-c0d95dee1c08097407ba356d559411a6.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,7 +12,7 @@ metadata={
 [deps]
 
 source_file="res://assets/characters/fainho.jpg"
-dest_files=["res://.godot/imported/fainho.jpg-c0d95dee1c08097407ba356d559411a6.bptc.ctex"]
+dest_files=["res://.godot/imported/fainho.jpg-c0d95dee1c08097407ba356d559411a6.s3tc.ctex"]
 
 [params]
 

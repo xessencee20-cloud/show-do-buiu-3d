@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ckq748bub0u32"
-path.bptc="res://.godot/imported/nynxy.jpg-9c2086126d9d8253f8cc4b01ad93b228.bptc.ctex"
+path.s3tc="res://.godot/imported/nynxy.jpg-9c2086126d9d8253f8cc4b01ad93b228.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -12,7 +12,7 @@ metadata={
 [deps]
 
 source_file="res://assets/characters/nynxy.jpg"
-dest_files=["res://.godot/imported/nynxy.jpg-9c2086126d9d8253f8cc4b01ad93b228.bptc.ctex"]
+dest_files=["res://.godot/imported/nynxy.jpg-9c2086126d9d8253f8cc4b01ad93b228.s3tc.ctex"]
 
 [params]
 

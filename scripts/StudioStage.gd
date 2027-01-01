@@ -966,8 +966,8 @@ func _process(delta: float) -> void:
 
 	# Coroa dourada 3D flutuando acima da cabeça do líder
 	if _leader_crown != null and _crown_target_node != null and is_instance_valid(_crown_target_node):
-		var crown_goal := _crown_target_node.global_position + Vector3(0.0, 2.02 + sin(_elapsed * 3.2) * 0.09, 0.0)
-		_leader_crown.global_position = _leader_crown.global_position.lerp(crown_goal, 1.0 - exp(-6.0 * delta))
+		var crown_goal := _crown_target_node.global_position + Vector3(0.0, float(_crown_target_node.get_meta("topo", 1.95)) + 0.07 + sin(_elapsed * 3.2) * 0.02, 0.0)
+		_leader_crown.global_position = _leader_crown.global_position.lerp(crown_goal, 1.0 - exp(-12.0 * delta))
 		_leader_crown.rotation.y += delta * 1.45
 
 	# Follow-spot acompanhando participante fora do Vestiário
