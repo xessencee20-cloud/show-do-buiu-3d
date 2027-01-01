@@ -1,21 +1,21 @@
 {
-  "version": "4.4.0",
-  "notes": "SHOW DO BUIU 3D v4.4.0: agora da para Entrar na sala pelo proprio jogo e ver o palco 3D no seu PC! E mais 1.189 perguntas novas, principalmente nas dificeis.",
+  "version": "4.5.0",
+  "notes": "SHOW DO BUIU 3D v4.5.0: historico com ranking, recordes e titulos; bonecos que pulam, poem a mao na cabeca e roem a unha; apresentador que gesticula e anda.",
   "files": [
     {
       "asset_name": "ShowDoBuiu_Patch.pck",
       "target_path": "patches/update.pck",
-      "sha256": "00cb2c21688f5d415dce87a213cd714ebbd9dc5bd045241418dbbf12f074c30a"
+      "sha256": "44177a34904f657fc5e11910493fa68804086bbe76a9312a49acc2a89b0cbdfd"
     },
     {
       "asset_name": "buiu_relay.exe",
       "target_path": "buiu_relay.exe",
-      "sha256": "57732237760161966395bcdfc9c16ed56afdd5ecc5bda1c1f15fdd34993fe4de"
+      "sha256": "138893d371450b46639d1389c81f6d2d87236dc2f9ee863b248a3227abde0423"
     },
     {
       "asset_name": "buiu_tts.exe",
       "target_path": "buiu_tts.exe",
-      "sha256": "99271e88f19ab25b4f31c950090b2a9dc80e85279daaaaeb63b288c7343c417a"
+      "sha256": "0485a419ccd6071c847432c22a86eb3040d694d4a6e3748beba9d9f9219d72a1"
     }
   ]
 }
