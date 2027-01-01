@@ -120,6 +120,75 @@ static func sortear(nome: String, lista: Array) -> String:
 	return str(lista[i])
 
 
+## Divide a fala em partes que são gravadas e tocadas uma a uma: [{texto, tom, pausa}].
+static func partes(texto: String, tom_inicial: String = "normal") -> Array:
+	var out: Array = []
+	if _re == null:
+		_re = RegEx.create_from_string("\\{([a-z]+|\\d{1,4})\\}")
+	if _re_frase == null:
+		_re_frase = RegEx.create_from_string("[^.!?]+[.!?]+[\"')]*\\s*|[^.!?]+$")
+	var tom := tom_inicial
+	var pos := 0
+	for m in _re.search_all(texto):
+		_somar_partes(out, texto.substr(pos, m.get_start() - pos), tom)
+		var v := m.get_string(1)
+		if v.is_valid_int():
+			if not out.is_empty():
+				out[-1]["pausa"] = int(out[-1]["pausa"]) + int(v)
+		else:
+			tom = v
+		pos = m.get_end()
+	_somar_partes(out, texto.substr(pos), tom)
+	return out
+
+
+static var _re_frase: RegEx
+
+
+static func _somar_partes(out: Array, trecho: String, tom: String) -> void:
+	var t := trecho.strip_edges()
+	if t.trim_prefix(".").trim_prefix("!").strip_edges().is_empty():
+		return
+	# Texto comprido vira frases: a primeira toca enquanto as outras são gravadas.
+	# Número com ponto (R$ 1.000) não conta como fim de frase.
+	if t.length() > 60:
+		var atual := ""
+		var achou: Array[String] = []
+		for m in _re_frase.search_all(t):
+			atual += m.get_string()
+			var fim := m.get_end()
+			var numero: bool = fim < t.length() and t[fim].is_valid_int()
+			if atual.strip_edges().length() >= 14 and not numero and (fim >= t.length() or m.get_string().ends_with(" ")):
+				achou.append(atual.strip_edges())
+				atual = ""
+		if not atual.strip_edges().is_empty():
+			if achou.is_empty():
+				achou.append(atual.strip_edges())
+			else:
+				achou[-1] += " " + atual.strip_edges()
+		for f in achou:
+			out.append({"texto": f, "tom": tom, "pausa": 90})
+		return
+	out.append({"texto": t, "tom": tom, "pausa": 0})
+
+
+## Partes do roteiro que nunca mudam, para gravar uma vez só.
+static func partes_fixas() -> Array:
+	var vistos := {}
+	var out: Array = []
+	var listas: Array = [[ABERTURA, "abertura"], [ACERTO, "acerto"], [ERRO, "erro"], [CERTEZA, "suspense"], [REVELAR, "suspense"], [CHAMADA, "hype"], [CHAMADA_MOTOR, "hype"], [PLACAS, "hype"], [PAROU, "acerto"], [RODADAS, "hype"], [PULO, "hype"]]
+	for d in VALENDO:
+		listas.append([VALENDO[d], "hype"])
+	for l in listas:
+		for f in l[0]:
+			for p in partes(f, l[1]):
+				var k: String = p["tom"] + "|" + p["texto"]
+				if not str(p["texto"]).contains("%") and not vistos.has(k):
+					vistos[k] = true
+					out.append(p)
+	return out
+
+
 static func legenda(texto: String) -> String:
 	if _re == null:
 		_re = RegEx.create_from_string("\\{([a-z]+|\\d{1,4})\\}")

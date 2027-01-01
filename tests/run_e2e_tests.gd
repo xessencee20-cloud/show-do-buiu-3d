@@ -636,10 +636,10 @@ func _init() -> void:
 	var ws_ess := WebSocketPeer.new()
 	var ws_juju := WebSocketPeer.new()
 	var ws_nyn := WebSocketPeer.new()
-	ws_buiu.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_buiu" % room_code_live)
-	ws_ess.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_essency" % room_code_live)
-	ws_juju.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_juju" % room_code_live)
-	ws_nyn.connect_to_url("ws://127.0.0.1:18770/ws?role=client&room=%s&client_id=cli_nynxy" % room_code_live)
+	ws_buiu.connect_to_url("ws://127.0.0.1:18770/ws")
+	ws_ess.connect_to_url("ws://127.0.0.1:18770/ws")
+	ws_juju.connect_to_url("ws://127.0.0.1:18770/ws")
+	ws_nyn.connect_to_url("ws://127.0.0.1:18770/ws")
 
 	for _w in range(60):
 		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll()
@@ -648,7 +648,15 @@ func _init() -> void:
 		if ws_buiu.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_ess.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_juju.get_ready_state() == WebSocketPeer.STATE_OPEN and ws_nyn.get_ready_state() == WebSocketPeer.STATE_OPEN:
 			break
 
+	for par in [[ws_buiu, "buiu"], [ws_ess, "essency"], [ws_juju, "juju"], [ws_nyn, "nynxy"]]:
+		par[0].send_text(JSON.stringify({"type": "hello", "role": "client", "room": room_code_live, "key": "chave-de-teste-do-celular-" + par[1]}))
 	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 0}}))
+	# Buiu senta primeiro: quem chega primeiro apresenta
+	for _w in range(30):
+		ws_buiu.poll(); ws_ess.poll(); ws_juju.poll(); ws_nyn.poll()
+		await process_frame
+		if main._has_connected_client(0):
+			break
 	ws_ess.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 2}}))
 	ws_juju.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 3}}))
 	ws_nyn.send_text(JSON.stringify({"type": "action", "action": "claim_slot", "payload": {"slot_idx": 4}}))
@@ -724,8 +732,17 @@ func _init() -> void:
 	var confirm_opened_mp: bool = (main.phase == "confirm")
 	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "confirm_answer", "payload": {"confirmed": true}}))
 	var reveal_t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - reveal_t0 < 4000:
-		ws_buiu.poll(); main.jackbox._process(0.04); await process_frame
+	var juju_revelou := false
+	while Time.get_ticks_msec() - reveal_t0 < 6000:
+		ws_buiu.poll(); ws_juju.poll(); main.jackbox._process(0.04); await process_frame
+		if main.waiting_advance and main.phase == "reveal" and not juju_revelou:
+			# Quem apresenta revela pelo próprio celular; Buiu tentando não adianta
+			juju_revelou = true
+			ws_buiu.send_text(JSON.stringify({"type": "action", "action": "host_advance", "payload": {"id": main._espera_id}}))
+			await create_timer(0.3).timeout
+			ws_buiu.poll(); main.jackbox._process(0.01)
+			_assert(main.waiting_advance and main.phase == "reveal", "Multiplayer: participante não consegue revelar a resposta no lugar da apresentadora")
+			ws_juju.send_text(JSON.stringify({"type": "action", "action": "host_advance", "payload": {"id": main._espera_id}}))
 		if main.phase == "result":
 			break
 	_assert(

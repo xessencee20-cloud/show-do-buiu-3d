@@ -2,6 +2,17 @@
 
 Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e **Brain Show**, construído em **Godot 4.4.1 (Forward+)** com **layout de TV 50/50 ao vivo**, **Jogador como Apresentador + Painel de Escolha de Perguntas**, **todos os 7 bonecos 3D customizados coloridos e animados** (`Buiu`, `Windust`, `Essency` em cadeira de rodas motorizada, `Juju`, `Nynxy`, `Remix` e `Fainho`), dublagem neural HD PT-BR fluida (**Edge-TTS 96kbps** + **Piper offline**), **Vestiário 3D / Loja de Skins**, **2 minigames principais em dinheiro**, **1.237 perguntas em PT-BR** com progressão de 4 níveis e **Launcher Auto-Updater via GitHub**.
 
+## Novidades da v4.3.0 — Multiplayer seguro e voz junto com a legenda
+- **Voz e legenda juntas:** a fala começa assim que a primeira frase fica pronta, a legenda acompanha o que está sendo dito e as próximas falas são gravadas enquanto a pergunta atual está no ar.
+- **Multiplayer:** o PC mostra o palco e cada amigo joga pelo celular ou navegador. Quem apresenta escolhe a pergunta, revela a resposta e avança o programa pelo próprio celular.
+- **Quedas:** o lugar de quem cai fica guardado. Se a pessoa não voltar em 30 segundos, o jogo segue.
+- **Segurança:** a sala só obedece a quem a criou, ninguém entra no lugar de outro, o gabarito vai só para quem apresenta e há limite de mensagens, conexões e tentativas. Testes em `tools/buiu_relay/seguranca_test.go`.
+
+### Como jogar com os amigos
+1. No menu, abra a sala online e mande o link.
+2. **Mesma rede ou Radmin/Hamachi:** funciona direto. Na primeira vez o Windows pergunta se o `buiu_relay.exe` pode usar a rede: permita.
+3. **Cada um na sua casa, sem Radmin:** é preciso um servidor na internet. Abra https://render.com/deploy?repo=https://github.com/xessencee20-cloud/show-do-buiu-3d com uma conta do Render, confirme o plano grátis e cole o endereço criado (`https://....onrender.com`) no campo "Servidor na internet" da sala. O plano grátis dorme quando ninguém usa; a primeira sala pode demorar cerca de 1 minuto para abrir.
+
 ## Novidades da v4.2.0 — 16 perguntas até o milhão e dublagem de auditório
 - **Programa completo:** 16 perguntas em 3 rodadas mais a pergunta do milhão (sem ajuda, 20 segundos, tudo ou nada). O modo rápido, com 7, continua em Ajustes.
 - **Placas:** nova ajuda em que a plateia levanta A, B, C ou D. Agora são 3 pulos.

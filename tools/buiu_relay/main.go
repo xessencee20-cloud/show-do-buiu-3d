@@ -1,8 +1,21 @@
 package main
 
+// Servidor de salas do Show do Buiu. Liga o jogo (host) aos celulares dos amigos.
+//
+// Regras de segurança:
+//   - a sala pertence a quem tem a chave secreta entregue na criação; o código só serve para entrar
+//   - o segredo de cada celular nunca sai do servidor: os outros só veem um apelido derivado dele
+//   - do celular só passam mensagens do tipo "action"; nada que pareça vir do servidor
+//   - limites de tamanho, ritmo, conexões por endereço, pessoas por sala e salas abertas
+
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -11,36 +24,53 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
 
-//go:embed web/* web/portraits/*
+const versao = "4.3.0"
+
+//go:embed web
 var webFS embed.FS
 
 type Envelope struct {
 	Type           string          `json:"type"`
+	Role           string          `json:"role,omitempty"`
 	Room           string          `json:"room,omitempty"`
+	Key            string          `json:"key,omitempty"`
 	ClientID       string          `json:"client_id,omitempty"`
 	TargetClientID string          `json:"target_client_id,omitempty"`
 	Action         string          `json:"action,omitempty"`
 	Payload        json.RawMessage `json:"payload,omitempty"`
 	JoinURL        string          `json:"join_url,omitempty"`
-	LanIPs         []string        `json:"lan_ips,omitempty"`
+	JoinURLs       []string        `json:"join_urls,omitempty"`
 	Error          string          `json:"error,omitempty"`
+	Fatal          bool            `json:"fatal,omitempty"`
 }
 
+var (
+	maxSalas        = 300
+	maxPorSala      = 24 // 7 jogadores + gente assistindo
+	maxConexoesIP   = 40
+	maxTentativasIP = 30 // entradas por minuto
+	salaSemDono     = 3 * time.Minute
+)
+
 type Room struct {
-	mu           sync.Mutex
-	Code         string
-	Host         *WSConn
-	Clients      map[string]*WSConn
-	LastState    []byte // cached JSON envelope {"type":"state",...}
-	PrivateState map[string][]byte
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	mu        sync.Mutex
+	Code      string
+	chave     string
+	sal       []byte
+	Host      *WSConn
+	Clients   map[string]*WSConn
+	expulsos  map[string]bool
+	LastState []byte
+	privado   map[string][]byte
+	UpdatedAt time.Time
 }
 
 type Hub struct {
@@ -48,73 +78,79 @@ type Hub struct {
 	rooms map[string]*Room
 }
 
-func newHub() *Hub {
-	return &Hub{rooms: make(map[string]*Room)}
-}
+func newHub() *Hub { return &Hub{rooms: make(map[string]*Room)} }
 
-const roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+// sem 0/O, 1/I/L para ninguém errar ao digitar
+const roomAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+var reCodigo = regexp.MustCompile(`^BUIU-[A-Z2-9]{5}$`)
+var reChave = regexp.MustCompile(`^[A-Za-z0-9_-]{22,64}$`)
 
 func randomCode() string {
-	var b strings.Builder
-	b.WriteString("BUIU-")
-	for i := 0; i < 4; i++ {
+	b := []byte("BUIU-")
+	for i := 0; i < 5; i++ {
 		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(roomAlphabet))))
 		if err != nil {
-			b.WriteByte('7')
-			continue
+			panic(err)
 		}
-		b.WriteByte(roomAlphabet[n.Int64()])
+		b = append(b, roomAlphabet[n.Int64()])
 	}
-	return b.String()
+	return string(b)
+}
+
+func segredo() string {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 func normalizeRoomCode(raw string) string {
-	s := strings.ToUpper(strings.TrimSpace(raw))
-	s = strings.ReplaceAll(s, " ", "")
-	if len(s) == 4 && !strings.HasPrefix(s, "BUIU-") {
+	s := strings.ToUpper(strings.Join(strings.Fields(raw), ""))
+	if len(s) == 5 {
 		s = "BUIU-" + s
+	} else if len(s) == 9 && strings.HasPrefix(s, "BUIU") {
+		s = "BUIU-" + s[4:]
 	}
 	return s
 }
 
-func (h *Hub) createOrAttachHost(reqCode string, conn *WSConn) *Room {
+func iguais(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+// abrir cria uma sala nova ou devolve ao dono a sala dele (código + chave certos).
+func (h *Hub) abrir(code, chave string, conn *WSConn) (*Room, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-
-	rawReq := strings.TrimSpace(reqCode)
-	var code string
-	if rawReq == "" || strings.EqualFold(rawReq, "AUTO") {
+	code = normalizeRoomCode(code)
+	temChave := reChave.MatchString(chave)
+	if r, ok := h.rooms[code]; ok && temChave && iguais(r.chave, chave) {
+		r.mu.Lock()
+		if r.Host != nil && r.Host != conn {
+			_ = r.Host.Close()
+		}
+		r.Host = conn
+		r.UpdatedAt = time.Now()
+		r.mu.Unlock()
+		return r, ""
+	}
+	if len(h.rooms) >= maxSalas {
+		return nil, "O servidor está cheio. Tente de novo em alguns minutos."
+	}
+	// O servidor pode ter reiniciado: o dono recupera o mesmo código se ele estiver livre
+	if _, ocupado := h.rooms[code]; ocupado || !temChave || !reCodigo.MatchString(code) {
+		chave = segredo()
 		for {
-			c := randomCode()
-			if _, exists := h.rooms[c]; !exists {
-				code = c
+			code = randomCode()
+			if _, existe := h.rooms[code]; !existe {
 				break
 			}
 		}
-	} else {
-		code = normalizeRoomCode(rawReq)
 	}
-
-	room, ok := h.rooms[code]
-	if !ok {
-		room = &Room{
-			Code:         code,
-			Clients:      make(map[string]*WSConn),
-			PrivateState: make(map[string][]byte),
-			CreatedAt:    time.Now(),
-			UpdatedAt:    time.Now(),
-		}
-		h.rooms[code] = room
-	}
-
-	room.mu.Lock()
-	if room.Host != nil && room.Host != conn {
-		_ = room.Host.Close()
-	}
-	room.Host = conn
-	room.UpdatedAt = time.Now()
-	room.mu.Unlock()
-	return room
+	sal := sha256.Sum256([]byte("sala:" + chave))
+	r := &Room{Code: code, chave: chave, sal: sal[:], Host: conn, Clients: map[string]*WSConn{}, expulsos: map[string]bool{}, privado: map[string][]byte{}, UpdatedAt: time.Now()}
+	h.rooms[code] = r
+	return r, ""
 }
 
 func (h *Hub) getRoom(code string) *Room {
@@ -123,321 +159,517 @@ func (h *Hub) getRoom(code string) *Room {
 	return h.rooms[normalizeRoomCode(code)]
 }
 
-func (h *Hub) cleanupLoop() {
-	ticker := time.NewTicker(2 * time.Minute)
-	defer ticker.Stop()
-	for range ticker.C {
-		h.mu.Lock()
-		now := time.Now()
-		for code, r := range h.rooms {
-			r.mu.Lock()
-			empty := r.Host == nil && len(r.Clients) == 0 && now.Sub(r.UpdatedAt) > 15*time.Minute
-			r.mu.Unlock()
-			if empty {
-				delete(h.rooms, code)
-			}
-		}
-		h.mu.Unlock()
+func (h *Hub) fechar(r *Room, motivo string) {
+	h.mu.Lock()
+	if h.rooms[r.Code] == r {
+		delete(h.rooms, r.Code)
+	}
+	h.mu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	msg := pacote(Envelope{Type: "room_closed", Error: motivo, Fatal: true})
+	for id, c := range r.Clients {
+		go c.EncerrarCom(msg)
+		delete(r.Clients, id)
 	}
 }
 
+func (h *Hub) limpar() {
+	h.mu.RLock()
+	var velhas []*Room
+	for _, r := range h.rooms {
+		r.mu.Lock()
+		if r.Host == nil && time.Since(r.UpdatedAt) > salaSemDono {
+			velhas = append(velhas, r)
+		}
+		r.mu.Unlock()
+	}
+	h.mu.RUnlock()
+	for _, r := range velhas {
+		h.fechar(r, "A sala foi encerrada.")
+	}
+}
+
+// apelido é o que os outros veem no lugar do segredo do celular.
+func (r *Room) apelido(chaveCliente string) string {
+	m := hmac.New(sha256.New, r.sal)
+	m.Write([]byte(chaveCliente))
+	return "j_" + hex.EncodeToString(m.Sum(nil)[:9])
+}
+
+// ---- limites por endereço
+
+type porteiro struct {
+	mu         sync.Mutex
+	conexoes   map[string]int
+	tentativas map[string][]time.Time
+}
+
+func (p *porteiro) entrar(ip string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.conexoes[ip] >= maxConexoesIP {
+		return false
+	}
+	agora := time.Now()
+	t := p.tentativas[ip]
+	for len(t) > 0 && agora.Sub(t[0]) > time.Minute {
+		t = t[1:]
+	}
+	if len(t) >= maxTentativasIP {
+		p.tentativas[ip] = t
+		return false
+	}
+	p.tentativas[ip] = append(t, agora)
+	p.conexoes[ip]++
+	return true
+}
+
+func (p *porteiro) sair(ip string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.conexoes[ip]--; p.conexoes[ip] <= 0 {
+		delete(p.conexoes, ip)
+	}
+}
+
+func (p *porteiro) limpar() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for ip, t := range p.tentativas {
+		if len(t) == 0 || time.Since(t[len(t)-1]) > time.Minute {
+			delete(p.tentativas, ip)
+		}
+	}
+}
+
+// balde limita o ritmo de mensagens: enche a `porSeg`, guarda no máximo `teto`.
+type balde struct {
+	fichas, porSeg, teto float64
+	ultima               time.Time
+}
+
+func (b *balde) gastar() bool {
+	agora := time.Now()
+	b.fichas = min(b.teto, b.fichas+agora.Sub(b.ultima).Seconds()*b.porSeg)
+	b.ultima = agora
+	if b.fichas < 1 {
+		return false
+	}
+	b.fichas--
+	return true
+}
+
+// ---- endereços
+
 func detectLanIPs() []string {
-	var ips []string
+	var ips, virtuais []string
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return ips
+		return nil
 	}
 	for _, iface := range ifaces {
-		if (iface.Flags&net.FlagUp) == 0 || (iface.Flags&net.FlagLoopback) != 0 {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
+		}
+		nome := strings.ToLower(iface.Name)
+		virtual := false
+		for _, v := range []string{"virtualbox", "vmware", "vethernet", "wsl", "docker", "hyper-v"} {
+			virtual = virtual || strings.Contains(nome, v)
 		}
 		addrs, err := iface.Addrs()
 		if err != nil {
 			continue
 		}
 		for _, a := range addrs {
-			ipNet, ok := a.(*net.IPNet)
-			if !ok || ipNet.IP == nil {
+			n, ok := a.(*net.IPNet)
+			if !ok || n.IP.To4() == nil || n.IP.IsLinkLocalUnicast() {
 				continue
 			}
-			v4 := ipNet.IP.To4()
-			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() {
-				continue
-			}
-			ips = append(ips, v4.String())
-		}
-	}
-	return ips
-}
-
-func buildJoinURL(r *http.Request, code string, publicBase string) string {
-	if publicBase != "" {
-		return strings.TrimRight(publicBase, "/") + "/sala/" + code
-	}
-	proto := r.Header.Get("X-Forwarded-Proto")
-	if proto == "" {
-		if r.TLS != nil {
-			proto = "https"
-		} else {
-			proto = "http"
-		}
-	}
-	host := r.Host
-	// If host connected via 127.0.0.1 locally, prefer LAN IPv4 so friends on Wi-Fi/Radmin can open it directly
-	if strings.HasPrefix(host, "127.0.0.1:") || strings.HasPrefix(host, "localhost:") {
-		_, port, err := net.SplitHostPort(host)
-		if err == nil {
-			if lans := detectLanIPs(); len(lans) > 0 {
-				host = net.JoinHostPort(lans[0], port)
+			if virtual {
+				virtuais = append(virtuais, n.IP.String())
+			} else if n.IP.IsPrivate() {
+				ips = append([]string{n.IP.String()}, ips...)
+			} else {
+				ips = append(ips, n.IP.String())
 			}
 		}
 	}
-	return fmt.Sprintf("%s://%s/sala/%s", proto, host, code)
+	return append(ips, virtuais...)
 }
 
-func sendJSON(conn *WSConn, env Envelope) {
-	if conn == nil {
-		return
-	}
-	b, err := json.Marshal(env)
+func ehLocal(hostport string) bool {
+	h, _, err := net.SplitHostPort(hostport)
 	if err != nil {
+		h = hostport
+	}
+	ip := net.ParseIP(h)
+	return h == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+// joinURLs monta os links da sala. Só quem abre pelo próprio computador vê os endereços da rede local.
+func (s *servidor) joinURLs(r *http.Request, code string) []string {
+	if s.publicBase != "" {
+		return []string{strings.TrimRight(s.publicBase, "/") + "/sala/" + code}
+	}
+	proto := "http"
+	if r.TLS != nil || (s.confiaProxy && r.Header.Get("X-Forwarded-Proto") == "https") {
+		proto = "https"
+	}
+	if ehLocal(r.Host) {
+		_, porta, err := net.SplitHostPort(r.Host)
+		if err == nil {
+			var out []string
+			for _, ip := range detectLanIPs() {
+				out = append(out, fmt.Sprintf("%s://%s/sala/%s", proto, net.JoinHostPort(ip, porta), code))
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	return []string{fmt.Sprintf("%s://%s/sala/%s", proto, r.Host, code)}
+}
+
+func pacote(e Envelope) []byte {
+	b, _ := json.Marshal(e)
+	return b
+}
+
+// ---- servidor
+
+type servidor struct {
+	hub         *Hub
+	port        *porteiro
+	publicBase  string
+	confiaProxy bool // só ligue atrás de um serviço de hospedagem
+}
+
+func (s *servidor) ip(r *http.Request) string {
+	if s.confiaProxy {
+		// No Render quem está na frente é a Cloudflare, que sempre sobrescreve este cabeçalho
+		if ip := net.ParseIP(r.Header.Get("CF-Connecting-IP")); ip != nil {
+			return ip.String()
+		}
+		// o último endereço é o que o próprio proxy viu; os anteriores o visitante pode inventar
+		x := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+		if ip := net.ParseIP(strings.TrimSpace(x[len(x)-1])); ip != nil {
+			return ip.String()
+		}
+	}
+	h, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return h
+}
+
+// origemOK barra páginas de outros sites tentando falar com o servidor pelo navegador da pessoa.
+func origemOK(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true // o jogo não é um navegador
+	}
+	u, err := url.Parse(o)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+}
+
+func (s *servidor) ws(w http.ResponseWriter, r *http.Request) {
+	if !origemOK(r) {
+		http.Error(w, "origem não permitida", http.StatusForbidden)
 		return
 	}
-	_ = conn.WriteText(b)
+	ip := s.ip(r)
+	if !s.port.entrar(ip) {
+		http.Error(w, "muitas tentativas, espere um minuto", http.StatusTooManyRequests)
+		return
+	}
+	defer s.port.sair(ip)
+	conn, err := UpgradeWebSocket(w, r)
+	if err != nil {
+		http.Error(w, "esperava um websocket", http.StatusBadRequest)
+		return
+	}
+	defer conn.Close()
+
+	// A primeira mensagem diz quem é. Segredos vão aqui, nunca no endereço (que fica em registros).
+	espera := time.AfterFunc(10*time.Second, func() { _ = conn.Close() })
+	raw, err := conn.ReadText()
+	if !espera.Stop() || err != nil {
+		return
+	}
+	var ola Envelope
+	if json.Unmarshal(raw, &ola) != nil || ola.Type != "hello" {
+		conn.EncerrarCom(pacote(Envelope{Type: "error", Error: "Versão antiga do jogo. Atualize e tente de novo.", Fatal: true}))
+		return
+	}
+
+	parar := make(chan struct{})
+	defer close(parar)
+	go func() {
+		t := time.NewTicker(25 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				if conn.WriteControl(0x9, []byte("oi")) != nil {
+					return
+				}
+			case <-parar:
+				return
+			}
+		}
+	}()
+
+	if ola.Role == "host" {
+		s.host(conn, ola, r)
+	} else {
+		s.cliente(conn, ola)
+	}
+}
+
+func (s *servidor) host(conn *WSConn, ola Envelope, r *http.Request) {
+	conn.MaxMsg = 256 * 1024
+	room, erro := s.hub.abrir(ola.Room, ola.Key, conn)
+	if room == nil {
+		conn.EncerrarCom(pacote(Envelope{Type: "error", Error: erro, Fatal: true}))
+		return
+	}
+	links := s.joinURLs(r, room.Code)
+	conn.Enviar(pacote(Envelope{Type: "room_created", Room: room.Code, Key: room.chave, JoinURL: links[0], JoinURLs: links}))
+	room.mu.Lock()
+	for id, c := range room.Clients {
+		conn.Enviar(pacote(Envelope{Type: "client_connected", ClientID: id}))
+		c.Enviar(pacote(Envelope{Type: "host_back"}))
+	}
+	room.mu.Unlock()
+	log.Printf("sala %s aberta", room.Code)
+
+	ritmo := balde{fichas: 120, porSeg: 60, teto: 120, ultima: time.Now()}
+	for {
+		raw, err := conn.ReadText()
+		if err != nil {
+			break
+		}
+		if !ritmo.gastar() {
+			time.Sleep(20 * time.Millisecond)
+		}
+		var env Envelope
+		if json.Unmarshal(raw, &env) != nil {
+			continue
+		}
+		if env.Type == "close_room" {
+			s.hub.fechar(room, "Quem abriu a sala encerrou o jogo.")
+			return
+		}
+		room.mu.Lock()
+		if room.Host != conn { // outra conexão do dono assumiu
+			room.mu.Unlock()
+			return
+		}
+		room.UpdatedAt = time.Now()
+		switch env.Type {
+		case "state":
+			msg := pacote(Envelope{Type: "state", Payload: env.Payload})
+			room.LastState = msg
+			for _, c := range room.Clients {
+				c.Enviar(msg)
+			}
+		case "private_state":
+			if c, ok := room.Clients[env.TargetClientID]; ok {
+				msg := pacote(Envelope{Type: "private_state", Payload: env.Payload})
+				room.privado[env.TargetClientID] = msg
+				c.Enviar(msg)
+			}
+		case "kick_client":
+			if env.TargetClientID != "" && len(room.expulsos) < 200 {
+				room.expulsos[env.TargetClientID] = true
+			}
+			if c, ok := room.Clients[env.TargetClientID]; ok {
+				delete(room.Clients, env.TargetClientID)
+				delete(room.privado, env.TargetClientID)
+				go c.EncerrarCom(pacote(Envelope{Type: "kicked", Error: "Você foi removido da sala.", Fatal: true}))
+			}
+		}
+		room.mu.Unlock()
+	}
+
+	room.mu.Lock()
+	if room.Host == conn {
+		room.Host = nil
+		room.UpdatedAt = time.Now()
+		for _, c := range room.Clients {
+			c.Enviar(pacote(Envelope{Type: "host_disconnected"}))
+		}
+	}
+	room.mu.Unlock()
+	log.Printf("sala %s sem o dono", room.Code)
+}
+
+var reAcao = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+
+func (s *servidor) cliente(conn *WSConn, ola Envelope) {
+	recusar := func(m string, fatal bool) {
+		conn.EncerrarCom(pacote(Envelope{Type: "error", Error: m, Fatal: fatal}))
+	}
+	if !reChave.MatchString(ola.Key) {
+		recusar("Recarregue a página e tente de novo.", true)
+		return
+	}
+	room := s.hub.getRoom(ola.Room)
+	if room == nil {
+		// Sem "fatal": quem já estava na sala insiste até o jogo reabri-la
+		conn.EncerrarCom(pacote(Envelope{Type: "no_room", Error: "Sala não encontrada. Confira o código e se a sala está aberta."}))
+		return
+	}
+	id := room.apelido(ola.Key)
+	room.mu.Lock()
+	antiga := room.Clients[id]
+	if room.expulsos[id] {
+		room.mu.Unlock()
+		recusar("Você foi removido desta sala.", true)
+		return
+	}
+	if antiga == nil && len(room.Clients) >= maxPorSala {
+		room.mu.Unlock()
+		recusar("A sala está cheia.", true)
+		return
+	}
+	room.Clients[id] = conn
+	conn.Enviar(pacote(Envelope{Type: "joined", Room: room.Code, ClientID: id}))
+	if room.LastState != nil {
+		conn.Enviar(room.LastState)
+	}
+	if p := room.privado[id]; p != nil {
+		conn.Enviar(p)
+	}
+	if room.Host != nil {
+		room.Host.Enviar(pacote(Envelope{Type: "client_connected", ClientID: id}))
+	}
+	room.mu.Unlock()
+	if antiga != nil {
+		go antiga.EncerrarCom(pacote(Envelope{Type: "replaced", Error: "Você abriu a sala em outra aba.", Fatal: true}))
+	}
+
+	ritmo := balde{fichas: 15, porSeg: 6, teto: 15, ultima: time.Now()}
+	abusos := 0
+	for {
+		raw, err := conn.ReadText()
+		if err != nil {
+			break
+		}
+		if !ritmo.gastar() {
+			if abusos++; abusos > 60 {
+				conn.EncerrarCom(pacote(Envelope{Type: "error", Error: "Muitos toques seguidos. Espere um pouco."}))
+				break
+			}
+			continue
+		}
+		var env Envelope
+		if json.Unmarshal(raw, &env) != nil || env.Type != "action" || !reAcao.MatchString(env.Action) {
+			continue
+		}
+		// Monta a mensagem do zero: só ação e conteúdo vêm do celular
+		msg := pacote(Envelope{Type: "action", ClientID: id, Action: env.Action, Payload: env.Payload})
+		room.mu.Lock()
+		if room.Clients[id] == conn && room.Host != nil {
+			room.Host.Enviar(msg)
+		}
+		room.mu.Unlock()
+	}
+
+	room.mu.Lock()
+	if room.Clients[id] == conn {
+		delete(room.Clients, id)
+		if room.Host != nil {
+			room.Host.Enviar(pacote(Envelope{Type: "client_disconnected", ClientID: id}))
+		}
+	}
+	room.mu.Unlock()
+}
+
+func (s *servidor) rotas() http.Handler {
+	sub, err := fs.Sub(webFS, "web")
+	if err != nil {
+		log.Fatal(err)
+	}
+	pagina, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		log.Fatal(err)
+	}
+	// A página só pode rodar o próprio script (conferido pelo resumo) e falar com este servidor
+	csp := "default-src 'none'; img-src 'self' data:; font-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	for _, m := range regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllSubmatch(pagina, -1) {
+		h := sha256.Sum256(m[1])
+		csp += "; script-src 'sha256-" + base64.StdEncoding.EncodeToString(h[:]) + "'"
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"service":"show-do-buiu-relay","version":"` + versao + `"}`))
+	})
+	estatico := http.FileServer(http.FS(sub))
+	for _, p := range []string{"/portraits/", "/fonts/"} {
+		mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			estatico.ServeHTTP(w, r)
+		})
+	}
+	mux.HandleFunc("/ws", s.ws)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && !strings.HasPrefix(strings.ToLower(r.URL.Path), "/sala/") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", csp)
+		_, _ = w.Write(pagina)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func novoServidor(publicBase string, confiaProxy bool) *servidor {
+	s := &servidor{hub: newHub(), port: &porteiro{conexoes: map[string]int{}, tentativas: map[string][]time.Time{}}, publicBase: publicBase, confiaProxy: confiaProxy}
+	go func() {
+		for range time.Tick(30 * time.Second) {
+			s.hub.limpar()
+			s.port.limpar()
+		}
+	}()
+	return s
 }
 
 func main() {
-	portFlag := flag.String("port", "", "Port to listen on (defaults to PORT env or 18770)")
-	publicBaseFlag := flag.String("public-url", "", "Public base URL for join links")
+	portFlag := flag.String("port", "", "porta (padrão: PORT ou 18770)")
+	publicFlag := flag.String("public-url", "", "endereço público usado nos links")
+	pai := flag.Int("parent-pid", 0, "encerra junto com este processo")
 	flag.Parse()
-
-	port := strings.TrimSpace(*portFlag)
-	if port == "" {
-		port = strings.TrimSpace(os.Getenv("PORT"))
-	}
-	if port == "" {
-		port = "18770"
-	}
-	publicBase := strings.TrimSpace(*publicBaseFlag)
-	if publicBase == "" {
-		publicBase = strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL"))
-	}
-
-	hub := newHub()
-	go hub.cleanupLoop()
-
-	webSub, err := fs.Sub(webFS, "web")
-	if err != nil {
-		log.Fatalf("embed web sub fs: %v", err)
-	}
-	indexHTML, err := fs.ReadFile(webSub, "index.html")
-	if err != nil {
-		log.Fatalf("embed index.html: %v", err)
-	}
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		_, _ = w.Write([]byte(`{"ok":true,"service":"show-do-buiu-relay","version":"3.8.0"}`))
-	})
-
-	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		resp := map[string]any{
-			"ok":      true,
-			"port":    port,
-			"lan_ips": detectLanIPs(),
+	ou := func(v ...string) string {
+		for _, x := range v {
+			if x = strings.TrimSpace(x); x != "" {
+				return x
+			}
 		}
-		_ = json.NewEncoder(w).Encode(resp)
-	})
-
-	mux.Handle("/portraits/", http.StripPrefix("/", http.FileServer(http.FS(webSub))))
-
-	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		role := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("role")))
-		roomCode := strings.TrimSpace(r.URL.Query().Get("room"))
-		clientID := strings.TrimSpace(r.URL.Query().Get("client_id"))
-
-		conn, err := UpgradeWebSocket(w, r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		defer conn.Close()
-
-		// Keepalive ping loop (prevents Cloud Run / mobile proxies from dropping idle sockets)
-		stopPing := make(chan struct{})
-		defer close(stopPing)
+		return ""
+	}
+	port := ou(*portFlag, os.Getenv("PORT"), "18770")
+	s := novoServidor(ou(*publicFlag, os.Getenv("PUBLIC_BASE_URL"), os.Getenv("RENDER_EXTERNAL_URL")), os.Getenv("TRUST_PROXY") == "1")
+	if *pai > 0 {
 		go func() {
-			t := time.NewTicker(25 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-t.C:
-					if err := conn.WriteControl(0x9, []byte("hb")); err != nil {
-						return
-					}
-				case <-stopPing:
-					return
-				}
+			for isParentAlive(*pai) {
+				time.Sleep(3 * time.Second)
 			}
+			os.Exit(0)
 		}()
-
-		if role == "host" {
-			room := hub.createOrAttachHost(roomCode, conn)
-			joinURL := buildJoinURL(r, room.Code, publicBase)
-			sendJSON(conn, Envelope{
-				Type:    "room_created",
-				Room:    room.Code,
-				JoinURL: joinURL,
-				LanIPs:  detectLanIPs(),
-			})
-			log.Printf("[HOST] Sala %s conectada (%s)", room.Code, joinURL)
-
-			// Notify host of any clients already waiting in the room
-			room.mu.Lock()
-			for cid := range room.Clients {
-				sendJSON(conn, Envelope{Type: "client_connected", Room: room.Code, ClientID: cid})
-			}
-			room.mu.Unlock()
-
-			for {
-				raw, err := conn.ReadText()
-				if err != nil {
-					break
-				}
-				var env Envelope
-				if err := json.Unmarshal(raw, &env); err != nil {
-					continue
-				}
-				room.mu.Lock()
-				room.UpdatedAt = time.Now()
-				switch env.Type {
-				case "state":
-					room.LastState = raw
-					for _, cli := range room.Clients {
-						_ = cli.WriteText(raw)
-					}
-				case "private_state":
-					if env.TargetClientID != "" {
-						room.PrivateState[env.TargetClientID] = raw
-						if cli, ok := room.Clients[env.TargetClientID]; ok {
-							_ = cli.WriteText(raw)
-						}
-					}
-				case "kick_client":
-					if cli, ok := room.Clients[env.TargetClientID]; ok {
-						sendJSON(cli, Envelope{Type: "kicked", Error: "Você foi removido pelo Host."})
-						_ = cli.Close()
-						delete(room.Clients, env.TargetClientID)
-					}
-				}
-				room.mu.Unlock()
-			}
-
-			room.mu.Lock()
-			if room.Host == conn {
-				room.Host = nil
-				for _, cli := range room.Clients {
-					sendJSON(cli, Envelope{Type: "host_disconnected", Room: room.Code})
-				}
-			}
-			room.UpdatedAt = time.Now()
-			room.mu.Unlock()
-			log.Printf("[HOST] Sala %s desconectada", room.Code)
-			return
-		}
-
-		// Client (Browser / Mobile Controller)
-		room := hub.getRoom(roomCode)
-		if room == nil {
-			sendJSON(conn, Envelope{Type: "error", Error: "Sala não encontrada. Confira o código (ex.: BUIU-4829) e se o Host abriu a sala!"})
-			return
-		}
-		if clientID == "" {
-			clientID = "cli_" + strings.ToLower(strings.TrimPrefix(randomCode(), "BUIU-")) + fmt.Sprintf("_%d", time.Now().UnixNano()%10000)
-		}
-
-		room.mu.Lock()
-		if old, exists := room.Clients[clientID]; exists && old != conn {
-			_ = old.Close()
-		}
-		room.Clients[clientID] = conn
-		room.UpdatedAt = time.Now()
-		lastState := room.LastState
-		privState := room.PrivateState[clientID]
-		hostConn := room.Host
-		room.mu.Unlock()
-
-		sendJSON(conn, Envelope{Type: "joined", Room: room.Code, ClientID: clientID})
-		if len(lastState) > 0 {
-			_ = conn.WriteText(lastState)
-		}
-		if len(privState) > 0 {
-			_ = conn.WriteText(privState)
-		}
-		sendJSON(hostConn, Envelope{Type: "client_connected", Room: room.Code, ClientID: clientID})
-		log.Printf("[CLIENT %s] entrou na sala %s", clientID, room.Code)
-
-		for {
-			raw, err := conn.ReadText()
-			if err != nil {
-				break
-			}
-			var env Envelope
-			if err := json.Unmarshal(raw, &env); err != nil {
-				continue
-			}
-			env.ClientID = clientID
-			env.Room = room.Code
-			fwd, err := json.Marshal(env)
-			if err != nil {
-				continue
-			}
-			room.mu.Lock()
-			room.UpdatedAt = time.Now()
-			hConn := room.Host
-			room.mu.Unlock()
-			if hConn != nil {
-				_ = hConn.WriteText(fwd)
-			}
-		}
-
-		room.mu.Lock()
-		if room.Clients[clientID] == conn {
-			delete(room.Clients, clientID)
-			hConn := room.Host
-			room.UpdatedAt = time.Now()
-			room.mu.Unlock()
-			sendJSON(hConn, Envelope{Type: "client_disconnected", Room: room.Code, ClientID: clientID})
-		} else {
-			room.mu.Unlock()
-		}
-		log.Printf("[CLIENT %s] saiu da sala %s", clientID, room.Code)
-	})
-
-	serveController := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(indexHTML)
 	}
-	mux.HandleFunc("/sala/", serveController)
-	mux.HandleFunc("/", serveController)
-
-	addr := ":" + port
-	log.Printf("SHOW DO BUIU 3D — Servidor Jackbox Relay v3.8.0 ouvindo em http://0.0.0.0%s", addr)
-	if lans := detectLanIPs(); len(lans) > 0 {
-		log.Printf("IPs locais detectados: %s", strings.Join(lans, ", "))
-	}
-	server := &http.Server{
-		Addr:              addr,
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatalf("server error: %v", err)
-	}
+	log.Printf("Show do Buiu: servidor de salas %s na porta %s", versao, port)
+	srv := &http.Server{Addr: ":" + port, Handler: s.rotas(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	log.Fatal(srv.ListenAndServe())
 }

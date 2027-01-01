@@ -25,13 +25,27 @@ var piper_offline_ready: bool = false
 var _voice_player: AudioStreamPlayer
 var _sfx_player: AudioStreamPlayer
 var _bgm_player: AudioStreamPlayer
-var _http_tts: HTTPRequest
 var _http_health: HTTPRequest
-var _http_pre: HTTPRequest
+var _http_falas: Array[HTTPRequest] = []
+var _http_pre: Array[HTTPRequest] = []
+var _pre_falhas: int = 0
+# Fala em andamento
+var _partes: Array = []
+var _parte_i: int = 0
+var _quem_fala: String = ""
+var _texto_inteiro: String = ""
+var _legenda_ate: String = ""
+var _espera_legenda: float = 0.0
+var _pausa_restante: float = 0.0
+var _duracao_total: float = 0.0
+var _erro_fala: String = ""
+var _inicio_ms: int = 0
+var _gravadas: Dictionary = {}
+## Tempo entre pedir a última fala e a voz começar (para testes e diagnóstico)
+var ultimo_atraso_ms: int = -1
 var _pre_fila: Array[String] = []
 var _sfx_pool: Array[AudioStreamPlayer] = []
 var _speak_seq: int = 0
-var _active_seq: int = 0
 var _sfx_bank: Dictionary = {}
 var _bgm_bank: Dictionary = {}
 var _current_bgm_mood: String = "off"
@@ -59,21 +73,23 @@ func _ready() -> void:
 	_bgm_player.volume_db = -17.0
 	add_child(_bgm_player)
 
-	_http_tts = HTTPRequest.new()
-	_http_tts.timeout = 22.0
-	_http_tts.request_completed.connect(_on_tts_http_completed)
-	add_child(_http_tts)
-
 	_http_health = HTTPRequest.new()
 	_http_health.timeout = 4.0
 	_http_health.request_completed.connect(_on_health_completed)
 	add_child(_http_health)
 
-	# Grava em segundo plano as próximas falas, para entrarem sem atraso
-	_http_pre = HTTPRequest.new()
-	_http_pre.timeout = 22.0
-	_http_pre.request_completed.connect(func(_r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray): _proxima_gravacao())
-	add_child(_http_pre)
+	for i in range(4):
+		var hf := HTTPRequest.new()
+		hf.timeout = 22.0
+		hf.request_completed.connect(_ao_gravar_parte.bind(hf))
+		add_child(hf)
+		_http_falas.append(hf)
+	for i in range(2):
+		var hp := HTTPRequest.new()
+		hp.timeout = 22.0
+		hp.request_completed.connect(_ao_gravar_antes.bind(hp))
+		add_child(hp)
+		_http_pre.append(hp)
 	for i in range(4):
 		var sp := AudioStreamPlayer.new()
 		sp.volume_db = -4.0
@@ -183,6 +199,7 @@ func _on_health_completed(result: int, response_code: int, _headers: PackedStrin
 			var label := "Voz Neural HD PT-BR (Edge-TTS + Estúdio)" if piper_offline_ready else "Voz Neural HD PT-BR (Edge-TTS)"
 			_last_engine_label = label
 			tts_status_changed.emit(true, label)
+			aquecer()
 			return
 	backend_ready = false
 	_health_failures += 1
@@ -203,7 +220,22 @@ func set_voice(v_id: String) -> void:
 		if v["id"] == v_id:
 			valid = true
 			break
-	voice_id = v_id if valid else "pt-BR-ThalitaMultilingualNeural"
+	var nova := v_id if valid else "pt-BR-ThalitaMultilingualNeural"
+	if nova != voice_id:
+		voice_id = nova
+		_trocou_voz()
+
+
+func set_auto_voice(v_id: String) -> void:
+	if v_id != auto_voice:
+		auto_voice = v_id
+		if voice_id == "auto":
+			_trocou_voz()
+
+
+func _trocou_voz() -> void:
+	_pre_fila.clear()
+	aquecer()
 
 
 func set_muted(flag: bool) -> void:
@@ -248,14 +280,26 @@ func set_bgm_mood(mood: String) -> void:
 
 
 func stop_speech() -> void:
-	var was_busy := is_speaking or _http_tts.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED
+	var was_busy := ocupado()
+	_limpar_fala()
+	if was_busy:
+		speech_finished.emit(false, "canceled", 0.0, "")
+
+
+func _limpar_fala() -> void:
 	_speak_seq += 1
-	_http_tts.cancel_request()
+	_partes.clear()
+	_parte_i = 0
+	_legenda_ate = ""
+	_espera_legenda = 0.0
+	_pausa_restante = 0.0
+	for h in _http_falas:
+		if h.has_meta("url"):
+			h.cancel_request()
+			h.remove_meta("url")
 	if _voice_player.playing:
 		_voice_player.stop()
 	_set_speaking(false)
-	if was_busy:
-		speech_finished.emit(false, "canceled", 0.0, "")
 
 
 func _set_speaking(flag: bool) -> void:
@@ -270,120 +314,250 @@ func _set_speaking(flag: bool) -> void:
 		speaking_changed.emit(flag)
 
 
+## Fala o texto parte por parte. Cada parte toca assim que fica pronta, e a legenda
+## só mostra o que já está sendo dito.
 func speak(text: String, speaker: String = "BUIU", mood: String = "normal") -> void:
 	var clean := text.strip_edges()
 	if clean.is_empty():
 		speech_finished.emit(true, "empty", 0.0, "")
 		return
-
-	subtitle_changed.emit(speaker, HostLines.legenda(clean))
-
+	_limpar_fala()
+	_quem_fala = speaker
+	_texto_inteiro = HostLines.legenda(clean)
 	if muted:
+		subtitle_changed.emit(speaker, _texto_inteiro)
 		speech_finished.emit(true, "muted", 0.0, "")
 		return
+	_partes = HostLines.partes(clean, mood)
+	if _partes.is_empty():
+		speech_finished.emit(true, "empty", 0.0, "")
+		return
+	_duracao_total = 0.0
+	_inicio_ms = Time.get_ticks_msec()
+	if backend_ready:
+		subtitle_changed.emit(speaker, "")
+		_espera_legenda = 3.5
+	else:
+		# Sem voz: a legenda entra inteira, na hora
+		subtitle_changed.emit(speaker, _texto_inteiro)
+	for p in _partes:
+		p["url"] = _url_parte(p)
+		p["estado"] = "fila"
+		if _gravadas.has(p["url"]):
+			p["estado"] = "pronta"
+	_pedir_partes()
+	_tocar_proxima()
 
-	_speak_seq += 1
-	_active_seq = _speak_seq
-	_http_tts.cancel_request()
-	if _voice_player.playing:
-		_voice_player.stop()
+
+func _url_parte(p: Dictionary) -> String:
+	return "%s/tts?text=%s&voice=%s&emocao=%s" % [TTS_BASE, str(p["texto"]).uri_encode(), voz_atual().uri_encode(), str(p["tom"]).uri_encode()]
+
+
+func _pedir_partes() -> void:
+	for p in _partes:
+		if p["estado"] != "fila":
+			continue
+		var livre: HTTPRequest = null
+		for h in _http_falas:
+			if not h.has_meta("url"):
+				livre = h
+				break
+		if livre == null:
+			return
+		p["estado"] = "pedida"
+		livre.set_meta("url", p["url"])
+		if livre.request(p["url"]) != OK:
+			livre.remove_meta("url")
+			p["estado"] = "erro"
+
+
+func _ao_gravar_parte(result: int, code: int, headers: PackedStringArray, body: PackedByteArray, h: HTTPRequest) -> void:
+	if not h.has_meta("url"):
+		return
+	var url: String = h.get_meta("url")
+	h.remove_meta("url")
+	var ok := _guardar_audio(url, result, code, headers, body)
+	for p in _partes:
+		if p["url"] == url and p["estado"] == "pedida":
+			p["estado"] = "pronta" if ok else "erro"
+	if not ok:
+		var msg := "HTTP %d" % code if result == HTTPRequest.RESULT_SUCCESS else "Falha de conexão local (%d)" % result
+		_erro_fala = msg
+		tts_status_changed.emit(false, "Voz indisponível (%s)" % msg)
+		if result != HTTPRequest.RESULT_SUCCESS:
+			check_health()
+	_pedir_partes()
+	_tocar_proxima()
+
+
+## Decodifica e guarda na memória; devolve false se não veio áudio.
+func _guardar_audio(url: String, result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> bool:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200 or body.size() < 256:
+		return false
+	var engine_used := "edge-tts-hd"
+	var voice_used := voz_atual()
+	var inicio := 0.0
+	var wav := body.slice(0, 4).get_string_from_ascii() == "RIFF"
+	for hd in headers:
+		var lower := hd.to_lower()
+		if lower.begins_with("x-tts-engine:"):
+			engine_used = hd.substr(13).strip_edges()
+		elif lower.begins_with("x-tts-voice:"):
+			voice_used = hd.substr(12).strip_edges()
+		elif lower.begins_with("x-tts-inicio:"):
+			inicio = float(hd.substr(13)) / 1000.0
+	var stream: AudioStream = null
+	if wav:
+		stream = _decode_wav(body)
+	else:
+		var mp3 := AudioStreamMP3.new()
+		mp3.data = body
+		stream = mp3
+	if stream == null or stream.get_length() <= 0.0:
+		return false
+	_gravadas[url] = {"som": stream, "motor": engine_used, "inicio": clampf(inicio, 0.0, 0.4)}
+	if _gravadas.size() > 220:
+		_gravadas.erase(_gravadas.keys()[0])
+	# Aviso explícito se caiu na voz offline
+	var short_v := voice_used.replace("pt-BR-", "").replace("en-US-", "").replace("fr-FR-", "").replace("it-IT-", "").replace("de-DE-", "").replace("MultilingualNeural", " HD").replace("Neural", "")
+	var label := "Modo offline (sem internet para a voz)" if engine_used.contains("piper") else "Voz: %s" % short_v
+	if label != _last_engine_label:
+		_last_engine_label = label
+		tts_status_changed.emit(not engine_used.contains("piper"), label)
+	return true
+
+
+func _tocar_proxima() -> void:
+	if _partes.is_empty() or _voice_player.playing or _pausa_restante > 0.0:
+		return
+	if _parte_i >= _partes.size():
+		_encerrar_fala(true, "")
+		return
+	var p: Dictionary = _partes[_parte_i]
+	if p["estado"] == "erro":
+		subtitle_changed.emit(_quem_fala, _texto_inteiro)
+		_encerrar_fala(false, _erro_fala)
+		return
+	if p["estado"] != "pronta":
+		return
+	var g: Dictionary = _gravadas.get(p["url"], {})
+	if g.is_empty():
+		p["estado"] = "fila"
+		_pedir_partes()
+		return
+	if _parte_i == 0:
+		ultimo_atraso_ms = Time.get_ticks_msec() - _inicio_ms
+	_legenda_ate = (_legenda_ate + " " + str(p["texto"])).strip_edges()
+	if _espera_legenda >= 0.0:
+		subtitle_changed.emit(_quem_fala, _legenda_ate)
+	_voice_player.stream = g["som"]
+	_voice_player.set_meta("engine_used", g["motor"])
+	_duracao_total += (g["som"] as AudioStream).get_length() - float(g["inicio"])
+	_voice_player.play(float(g["inicio"]))
+	_set_speaking(true)
+
+
+func _on_voice_finished() -> void:
+	if _partes.is_empty():
+		_set_speaking(false)
+		return
+	_pausa_restante = float(_partes[_parte_i]["pausa"]) / 1000.0
+	_parte_i += 1
+	if _parte_i >= _partes.size():
+		_pausa_restante = 0.0
+	elif _pausa_restante > 0.2 or _partes[_parte_i]["estado"] != "pronta":
+		_set_speaking(false)
+	_tocar_proxima()
+
+
+func _encerrar_fala(ok: bool, msg: String) -> void:
+	var eng: String = str(_voice_player.get_meta("engine_used", "edge-tts-hd")) if ok else "error"
+	var dur := _duracao_total
+	_partes.clear()
+	_parte_i = 0
+	_espera_legenda = 0.0
 	_set_speaking(false)
+	speech_finished.emit(ok, eng, dur, msg)
 
-	var err := _http_tts.request(_url_fala(clean, mood))
-	if err != OK:
-		speech_finished.emit(false, "none", 0.0, "Erro ao requisitar TTS local (%d)" % err)
+
+func _process(delta: float) -> void:
+	if _partes.is_empty():
+		return
+	if _pausa_restante > 0.0:
+		_pausa_restante -= delta
+		if _pausa_restante <= 0.0:
+			_pausa_restante = 0.0
+			_tocar_proxima()
+	# Internet lenta: depois de 3,5 s sem voz, a legenda aparece inteira para não travar o jogo
+	if _espera_legenda > 0.0 and _parte_i == 0 and not _voice_player.playing:
+		_espera_legenda -= delta
+		if _espera_legenda <= 0.0:
+			_espera_legenda = -1.0
+			subtitle_changed.emit(_quem_fala, _texto_inteiro)
 
 
 func ocupado() -> bool:
-	return is_speaking or (_http_tts != null and _http_tts.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED)
+	return not _partes.is_empty()
 
 
 func voz_atual() -> String:
 	return auto_voice if voice_id == "auto" else voice_id
 
 
-func _url_fala(texto: String, mood: String) -> String:
-	return "%s/tts?text=%s&voice=%s&emocao=%s" % [TTS_BASE, texto.uri_encode(), voz_atual().uri_encode(), mood.uri_encode()]
-
-
-## Deixa a fala pronta no cache do motor de voz. Não toca nada.
+## Grava a fala com antecedência. Não toca nada.
 func preparar(texto: String, mood: String = "normal") -> void:
 	if muted or not backend_ready or texto.strip_edges().is_empty():
 		return
-	_pre_fila.append(_url_fala(texto.strip_edges(), mood))
-	if _pre_fila.size() > 6:
-		_pre_fila.pop_front()
-	if _http_pre.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
-		_proxima_gravacao()
+	var novas: Array[String] = []
+	for p in HostLines.partes(texto.strip_edges(), mood):
+		var u := _url_parte(p)
+		if not _gravadas.has(u) and not _pre_fila.has(u):
+			novas.append(u)
+	# O que foi pedido por último é o que vai ser usado primeiro
+	_pre_fila = novas + _pre_fila
+	if _pre_fila.size() > 260:
+		_pre_fila.resize(260)
+	_gravar_antes()
 
 
-func _proxima_gravacao() -> void:
-	if _pre_fila.is_empty() or _http_pre == null:
+## Grava as falas fixas do roteiro (uma vez; depois ficam guardadas no computador).
+func aquecer(extras: Array = []) -> void:
+	if muted or not backend_ready:
 		return
-	if _http_pre.request(_pre_fila.pop_front()) != OK:
-		_pre_fila.clear()
+	for p in extras + HostLines.partes_fixas():
+		var u := _url_parte(p)
+		if not _gravadas.has(u) and not _pre_fila.has(u):
+			_pre_fila.append(u)
+	_gravar_antes()
 
 
-func _on_tts_http_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
-	if _active_seq != _speak_seq:
-		return
+func _gravar_antes() -> void:
+	for h in _http_pre:
+		if h.has_meta("url"):
+			continue
+		while not _pre_fila.is_empty() and _gravadas.has(_pre_fila[0]):
+			_pre_fila.pop_front()
+		if _pre_fila.is_empty():
+			return
+		var u: String = _pre_fila.pop_front()
+		h.set_meta("url", u)
+		if h.request(u + "&antes=1") != OK:
+			h.remove_meta("url")
 
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or body.size() < 256:
-		_set_speaking(false)
-		var msg := "HTTP %d" % response_code if result == HTTPRequest.RESULT_SUCCESS else "Falha de conexão local (%d)" % result
-		tts_status_changed.emit(false, "⚠ Voz offline/indisponível (%s)" % msg)
-		speech_finished.emit(false, "error", 0.0, msg)
-		if result != HTTPRequest.RESULT_SUCCESS:
-			check_health()
-		return
 
-	var content_type := ""
-	var engine_used := "edge-tts-hd"
-	var voice_used := voice_id
-	for h in headers:
-		var lower := h.to_lower()
-		if lower.begins_with("content-type:"):
-			content_type = lower.substr(13).strip_edges()
-		elif lower.begins_with("x-tts-engine:"):
-			engine_used = h.substr(13).strip_edges()
-		elif lower.begins_with("x-tts-voice:"):
-			voice_used = h.substr(12).strip_edges()
-
-	# Aviso explícito caso caia em modo offline Piper (zero fallback robótico silencioso!)
-	var next_label := ""
-	if engine_used.contains("piper"):
-		next_label = "⚠ Modo Offline (Piper — sem Edge-TTS)"
+func _ao_gravar_antes(result: int, code: int, headers: PackedStringArray, body: PackedByteArray, h: HTTPRequest) -> void:
+	var u := str(h.get_meta("url", ""))
+	h.remove_meta("url")
+	if not _guardar_audio(u, result, code, headers, body):
+		_pre_falhas += 1
+		if _pre_falhas >= 4:
+			# Serviço fora do ar: para de insistir
+			_pre_falhas = 0
+			_pre_fila.clear()
+			return
 	else:
-		var short_v := voice_used.replace("pt-BR-", "").replace("en-US-", "").replace("fr-FR-", "").replace("it-IT-", "").replace("de-DE-", "").replace("MultilingualNeural", " HD").replace("Neural", "")
-		next_label = "Voz Neural HD: %s" % short_v
-	if next_label != _last_engine_label:
-		_last_engine_label = next_label
-		tts_status_changed.emit(not engine_used.contains("piper"), next_label)
-
-	var stream: AudioStream = null
-	if content_type.contains("wav") or (body.size() >= 4 and body.slice(0, 4).get_string_from_ascii() == "RIFF"):
-		stream = _decode_wav(body)
-	else:
-		var mp3 := AudioStreamMP3.new()
-		mp3.data = body
-		stream = mp3
-
-	if stream == null:
-		_set_speaking(false)
-		speech_finished.emit(false, engine_used, 0.0, "Falha ao decodificar áudio")
-		return
-
-	_voice_player.stream = stream
-	_voice_player.set_meta("engine_used", engine_used)
-	_voice_player.play()
-	_set_speaking(true)
-
-
-func _on_voice_finished() -> void:
-	_set_speaking(false)
-	var dur: float = _voice_player.stream.get_length() if _voice_player.stream != null else 0.0
-	var eng: String = str(_voice_player.get_meta("engine_used", "edge-tts-hd"))
-	speech_finished.emit(true, eng, dur, "")
+		_pre_falhas = 0
+	_gravar_antes()
 
 
 func _decode_wav(bytes: PackedByteArray) -> AudioStreamWAV:

@@ -5,7 +5,7 @@ extends Node
 ## - Auto-inicia buiu_relay.exe localmente (porta 18770) ou conecta em URL na nuvem (wss://... / https://...).
 ## - Recebe ações dos celulares/navegadores dos amigos e distribui o estado ao vivo do estúdio 3D.
 
-signal room_opened(room_code: String, join_url: String, lan_ips: Array)
+signal room_opened(room_code: String, join_url: String, join_urls: Array)
 signal status_changed(is_online: bool, label: String)
 signal client_connected(client_id: String)
 signal client_disconnected(client_id: String)
@@ -18,14 +18,16 @@ var connected: bool = false
 var room_code: String = ""
 var join_url: String = ""
 var server_base_url: String = ""
-var lan_ips: Array = []
+var join_urls: Array = []
 
 var _ws: WebSocketPeer = null
 var _relay_pid: int = -1
 var _last_state_json: String = ""
 var _reconnect_timer: float = 0.0
 var _connect_delay: float = 0.0
-var _desired_ws_url: String = ""
+var _chave: String = "" # prova que a sala é deste jogo; nunca aparece na tela
+var _tentativa_porta: int = 0
+var _espera_sala: float = 0.0
 var _was_open: bool = false
 
 
@@ -56,60 +58,73 @@ func _ensure_local_relay_running() -> void:
 	if bin.is_empty():
 		print("[JackboxManager] Binário local buiu_relay não encontrado — tentando conectar na porta %d." % LOCAL_RELAY_PORT)
 		return
-	_relay_pid = OS.create_process(bin, ["--port", str(LOCAL_RELAY_PORT)], false)
-	print("[JackboxManager] Servidor local buiu_relay iniciado (PID=%d, porta=%d)" % [_relay_pid, LOCAL_RELAY_PORT])
+	_relay_pid = OS.create_process(bin, ["--port", str(LOCAL_RELAY_PORT + _tentativa_porta), "--parent-pid", str(OS.get_process_id())], false)
 
 
-func _build_ws_url(base_url: String, code_hint: String) -> String:
-	var raw := base_url.strip_edges()
-	if raw.is_empty():
-		raw = "http://127.0.0.1:%d" % LOCAL_RELAY_PORT
-	var ws_base := raw
-	if ws_base.begins_with("https://"):
-		ws_base = "wss://" + ws_base.substr(8)
-	elif ws_base.begins_with("http://"):
-		ws_base = "ws://" + ws_base.substr(7)
-	elif not ws_base.begins_with("ws://") and not ws_base.begins_with("wss://"):
-		ws_base = "wss://" + ws_base
-	ws_base = ws_base.trim_suffix("/")
-	var rparam := code_hint if not code_hint.is_empty() else "AUTO"
-	return "%s/ws?role=host&room=%s" % [ws_base, rparam.uri_encode()]
+func _eh_local() -> bool:
+	return server_base_url.is_empty() or server_base_url.contains("127.0.0.1") or server_base_url.contains("localhost")
+
+
+func _build_ws_url() -> String:
+	var b := server_base_url
+	if _eh_local():
+		b = "ws://127.0.0.1:%d" % (LOCAL_RELAY_PORT + _tentativa_porta)
+	elif b.begins_with("https://"):
+		b = "wss://" + b.substr(8)
+	elif b.begins_with("http://"):
+		b = "ws://" + b.substr(7)
+	elif not b.begins_with("ws://") and not b.begins_with("wss://"):
+		b = "wss://" + b
+	return b.trim_suffix("/") + "/ws"
 
 
 func open_room(custom_server_url: String = "") -> void:
 	close_room()
 	active = true
-	connected = false
-	room_code = ""
-	join_url = ""
-	server_base_url = custom_server_url.strip_edges()
-	_was_open = false
+	server_base_url = custom_server_url.strip_edges().trim_suffix("/")
+	# Se colarem o link inteiro da sala, fica só o endereço do servidor
+	var corte := server_base_url.find("/sala/")
+	if corte > 0:
+		server_base_url = server_base_url.substr(0, corte)
+	_tentativa_porta = 0
+	_iniciar_ligacao()
+	status_changed.emit(false, "Abrindo a sala..." if _eh_local() else "Chamando o servidor... a primeira vez pode levar 1 minuto")
 
-	if server_base_url.is_empty() or server_base_url.contains("127.0.0.1") or server_base_url.contains("localhost"):
+
+func _iniciar_ligacao() -> void:
+	if _eh_local():
 		_ensure_local_relay_running()
 		_connect_delay = 0.35
 	else:
 		_connect_delay = 0.05
-
-	_desired_ws_url = _build_ws_url(server_base_url, "")
-	status_changed.emit(false, "Abrindo sala online...")
 
 
 func close_room() -> void:
 	active = false
 	connected = false
 	_was_open = false
+	_reconnect_timer = 0.0
+	_connect_delay = 0.0
 	if _ws != null:
+		_send_raw(JSON.stringify({"type": "close_room"}))
+		_ws.poll()
 		_ws.close()
+		_ws.poll()
 		_ws = null
 	room_code = ""
+	_chave = ""
 	join_url = ""
+	join_urls = []
 	_last_state_json = ""
+	_encerrar_relay()
+	status_changed.emit(false, "Sala fechada")
+
+
+func _encerrar_relay() -> void:
 	if _relay_pid > 0:
 		if OS.is_process_running(_relay_pid):
 			OS.kill(_relay_pid)
 		_relay_pid = -1
-	status_changed.emit(false, "Modo Local (Offline)")
 
 
 func _connect_ws_now() -> void:
@@ -118,12 +133,25 @@ func _connect_ws_now() -> void:
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 512 * 1024
 	_ws.outbound_buffer_size = 512 * 1024
-	var url := _build_ws_url(server_base_url, room_code)
-	_desired_ws_url = url
-	var err := _ws.connect_to_url(url)
-	if err != OK:
-		status_changed.emit(false, "Reconectando ao servidor de salas...")
-		_reconnect_timer = 2.0
+	# Servidor gratuito na nuvem dorme: a primeira ligação espera ele acordar
+	_espera_sala = 6.0 if _eh_local() else 80.0
+	if _ws.connect_to_url(_build_ws_url()) != OK:
+		_ws = null
+		_caiu("Endereço do servidor inválido")
+
+
+func _caiu(motivo: String) -> void:
+	connected = false
+	_was_open = false
+	if _ws != null:
+		_ws.close()
+		_ws = null
+	# Porta ocupada por outro programa (ou por uma versão antiga que ficou aberta): tenta a próxima
+	if _eh_local() and room_code.is_empty():
+		_encerrar_relay()
+		_tentativa_porta = (_tentativa_porta + 1) % 5
+	_reconnect_timer = 2.0
+	status_changed.emit(false, motivo + " — tentando de novo...")
 
 
 func _process(delta: float) -> void:
@@ -137,7 +165,7 @@ func _process(delta: float) -> void:
 	if _reconnect_timer > 0.0:
 		_reconnect_timer -= delta
 		if _reconnect_timer <= 0.0:
-			_connect_ws_now()
+			_iniciar_ligacao()
 		return
 	if _ws == null:
 		return
@@ -147,18 +175,20 @@ func _process(delta: float) -> void:
 	if st == WebSocketPeer.STATE_OPEN:
 		if not _was_open:
 			_was_open = true
-			connected = true
-			status_changed.emit(true, "Conectado • Aguardando código...")
-		while _ws.get_available_packet_count() > 0:
+			# O código e a chave secreta vão na primeira mensagem, nunca no endereço
+			_send_raw(JSON.stringify({"type": "hello", "role": "host", "room": room_code, "key": _chave}))
+			status_changed.emit(false, "Conectado, pegando o código...")
+		while _ws != null and _ws.get_available_packet_count() > 0:
 			var pkt := _ws.get_packet()
 			if _ws.was_string_packet():
 				_handle_message(pkt.get_string_from_utf8())
 	elif st == WebSocketPeer.STATE_CLOSED:
-		connected = false
-		_was_open = false
-		_ws = null
-		status_changed.emit(false, "Reconectando ao servidor de salas...")
-		_reconnect_timer = 2.0
+		_caiu("Sem conexão com a sala" if not room_code.is_empty() else "Não deu para abrir a sala")
+		return
+	if not connected and _ws != null:
+		_espera_sala -= delta
+		if _espera_sala <= 0.0:
+			_caiu("O servidor não respondeu")
 
 
 func _handle_message(raw: String) -> void:
@@ -166,28 +196,28 @@ func _handle_message(raw: String) -> void:
 	if not (parsed is Dictionary):
 		return
 	var msg: Dictionary = parsed
-	var mtype: String = str(msg.get("type", ""))
-	match mtype:
+	var cid := str(msg.get("client_id", ""))
+	match str(msg.get("type", "")):
 		"room_created":
 			room_code = str(msg.get("room", ""))
+			_chave = str(msg.get("key", ""))
 			join_url = str(msg.get("join_url", ""))
-			var ips_v: Variant = msg.get("lan_ips", [])
-			lan_ips = ips_v if ips_v is Array else []
+			var u: Variant = msg.get("join_urls", [])
+			join_urls = u if u is Array else []
 			connected = true
-			status_changed.emit(true, "SALA %s AO VIVO" % room_code)
-			room_opened.emit(room_code, join_url, lan_ips)
+			status_changed.emit(true, "Sala aberta")
+			room_opened.emit(room_code, join_url, join_urls)
 			if not _last_state_json.is_empty():
 				_send_raw(_last_state_json)
 		"client_connected":
-			client_connected.emit(str(msg.get("client_id", "")))
+			client_connected.emit(cid)
 		"client_disconnected":
-			client_disconnected.emit(str(msg.get("client_id", "")))
+			client_disconnected.emit(cid)
 		"action":
-			var cid := str(msg.get("client_id", ""))
-			var act := str(msg.get("action", ""))
 			var p: Variant = msg.get("payload", {})
-			var payload: Dictionary = p if p is Dictionary else {}
-			client_action.emit(cid, act, payload)
+			client_action.emit(cid, str(msg.get("action", "")), p if p is Dictionary else {})
+		"error":
+			_caiu(str(msg.get("error", "Erro no servidor")))
 
 
 func _send_raw(json_str: String) -> void:
@@ -200,7 +230,6 @@ func broadcast_state(state_payload: Dictionary) -> void:
 		return
 	var env := {
 		"type": "state",
-		"room": room_code,
 		"payload": state_payload,
 	}
 	_last_state_json = JSON.stringify(env)
@@ -212,7 +241,6 @@ func send_private_state(target_client_id: String, payload: Dictionary) -> void:
 		return
 	var env := {
 		"type": "private_state",
-		"room": room_code,
 		"target_client_id": target_client_id,
 		"payload": payload,
 	}
@@ -224,7 +252,6 @@ func kick_client(target_client_id: String) -> void:
 		return
 	var env := {
 		"type": "kick_client",
-		"room": room_code,
 		"target_client_id": target_client_id,
 	}
 	_send_raw(JSON.stringify(env))

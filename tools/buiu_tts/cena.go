@@ -150,13 +150,30 @@ func emendar(partes [][]byte, trechos []trecho) []byte {
 	return out.Bytes()
 }
 
+// inicioMudo diz quantos ms de silêncio há antes do primeiro som (o jogo pula esse pedaço).
+func inicioMudo(mp3 []byte) int {
+	n := 0
+	for _, q := range quadros(mp3) {
+		if !mudo(q) {
+			break
+		}
+		n++
+	}
+	return max(0, n-1) * msPorQuadro
+}
+
+// Falas ao vivo têm passagem livre; as gravadas com antecedência usam no máximo 2 vagas.
+var (
+	vagasAoVivo = make(chan struct{}, 6)
+	vagasAntes  = make(chan struct{}, 2)
+)
+
 var sintetizar = synthesizeEdgeTTS
 
 // sintetizarCena grava todos os trechos ao mesmo tempo e emenda o resultado.
-func sintetizarCena(ts []trecho, voz, rate, pitch string) ([]byte, error) {
+func sintetizarCena(ts []trecho, voz, rate, pitch string, vagas chan struct{}) ([]byte, error) {
 	partes := make([][]byte, len(ts))
 	erros := make([]error, len(ts))
-	vagas := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 	for i, t := range ts {
 		wg.Add(1)
@@ -173,9 +190,6 @@ func sintetizarCena(ts []trecho, voz, rate, pitch string) ([]byte, error) {
 		if e != nil {
 			return nil, e
 		}
-	}
-	if len(partes) == 1 && ts[0].pausa == 0 {
-		return partes[0], nil
 	}
 	return emendar(partes, ts), nil
 }

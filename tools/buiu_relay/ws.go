@@ -23,6 +23,11 @@ type WSConn struct {
 	br     *bufio.Reader
 	wmu    sync.Mutex
 	closed bool
+
+	// MaxMsg é o tamanho máximo de uma mensagem recebida, já somados os fragmentos.
+	MaxMsg int
+	fila   chan []byte
+	fim    chan struct{}
 }
 
 func UpgradeWebSocket(w http.ResponseWriter, r *http.Request) (*WSConn, error) {
@@ -58,13 +63,51 @@ func UpgradeWebSocket(w http.ResponseWriter, r *http.Request) (*WSConn, error) {
 		_ = conn.Close()
 		return nil, err
 	}
-	return &WSConn{conn: conn, br: rw.Reader}, nil
+	c := &WSConn{conn: conn, br: rw.Reader, MaxMsg: 4096, fila: make(chan []byte, 64), fim: make(chan struct{})}
+	go c.escrever()
+	return c, nil
 }
+
+// escrever é a única rotina que envia textos: um celular lento nunca segura a sala.
+func (c *WSConn) escrever() {
+	for {
+		select {
+		case b := <-c.fila:
+			if c.writeFrame(0x1, b) != nil {
+				_ = c.Close()
+				return
+			}
+		case <-c.fim:
+			return
+		}
+	}
+}
+
+// Enviar põe a mensagem na fila; se o outro lado parou de ler, a conexão é encerrada.
+func (c *WSConn) Enviar(b []byte) {
+	select {
+	case c.fila <- b:
+	case <-c.fim:
+	default:
+		_ = c.Close()
+	}
+}
+
+// EncerrarCom envia uma última mensagem e fecha.
+func (c *WSConn) EncerrarCom(b []byte) {
+	_ = c.writeFrame(0x1, b)
+	_ = c.writeFrame(0x8, []byte{0x03, 0xE8})
+	_ = c.Close()
+}
+
+// Sem nenhum sinal de vida (o navegador responde aos pings) por este tempo, a conexão cai.
+const silencioMax = 70 * time.Second
 
 func (c *WSConn) ReadText() ([]byte, error) {
 	var msgBuf []byte
 	var msgOp byte
 	for {
+		_ = c.conn.SetReadDeadline(time.Now().Add(silencioMax))
 		hdr := make([]byte, 2)
 		if _, err := io.ReadFull(c.br, hdr); err != nil {
 			return nil, err
@@ -88,8 +131,17 @@ func (c *WSConn) ReadText() ([]byte, error) {
 			}
 			plen = binary.BigEndian.Uint64(ext)
 		}
-		if plen > 2*1024*1024 {
-			return nil, errors.New("websocket frame too large")
+		if hdr[0]&0x70 != 0 {
+			return nil, errors.New("bits reservados")
+		}
+		if !masked {
+			return nil, errors.New("quadro de cliente sem máscara")
+		}
+		if op >= 0x8 && (plen > 125 || !fin) {
+			return nil, errors.New("quadro de controle inválido")
+		}
+		if plen > uint64(c.MaxMsg) || uint64(len(msgBuf))+plen > uint64(c.MaxMsg) {
+			return nil, errors.New("mensagem grande demais")
 		}
 
 		var maskKey [4]byte
@@ -121,6 +173,9 @@ func (c *WSConn) ReadText() ([]byte, error) {
 		case 0xA: // Pong
 			continue
 		case 0x1, 0x2: // Text or Binary
+			if msgOp != 0 {
+				return nil, errors.New("fragmento fora de ordem")
+			}
 			msgOp = op
 			msgBuf = append(msgBuf[:0], payload...)
 			if fin {
@@ -134,12 +189,10 @@ func (c *WSConn) ReadText() ([]byte, error) {
 			if fin {
 				return msgBuf, nil
 			}
+		default:
+			return nil, errors.New("tipo de quadro desconhecido")
 		}
 	}
-}
-
-func (c *WSConn) WriteText(data []byte) error {
-	return c.writeFrame(0x1, data)
 }
 
 func (c *WSConn) WriteControl(op byte, payload []byte) error {
@@ -187,6 +240,7 @@ func (c *WSConn) Close() error {
 		return nil
 	}
 	c.closed = true
+	close(c.fim)
 	c.wmu.Unlock()
 	return c.conn.Close()
 }

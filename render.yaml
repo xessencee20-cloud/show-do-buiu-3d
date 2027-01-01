@@ -1,0 +1,16 @@
+# Servidor de salas do Show do Buiu no Render (plano grátis).
+# Botão: https://render.com/deploy?repo=https://github.com/xessencee20-cloud/show-do-buiu-3d
+services:
+  - type: web
+    name: show-do-buiu
+    runtime: docker
+    plan: free
+    region: virginia
+    dockerfilePath: ./tools/buiu_relay/Dockerfile
+    dockerContext: ./tools/buiu_relay
+    healthCheckPath: /health
+    # As atualizações do jogo não precisam reiniciar o servidor no meio de uma partida
+    autoDeploy: false
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"

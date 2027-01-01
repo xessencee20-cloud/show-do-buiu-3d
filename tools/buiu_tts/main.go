@@ -22,15 +22,15 @@ import (
 const defaultVoice = "pt-BR-ThalitaMultilingualNeural"
 
 var allowedVoices = map[string]string{
-	"pt-BR-AntonioNeural":               "Antônio (Apresentador Clássico PT-BR)",
-	"pt-BR-ThalitaMultilingualNeural":   "Thalita HD (Multilíngue Natural PT-BR)",
-	"en-US-AndrewMultilingualNeural":    "Andrew HD (Apresentador Masculino Multilíngue)",
-	"en-US-BrianMultilingualNeural":     "Brian HD (Descontraído Multilíngue)",
-	"fr-FR-RemyMultilingualNeural":      "Remy HD (Voz Grave de Auditório Multilíngue)",
-	"it-IT-GiuseppeMultilingualNeural":  "Giuseppe HD (Apresentador Empolgado Multilíngue)",
-	"de-DE-FlorianMultilingualNeural":   "Florian HD (Locutor de Estúdio Multilíngue)",
-	"pt-BR-FranciscaNeural":             "Francisca (Apresentadora PT-BR)",
-	"en-US-AvaMultilingualNeural":       "Ava HD (Expressiva Multilíngue)",
+	"pt-BR-AntonioNeural":              "Antônio (Apresentador Clássico PT-BR)",
+	"pt-BR-ThalitaMultilingualNeural":  "Thalita HD (Multilíngue Natural PT-BR)",
+	"en-US-AndrewMultilingualNeural":   "Andrew HD (Apresentador Masculino Multilíngue)",
+	"en-US-BrianMultilingualNeural":    "Brian HD (Descontraído Multilíngue)",
+	"fr-FR-RemyMultilingualNeural":     "Remy HD (Voz Grave de Auditório Multilíngue)",
+	"it-IT-GiuseppeMultilingualNeural": "Giuseppe HD (Apresentador Empolgado Multilíngue)",
+	"de-DE-FlorianMultilingualNeural":  "Florian HD (Locutor de Estúdio Multilíngue)",
+	"pt-BR-FranciscaNeural":            "Francisca (Apresentadora PT-BR)",
+	"en-US-AvaMultilingualNeural":      "Ava HD (Expressiva Multilíngue)",
 }
 
 var (
@@ -181,10 +181,10 @@ func resolvePaths() {
 	exeDir := filepath.Dir(exePath)
 
 	if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
-		cacheDir = filepath.Join(localApp, "ShowDoBuiu", "tts_cache_v5")
+		cacheDir = filepath.Join(localApp, "ShowDoBuiu", "tts_cache_v6")
 	} else {
 		home, _ := os.UserHomeDir()
-		cacheDir = filepath.Join(home, ".cache", "show_do_buiu", "tts_cache_v5")
+		cacheDir = filepath.Join(home, ".cache", "show_do_buiu", "tts_cache_v6")
 	}
 	_ = os.MkdirAll(cacheDir, 0o755)
 
@@ -278,6 +278,7 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-TTS-Engine", "edge-tts-hd")
 			w.Header().Set("X-TTS-Voice", voice)
 			w.Header().Set("X-TTS-Cache", "HIT")
+			w.Header().Set("X-TTS-Inicio", strconv.Itoa(inicioMudo(data)))
 			_, _ = w.Write(data)
 			return
 		}
@@ -292,9 +293,24 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	vagas := vagasAoVivo
+	if r.URL.Query().Get("antes") == "1" {
+		vagas = vagasAntes
+	}
 	mu := lockFor(key)
 	mu.Lock()
 	defer mu.Unlock()
+
+	// Outra chamada pode ter acabado de gravar esta mesma fala
+	if data, err := os.ReadFile(mp3Path); err == nil && len(data) > 256 && !forceOffline {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Header().Set("X-TTS-Engine", "edge-tts-hd")
+		w.Header().Set("X-TTS-Voice", voice)
+		w.Header().Set("X-TTS-Cache", "HIT")
+		w.Header().Set("X-TTS-Inicio", strconv.Itoa(inicioMudo(data)))
+		_, _ = w.Write(data)
+		return
+	}
 
 	// 1. Tenta Edge-TTS HD na voz escolhida, com fallback automático online
 	if !forceOffline {
@@ -306,12 +322,13 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 			tryVoices = append(tryVoices, "pt-BR-AntonioNeural")
 		}
 		for _, tv := range tryVoices {
-			if audio, err := sintetizarCena(trechos, tv, rate, pitch); err == nil && len(audio) > 256 {
+			if audio, err := sintetizarCena(trechos, tv, rate, pitch, vagas); err == nil && len(audio) > 256 {
 				_ = os.WriteFile(mp3Path, audio, 0o644)
 				w.Header().Set("Content-Type", "audio/mpeg")
 				w.Header().Set("X-TTS-Engine", "edge-tts-hd")
 				w.Header().Set("X-TTS-Voice", tv)
 				w.Header().Set("X-TTS-Cache", "MISS")
+				w.Header().Set("X-TTS-Inicio", strconv.Itoa(inicioMudo(audio)))
 				_, _ = w.Write(audio)
 				return
 			}
@@ -339,7 +356,7 @@ func handleTTS(w http.ResponseWriter, r *http.Request) {
 }
 
 func chaveCache(voz, tom, rate, pitch, texto string) string {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("v5|%s|%s|%s|%s|%s", voz, tom, rate, pitch, texto)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("v6|%s|%s|%s|%s|%s", voz, tom, rate, pitch, texto)))
 	return hex.EncodeToString(sum[:14])
 }
 
@@ -357,7 +374,7 @@ func main() {
 	resolvePaths()
 
 	if *testText != "" {
-		audio, err := sintetizarCena(separarTrechos(*testText, *testTom), *testVoice, *testRate, *testPitch)
+		audio, err := sintetizarCena(separarTrechos(*testText, *testTom), *testVoice, *testRate, *testPitch, vagasAoVivo)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "EDGE_ERR: %v\n", err)
 			os.Exit(1)
@@ -382,6 +399,9 @@ func main() {
 			}
 		}(*parentPID)
 	}
+
+	go manterConexoes()
+	pedirReposicao()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", handleHealth)

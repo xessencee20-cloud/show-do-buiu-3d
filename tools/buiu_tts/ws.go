@@ -74,7 +74,7 @@ func dialEdgeWSS(clockSkew float64) (*wsClient, float64, error) {
 		newSkew := clockSkew
 		if dateHdr := resp.Header.Get("Date"); dateHdr != "" {
 			if srvTime, perr := http.ParseTime(dateHdr); perr == nil {
-				newSkew = float64(srvTime.Unix()-time.Now().UTC().Unix())
+				newSkew = float64(srvTime.Unix() - time.Now().UTC().Unix())
 			}
 		}
 		_ = conn.Close()
@@ -176,13 +176,20 @@ func synthesizeEdgeTTS(text, voice, rate, pitch, volume string) ([]byte, error) 
 	var skew float64
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
-		ws, newSkew, err := dialEdgeWSS(skew)
-		skew = newSkew
+		var ws *wsClient
+		var err error
+		if attempt == 0 {
+			ws = conexaoPronta()
+		}
+		if ws == nil {
+			ws, skew, err = dialEdgeWSS(skew)
+		}
 		if err != nil {
 			lastErr = err
-			time.Sleep(220 * time.Millisecond)
+			time.Sleep(150 * time.Millisecond)
 			continue
 		}
+		_ = ws.conn.SetDeadline(time.Now().Add(20 * time.Second))
 		audio, err := runEdgeSession(ws, text, voice, rate, pitch, volume)
 		ws.close()
 		if err == nil && len(audio) >= 256 {
