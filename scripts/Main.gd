@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.8.1"
+const APP_VERSION := "3.9.0"
 const CONFIG_SCHEMA_VERSION := 381
 
 const HOST_GREETINGS := [
@@ -1688,7 +1688,7 @@ func _build_game_hud(parent: Control) -> void:
 	brand_row.add_child(bsp_top)
 
 	lbl_diff_badge = Label.new()
-	lbl_diff_badge.add_theme_font_size_override("font_size", 12)
+	lbl_diff_badge.add_theme_font_size_override("font_size", 15)
 	brand_row.add_child(lbl_diff_badge)
 
 	lbl_timer = Label.new()
@@ -1711,12 +1711,12 @@ func _build_game_hud(parent: Control) -> void:
 	lbl_active_player = Label.new()
 	lbl_active_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl_active_player.clip_text = true
-	lbl_active_player.add_theme_font_size_override("font_size", 12)
+	lbl_active_player.add_theme_font_size_override("font_size", 15)
 	lbl_active_player.add_theme_color_override("font_color", Color("#86efac"))
 	sub_meta.add_child(lbl_active_player)
 
 	lbl_q_meta = Label.new()
-	lbl_q_meta.add_theme_font_size_override("font_size", 12)
+	lbl_q_meta.add_theme_font_size_override("font_size", 15)
 	lbl_q_meta.add_theme_color_override("font_color", Color("#93c5fd"))
 	sub_meta.add_child(lbl_q_meta)
 
@@ -1749,7 +1749,7 @@ func _build_game_hud(parent: Control) -> void:
 	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_question.custom_minimum_size = Vector2(0, 62)
 	lbl_question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_question.add_theme_font_size_override("font_size", 20)
+	lbl_question.add_theme_font_size_override("font_size", 26)
 	lbl_question.add_theme_color_override("font_color", Color.WHITE)
 	lbl_question.add_theme_color_override("font_shadow_color", Color(0.0, 0.18, 0.06, 0.85))
 	lbl_question.add_theme_constant_override("shadow_offset_y", 2)
@@ -1763,7 +1763,7 @@ func _build_game_hud(parent: Control) -> void:
 
 	lbl_univ_banner = Label.new()
 	lbl_univ_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_univ_banner.add_theme_font_size_override("font_size", 12)
+	lbl_univ_banner.add_theme_font_size_override("font_size", 15)
 	lbl_univ_banner.add_theme_color_override("font_color", Color("#d1fae5"))
 	univ_banner.add_child(lbl_univ_banner)
 
@@ -1774,7 +1774,7 @@ func _build_game_hud(parent: Control) -> void:
 
 	lbl_explanation_banner = Label.new()
 	lbl_explanation_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_explanation_banner.add_theme_font_size_override("font_size", 13)
+	lbl_explanation_banner.add_theme_font_size_override("font_size", 16)
 	lbl_explanation_banner.add_theme_color_override("font_color", Color("#fef9c3"))
 	explanation_banner.add_child(lbl_explanation_banner)
 
@@ -1817,7 +1817,7 @@ func _build_game_hud(parent: Control) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 52)
-		b.clip_text = true
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
 		var opt_cap := i
 		b.pressed.connect(func(): _on_option_clicked(opt_cap))
@@ -1845,28 +1845,28 @@ func _build_game_hud(parent: Control) -> void:
 	btn_univ = Button.new()
 	btn_univ.text = "🎓 Universitários"
 	btn_univ.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_univ, Color("#0a241a"), Color("#11402e"), Color("#34d399"), Color("#d1fae5"), 12)
+	_style_button(btn_univ, Color("#0a241a"), Color("#11402e"), Color("#34d399"), Color("#d1fae5"), 14)
 	btn_univ.pressed.connect(_open_universitarios)
 	helps_row.add_child(btn_univ)
 
 	btn_cards = Button.new()
 	btn_cards.text = "🃏 Cartas"
 	btn_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_cards, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 12)
+	_style_button(btn_cards, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 14)
 	btn_cards.pressed.connect(_open_cartas)
 	helps_row.add_child(btn_cards)
 
 	btn_skip = Button.new()
 	btn_skip.text = "⏭ Pular (2)"
 	btn_skip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_skip, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 12)
+	_style_button(btn_skip, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 14)
 	btn_skip.pressed.connect(_use_skip)
 	helps_row.add_child(btn_skip)
 
 	btn_stop = Button.new()
 	btn_stop.text = "💰 Parar"
 	btn_stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_stop, Color("#4c2b0a"), Color("#713f12"), Color("#facc15"), Color("#fef08a"), 12)
+	_style_button(btn_stop, Color("#4c2b0a"), Color("#713f12"), Color("#facc15"), Color("#fef08a"), 14)
 	btn_stop.pressed.connect(_confirm_stop)
 	helps_row.add_child(btn_stop)
 
@@ -1942,7 +1942,7 @@ func _style_tv_option_button(btn: Button, bg: Color, hover: Color, border: Color
 		st.content_margin_top = 8
 		st.content_margin_bottom = 8
 		btn.add_theme_stylebox_override(st_name, st)
-	btn.add_theme_font_size_override("font_size", 16)
+	btn.add_theme_font_size_override("font_size", 20)
 	btn.add_theme_color_override("font_color", text_col)
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.add_theme_color_override("font_pressed_color", Color("#fef08a"))
@@ -1971,7 +1971,7 @@ func _make_tv_stake_box(parent: HBoxContainer, caption: String, border_col: Colo
 	var t := Label.new()
 	t.text = caption
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 12)
+	t.add_theme_font_size_override("font_size", 15)
 	t.add_theme_color_override("font_color", Color("#e2e8f0"))
 	col.add_child(t)
 	return v
@@ -2439,7 +2439,22 @@ func _draw_question(diff: String, category_filter: String = "") -> Dictionary:
 
 	var picked: Dictionary = pool[randi() % pool.size()]
 	used_q_ids[picked["id"]] = true
-	return picked
+	return _with_shuffled_options(picked)
+
+
+## Devolve uma cópia da pergunta com as alternativas embaralhadas e o gabarito corrigido.
+## O banco tem a resposta concentrada em B (68% no nível Milhão), o que dava para decorar.
+func _with_shuffled_options(q: Dictionary) -> Dictionary:
+	var out: Dictionary = q.duplicate(true)
+	var src: Array = q["options"]
+	var order: Array = range(src.size())
+	order.shuffle()
+	var opts: Array = []
+	for i in order:
+		opts.append(src[i])
+	out["options"] = opts
+	out["answer"] = order.find(int(q["answer"]))
+	return out
 
 
 func _get_random_categories(count: int = 4) -> Array[String]:
@@ -2485,7 +2500,10 @@ func _draw_question_candidates(diff: String, count: int = 4, category_filter: St
 	if pool.is_empty():
 		pool = questions.duplicate()
 	pool.shuffle()
-	return pool.slice(0, min(count, pool.size()))
+	var out: Array = []
+	for q in pool.slice(0, min(count, pool.size())):
+		out.append(_with_shuffled_options(q))
+	return out
 
 
 func _open_host_question_picker_modal(diff_tier: String, target_name: String, prize_label: String, tok: int, custom_mode: bool = false) -> void:
@@ -3236,8 +3254,8 @@ func _open_universitarios() -> void:
 		else:
 			votes[idx] = avail[0]
 
+	phase = "universitarios"
 	if mp_enabled:
-		phase = "universitarios"
 		mp_univ_votes.clear()
 		mp_univ_client_votes.clear()
 		mp_univ_status_lbl = null
@@ -3344,8 +3362,7 @@ func _open_cartas() -> void:
 		return
 
 	p["used_cards"] = true
-	if mp_enabled:
-		phase = "cartas"
+	phase = "cartas"
 	_render_question_hud()
 	narrator.play_sfx("suspense")
 

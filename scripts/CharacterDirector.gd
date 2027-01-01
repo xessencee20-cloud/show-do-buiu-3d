@@ -106,11 +106,15 @@ func _normalize_character_materials(model: Node3D) -> void:
 				var mat: StandardMaterial3D = (src_mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 				mat.emission_enabled = false
 				mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-				mat.roughness = clampf(maxf(mat.roughness, 0.85), 0.72, 0.90)
+				# Acabamento de boneco de vinil: brilho suave e contorno de luz para destacar do cenário
+				mat.roughness = 0.52
 				mat.metallic = 0.0
-				mat.metallic_specular = 0.2
-				mat.albedo_color = Color(0.92, 0.92, 0.92, mat.albedo_color.a)
-				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				mat.metallic_specular = 0.38
+				mat.rim_enabled = true
+				mat.rim = 0.28
+				mat.rim_tint = 0.55
+				mat.albedo_color = Color(1.0, 1.0, 1.0, mat.albedo_color.a)
+				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				m.set_surface_override_material(s, mat)
 
 

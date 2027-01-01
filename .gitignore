@@ -12,3 +12,4 @@ assets/models/**/*.jpg
 assets/models/**/*.png
 assets/animations/**/*.glb
 *.import
+!assets/characters/*.import

@@ -2,6 +2,12 @@
 
 Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e **Brain Show**, construído em **Godot 4.4.1 (Forward+)** com **layout de TV 50/50 ao vivo**, **Jogador como Apresentador + Painel de Escolha de Perguntas**, **todos os 7 bonecos 3D customizados coloridos e animados** (`Buiu`, `Windust`, `Essency` em cadeira de rodas motorizada, `Juju`, `Nynxy`, `Remix` e `Fainho`), dublagem neural HD PT-BR fluida (**Edge-TTS 96kbps** + **Piper offline**), **Vestiário 3D / Loja de Skins**, **2 minigames principais em dinheiro**, **1.237 perguntas em PT-BR** com progressão de 4 níveis e **Launcher Auto-Updater via GitHub**.
 
+## Novidades da v3.9.0 — Bonecos repintados
+- **7 bonecos repintados em 360° (textura 2048 px):** sem escudo/botões/gola repetidos nas costas, sem a faixa bege no pescoço, sem manchas brancas nos sapatos. Arquivos em `assets/characters/`.
+- **Pesos do esqueleto refeitos:** acabaram as pontas soltas nos cotovelos.
+- **Acabamento de vinil:** brilho suave e contorno de luz nos personagens.
+- **Perguntas:** alternativas embaralhadas, texto maior e cronômetro pausado durante Cartas e Universitários.
+
 ## Novidades da v3.5.0 — Layout TV Show do Milhão 50/50 + Jogador Apresentador!
 - **Tela de Resposta 50/50 estilo Show do Milhão (PicPay):** metade esquerda com faixa verde vibrante da pergunta, 4 barras azuis numeradas (`1–4`), escada progressiva e caixas verdes **`ERRAR` / `PARAR` / `ACERTAR`**; metade direita aberta com **close-up 3D ao vivo** no participante respondendo e **crachá de lapela TV** (`[3] ESSENCY`, `[5] NYNXY`, etc.)!
 - **Qualquer Amigo Pode Ser o Apresentador no Lobby:** no Vestiário 3D (`★ Virar Apresentador` ou aba `Estúdio`), escolha um dos 7 amigos para subir ao púlpito de Apresentador com seu próprio boneco 3D (ocultando automaticamente sua cadeira VIP para não duplicar!) enquanto os outros 6 competem.
