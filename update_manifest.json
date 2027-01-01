@@ -1,11 +1,11 @@
 {
-  "version": "3.8.1",
-  "notes": "SHOW DO BUIU 3D v3.8.1: Catalogo limpo com SOMENTE as 7 skins principais da turma (Buiu, Windust, Essency, Juju, Nynxy, Remix e Fainho — zero skins antigas/classicas!), escolha do Apresentador direto no Lobby (PC ou navegador) usando a skin 3D exata + chapeu + aura do amigo escolhido, sem duplicar cadeira VIP e com legendas/falas sincronizadas!",
+  "version": "3.9.0",
+  "notes": "SHOW DO BUIU 3D v3.9.0: os 7 bonecos foram repintados em 360 graus, cotovelos corrigidos, alternativas embaralhadas, textos maiores e cronometro pausado durante as ajudas!",
   "files": [
     {
       "asset_name": "ShowDoBuiu_Patch.pck",
       "target_path": "patches/update.pck",
-      "sha256": "025954d17bca4b9db990bc20d2ab0a64158b402f81aa17527119ba466005f3b0"
+      "sha256": "589ff62ecc356463d9bfe57993ccf0ccb8074895fb426d016bda83f4a0e446f3"
     },
     {
       "asset_name": "buiu_relay.exe",
