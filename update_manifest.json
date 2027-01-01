@@ -1,21 +1,21 @@
 {
-  "version": "4.3.0",
-  "notes": "SHOW DO BUIU 3D v4.3.0: multiplayer pelo celular refeito e seguro, apresentador comanda o programa pelo celular, e a voz agora anda junto com a legenda.",
+  "version": "4.3.1",
+  "notes": "SHOW DO BUIU 3D v4.3.1: a sala agora abre pela internet. Mande o link e os amigos entram pelo celular ou navegador, de qualquer lugar.",
   "files": [
     {
       "asset_name": "ShowDoBuiu_Patch.pck",
       "target_path": "patches/update.pck",
-      "sha256": "f51074473c875cbfa0f766a223bfe60dc11d974a63999b50d2525de30ec32874"
+      "sha256": "121c2b14301b719ea4068c7edbdf8794db81aabfe8cb293a116a936a7d3287cd"
     },
     {
       "asset_name": "buiu_relay.exe",
       "target_path": "buiu_relay.exe",
-      "sha256": "1599cb13465d0a4473b0dfdfa78877e7238f393ffc0beb228cfdb8325a6e8dc2"
+      "sha256": "1185c5f923ea9ede3181306ea3ad40bad3e338b832d9efdcc60afadd5bcb2c5e"
     },
     {
       "asset_name": "buiu_tts.exe",
       "target_path": "buiu_tts.exe",
-      "sha256": "3528d96666cf84452e04965d733a518668d11229cbe620b9dca0423662759e6a"
+      "sha256": "2ab1ccf06e08762ac0a962d2709fae1ca04daf96279ec73086ce38b9ff09b119"
     }
   ]
 }
