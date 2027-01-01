@@ -1,11 +1,11 @@
 {
-  "version": "4.0.0",
-  "notes": "SHOW DO BUIU 3D v4.0.0: reforma geral! Bonecos com proporcao adulta, estudio novo, menu e vestiario novos, suspense antes da resposta e podio no palco.",
+  "version": "4.1.0",
+  "notes": "SHOW DO BUIU 3D v4.1.0: bonecos fofinhos novos! Cabeca grande, olhos que piscam, apresentador que mexe a boca e cadeira motorizada nova do Essency.",
   "files": [
     {
       "asset_name": "ShowDoBuiu_Patch.pck",
       "target_path": "patches/update.pck",
-      "sha256": "da66a8b698c00bfc63e7dd93cfb329503df8540c511ab8cce85110529ef56ce8"
+      "sha256": "cf79b3e108bd9a546bb8bd429d9520031e709d35191cbd5e2c6f75376202b42c"
     },
     {
       "asset_name": "buiu_relay.exe",
