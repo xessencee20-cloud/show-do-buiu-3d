@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/essency.jpg-880a0c77de97bcf173e75feac58bc39e.
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0

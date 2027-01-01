@@ -98,6 +98,17 @@ static func get_bio_for_name(player_name: String) -> String:
 	return ""
 
 
+static func get_portrait_path_for_avatar(avatar_id: String) -> String:
+	for c in CONTESTANTS:
+		if str(c["id"]) == avatar_id:
+			return str(c["portrait"])
+	return str(CONTESTANTS[0]["portrait"])
+
+
+static func get_portrait_for_avatar(avatar_id: String) -> Texture2D:
+	return load(get_portrait_path_for_avatar(avatar_id)) as Texture2D
+
+
 static func get_portrait_for_name(player_name: String) -> String:
 	var target := player_name.strip_edges().to_lower()
 	for c in CONTESTANTS:
@@ -108,13 +119,13 @@ static func get_portrait_for_name(player_name: String) -> String:
 
 # Catálogo oficial: SOMENTE as 7 skins principais da turma (Brain Show 3D)
 const AVATAR_CATALOG := [
-	{"id": "buiu-brainshow", "label": "Buiu", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/characters/buiu.scn"},
-	{"id": "windust-brainshow", "label": "Windust", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/characters/windust.scn"},
+	{"id": "buiu-brainshow", "label": "Buiu", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/characters/buiu.scn"},
+	{"id": "windust-brainshow", "label": "Windust", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/characters/windust.scn"},
 	{"id": "essency-brainshow", "label": "Essency (Motorizada)", "rarity": "PRINCIPAL", "custom": true, "motorized": true, "height": 1.35, "path": "res://assets/characters/essency.scn"},
-	{"id": "juju-brainshow", "label": "Juju", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.50, "path": "res://assets/characters/juju.scn"},
-	{"id": "nynxy-brainshow", "label": "Nynxy", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.50, "path": "res://assets/characters/nynxy.scn"},
-	{"id": "remix-brainshow", "label": "Remix", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.52, "path": "res://assets/characters/remix.scn"},
-	{"id": "fainho-brainshow", "label": "Fainho", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.54, "path": "res://assets/characters/fainho.scn"},
+	{"id": "juju-brainshow", "label": "Juju", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/characters/juju.scn"},
+	{"id": "nynxy-brainshow", "label": "Nynxy", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/characters/nynxy.scn"},
+	{"id": "remix-brainshow", "label": "Remix", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/characters/remix.scn"},
+	{"id": "fainho-brainshow", "label": "Fainho", "rarity": "PRINCIPAL", "custom": true, "motorized": false, "height": 1.75, "path": "res://assets/characters/fainho.scn"},
 ]
 
 
@@ -141,8 +152,8 @@ static func is_motorized_avatar(avatar_id: String) -> bool:
 static func get_avatar_target_height(avatar_id: String) -> float:
 	for a in AVATAR_CATALOG:
 		if str(a["id"]) == avatar_id:
-			return float(a.get("height", 1.52))
-	return 1.52
+			return float(a.get("height", 1.75))
+	return 1.75
 
 const ANIMATIONS := {
 	"breathing_idle": "res://assets/animations/breathing_idle.glb",
@@ -188,14 +199,14 @@ const MINIGAMES := [
 		"id": "show_do_buiu",
 		"index": 1,
 		"name": "Show do Buiu",
-		"subtitle": "Show do Milhão • Escada progressiva até R$ 1.000.000 • 6 Universitários VIP (+20%) • Cartas & Pulos",
+		"subtitle": "Sete perguntas até R$ 1.000.000, com universitários, cartas e pulos",
 		"accent": Color("#21c25e"),
 	},
 	{
 		"id": "duelo_x1",
 		"index": 2,
 		"name": "Duelo X1: Mata-Mata",
-		"subtitle": "Cada um escolhe um adversário e tira X1 com 10 perguntas cada — quem perder zera o cofre!",
+		"subtitle": "Escolha um rival. Quem perder zera o cofre.",
 		"accent": Color("#ef4444"),
 	},
 ]

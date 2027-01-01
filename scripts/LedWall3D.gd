@@ -25,7 +25,7 @@ var ladder_strip: HBoxContainer
 func _ready() -> void:
 	_build_viewport_ui()
 	_build_curved_mesh()
-	show_title("SHOW DO BUIU", "PRÊMIO MÁXIMO: R$ 1.000.000", Color("#21c25e"))
+	show_title("SHOW DO BUIU", "PRÊMIO MÁXIMO: R$ 1.000.000", Color("#ffc83d"))
 
 
 func _build_viewport_ui() -> void:
@@ -37,6 +37,7 @@ func _build_viewport_ui() -> void:
 
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.theme = UiKit.theme()
 	viewport.add_child(root)
 
 	bg_rect = ColorRect.new()
@@ -44,18 +45,7 @@ func _build_viewport_ui() -> void:
 	bg_rect.color = Color("#1b1966")
 	root.add_child(bg_rect)
 
-	# Faixas diagonais/decorativas sutis roxas e azuis estilo estúdio party-game
-	var accent_glow := ColorRect.new()
-	accent_glow.position = Vector2(0, 0)
-	accent_glow.size = Vector2(1920, 220)
-	accent_glow.color = Color(0.28, 0.16, 0.68, 0.42)
-	root.add_child(accent_glow)
-
-	var accent_bot := ColorRect.new()
-	accent_bot.position = Vector2(0, 440)
-	accent_bot.size = Vector2(1920, 200)
-	accent_bot.color = Color(0.08, 0.20, 0.56, 0.48)
-	root.add_child(accent_bot)
+	bg_rect.material = StudioFx.shader_mat(StudioFx.LED_BG)
 
 	top_bar = ColorRect.new()
 	top_bar.position = Vector2(72, 22)
@@ -86,9 +76,10 @@ func _build_viewport_ui() -> void:
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title_label.add_theme_font_size_override("font_size", 118)
-	title_label.add_theme_color_override("font_color", Color("#fde047"))
+	title_label.add_theme_font_override("font", UiKit.font(900, true))
+	title_label.add_theme_color_override("font_color", UiKit.GOLD)
 	title_label.add_theme_color_override("font_outline_color", Color("#1e1b4b"))
-	title_label.add_theme_constant_override("outline_size", 14)
+	title_label.add_theme_constant_override("outline_size", 0)
 	title_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.04, 0.22, 0.90))
 	title_label.add_theme_constant_override("shadow_offset_y", 7)
 	vbox.add_child(title_label)
@@ -203,7 +194,7 @@ func _build_curved_mesh() -> void:
 	add_child(screen_mesh)
 
 	var frame_mat := StandardMaterial3D.new()
-	frame_mat.albedo_color = Color("#1e2559")
+	frame_mat.albedo_color = Color("#0e1532")
 	frame_mat.metallic = 0.72
 	frame_mat.roughness = 0.28
 
@@ -214,30 +205,30 @@ func _build_curved_mesh() -> void:
 	trim_mat.roughness = 0.22
 	trim_mat.emission_enabled = true
 	trim_mat.emission = Color("#f59e0b")
-	trim_mat.emission_energy_multiplier = 0.65
+	trim_mat.emission_energy_multiplier = 2.0
 
 	var edge_z: float = ((width * 0.5) * (width * 0.5)) * 0.017
 	for side in [-1.0, 1.0]:
 		var col := MeshInstance3D.new()
 		var box := BoxMesh.new()
-		box.size = Vector3(0.48, 7.6, 0.48)
+		box.size = Vector3(0.24, height + 0.3, 0.30)
 		col.mesh = box
 		col.material_override = frame_mat
-		col.position = Vector3(side * (width * 0.5 + 0.28), -0.8, edge_z - 0.06)
+		col.position = Vector3(side * (width * 0.5 + 0.16), 0.0, edge_z - 0.06)
 		add_child(col)
 
 		var strip := MeshInstance3D.new()
 		var sbox := BoxMesh.new()
-		sbox.size = Vector3(0.18, height + 0.45, 0.20)
+		sbox.size = Vector3(0.05, height + 0.1, 0.06)
 		strip.mesh = sbox
 		strip.material_override = trim_mat
 		strip.position = Vector3(side * (width * 0.5 + 0.06), 0.0, edge_z + 0.12)
 		add_child(strip)
 
-	for y_off in [height * 0.5 + 0.18, -height * 0.5 - 0.18]:
+	for y_off in [height * 0.5 + 0.1, -height * 0.5 - 0.1]:
 		var bar := MeshInstance3D.new()
 		var bmesh := BoxMesh.new()
-		bmesh.size = Vector3(width + 0.5, 0.30, 0.26)
+		bmesh.size = Vector3(width + 0.5, 0.16, 0.5)
 		bar.mesh = bmesh
 		bar.material_override = frame_mat
 		bar.position = Vector3(0, y_off, edge_z * 0.45)
@@ -249,6 +240,8 @@ func _set_accent(accent: Color) -> void:
 		top_bar.color = accent
 	if bottom_bar:
 		bottom_bar.color = accent
+	if bg_rect != null and bg_rect.material is ShaderMaterial:
+		(bg_rect.material as ShaderMaterial).set_shader_parameter("accent", Vector3(accent.r, accent.g, accent.b).lerp(Vector3(0.16, 0.32, 0.95), 0.55))
 	if trim_mat:
 		trim_mat.albedo_color = accent
 		trim_mat.emission = accent
@@ -264,21 +257,29 @@ func _reset_dynamic_boxes() -> void:
 		c.queue_free()
 
 
-func show_title(title: String, subtitle: String, accent: Color = Color("#21c25e")) -> void:
+func show_blank(accent: Color) -> void:
 	_reset_dynamic_boxes()
 	_set_accent(accent)
-	badge_label.text = "● AO VIVO  •  ESTÚDIO SHOW DO BUIU"
-	title_label.add_theme_font_size_override("font_size", 108 if title.length() <= 16 else 80)
+	badge_label.text = ""
+	title_label.text = ""
+	subtitle_label.text = ""
+
+
+func show_title(title: String, subtitle: String, accent: Color = Color("#ffc83d")) -> void:
+	_reset_dynamic_boxes()
+	_set_accent(accent)
+	badge_label.text = "AO VIVO  •  ESTÚDIO SHOW DO BUIU"
+	title_label.add_theme_font_size_override("font_size", 168 if title.length() <= 13 else (118 if title.length() <= 20 else 86))
 	title_label.text = title.to_upper()
 	subtitle_label.visible = true
 	subtitle_label.text = subtitle.to_upper()
-	subtitle_label.add_theme_color_override("font_color", Color("#fca5a5") if accent.r > 0.85 and accent.g < 0.35 else Color("#fef08a"))
+	subtitle_label.add_theme_color_override("font_color", Color("#f3f6ff"))
 
 
 func show_spotlight(player_name: String, chair_num: int, money_text: String, accent: Color, bio_text: String = "") -> void:
 	_reset_dynamic_boxes()
 	_set_accent(accent)
-	badge_label.text = "● APRESENTAÇÃO VIP  •  CADEIRA #%d  •  COFRE: %s" % [chair_num, money_text]
+	badge_label.text = "APRESENTAÇÃO VIP  •  CADEIRA #%d  •  COFRE: %s" % [chair_num, money_text]
 	title_label.add_theme_font_size_override("font_size", 104)
 	title_label.text = player_name.to_upper()
 	subtitle_label.visible = true
@@ -296,7 +297,7 @@ func show_question(player_name: String, category: String, prize_label: String, q
 	_reset_dynamic_boxes()
 	_set_accent(accent)
 	var d_tag := ("  •  NÍVEL %s" % diff_label.to_upper()) if not diff_label.is_empty() else ""
-	badge_label.text = "● %s  •  %s%s  •  VALENDO %s" % [player_name.to_upper(), category.to_upper(), d_tag, prize_label.to_upper()]
+	badge_label.text = "%s  •  %s%s  •  VALENDO %s" % [player_name.to_upper(), category.to_upper(), d_tag, prize_label.to_upper()]
 	var q_sz := 42 if q_text.length() > 110 else (50 if q_text.length() > 75 else 60)
 	title_label.add_theme_font_size_override("font_size", q_sz)
 	title_label.text = q_text
@@ -339,7 +340,7 @@ func show_question(player_name: String, category: String, prize_label: String, q
 func show_minigame_banner(num: int, mg_title: String, mg_sub: String, accent: Color) -> void:
 	_reset_dynamic_boxes()
 	_set_accent(accent)
-	badge_label.text = "★ TEMPORADA SHOW DO BUIU  •  MINIGAME %d DE %d ★" % [num, GameConfig.MINIGAMES.size()]
+	badge_label.text = "TEMPORADA SHOW DO BUIU  •  MINIGAME %d DE %d " % [num, GameConfig.MINIGAMES.size()]
 	title_label.add_theme_font_size_override("font_size", 96)
 	title_label.text = mg_title.to_upper()
 	subtitle_label.visible = true
@@ -351,9 +352,9 @@ func show_x1_duel(p1_name: String, p1_score: int, p1_color: Color, p2_name: Stri
 	_reset_dynamic_boxes()
 	var accent := p1_color if active_slot == 0 else p2_color
 	_set_accent(accent)
-	var round_tag := "⚡ MORTE SÚBITA!" if is_sudden_death else ("PERGUNTA %d DE %d" % [q_num, total_q])
+	var round_tag := "MORTE SÚBITA!" if is_sudden_death else ("PERGUNTA %d DE %d" % [q_num, total_q])
 	var turn_name := p1_name if active_slot == 0 else p2_name
-	badge_label.text = "⚔️ DUELO X1 MATA-MATA  •  VEZ DE %s  •  %s  •  QUEM PERDER ZERA O COFRE!" % [turn_name.to_upper(), round_tag]
+	badge_label.text = "DUELO X1 MATA-MATA  •  VEZ DE %s  •  %s  •  QUEM PERDER ZERA O COFRE!" % [turn_name.to_upper(), round_tag]
 	var q_sz := 42 if q_text.length() > 105 else (50 if q_text.length() > 70 else 58)
 	title_label.add_theme_font_size_override("font_size", q_sz)
 	title_label.text = q_text
@@ -361,8 +362,8 @@ func show_x1_duel(p1_name: String, p1_score: int, p1_color: Color, p2_name: Stri
 	custom_cards_box.visible = true
 
 	var specs := [
-		{"name": p1_name, "score": p1_score, "color": p1_color, "active": active_slot == 0, "role": "⚔️ DESAFIANTE"},
-		{"name": p2_name, "score": p2_score, "color": p2_color, "active": active_slot == 1, "role": "🛡️ ADVERSÁRIO"},
+		{"name": p1_name, "score": p1_score, "color": p1_color, "active": active_slot == 0, "role": "DESAFIANTE"},
+		{"name": p2_name, "score": p2_score, "color": p2_color, "active": active_slot == 1, "role": "ADVERSÁRIO"},
 	]
 	for i in range(2):
 		if i == 1:
@@ -405,9 +406,9 @@ func show_heist_duel(attacker_name: String, target_name: String, category: Strin
 	_reset_dynamic_boxes()
 	_set_accent(accent)
 	if target_name.is_empty():
-		badge_label.text = "💰 ROUBO DO COFRE  •  %s ESCOLHEU %s  •  VALENDO R$ 60.000" % [attacker_name.to_upper(), category.to_upper()]
+		badge_label.text = "ROUBO DO COFRE  •  %s ESCOLHEU %s  •  VALENDO R$ 60.000" % [attacker_name.to_upper(), category.to_upper()]
 	else:
-		badge_label.text = "🦹 ASSALTO AO COFRE!  %s  VS  %s  •  %s  •  ROUBO DE R$ 50.000!" % [attacker_name.to_upper(), target_name.to_upper(), category.to_upper()]
+		badge_label.text = "ASSALTO AO COFRE!  %s  VS  %s  •  %s  •  ROUBO DE R$ 50.000!" % [attacker_name.to_upper(), target_name.to_upper(), category.to_upper()]
 	var q_sz := 44 if q_text.length() > 105 else (54 if q_text.length() > 70 else 64)
 	title_label.add_theme_font_size_override("font_size", q_sz)
 	title_label.text = q_text
@@ -423,8 +424,8 @@ func show_finale_wagers(round_num: int, category: String, diff_label: String, mu
 	_reset_dynamic_boxes()
 	var accent := Color("#facc15") if mult >= 2 else Color("#ec4899")
 	_set_accent(accent)
-	var mult_str := "  •  🔥 VALENDO DOBRO (2x)!" if mult >= 2 else ""
-	badge_label.text = "● GRANDE FINAL TUDO OU NADA  •  RODADA %d/3  •  %s (%s)%s" % [round_num, category.to_upper(), diff_label.to_upper(), mult_str]
+	var mult_str := "  •  VALENDO DOBRO (2x)!" if mult >= 2 else ""
+	badge_label.text = "GRANDE FINAL TUDO OU NADA  •  RODADA %d/3  •  %s (%s)%s" % [round_num, category.to_upper(), diff_label.to_upper(), mult_str]
 	title_label.add_theme_font_size_override("font_size", 66)
 	title_label.text = "APOSTAS NA MESA!"
 	subtitle_label.visible = false
@@ -470,7 +471,7 @@ func show_finale_wagers(round_num: int, category: String, diff_label: String, mu
 func show_universitarios(votes_info: Array, bonus_text: String) -> void:
 	_reset_dynamic_boxes()
 	_set_accent(Color("#38bdf8"))
-	badge_label.text = "● UNIVERSITÁRIOS NAS CADEIRAS VIP  •  BÔNUS 20%% (+%s)" % bonus_text
+	badge_label.text = "UNIVERSITÁRIOS NAS CADEIRAS VIP  •  BÔNUS 20%% (+%s)" % bonus_text
 	title_label.add_theme_font_size_override("font_size", 66)
 	title_label.text = "PALPITES DOS %d AMIGOS!" % votes_info.size()
 	subtitle_label.visible = false
@@ -510,13 +511,13 @@ func show_universitarios(votes_info: Array, bonus_text: String) -> void:
 func show_podium(ranked_players: Array) -> void:
 	_reset_dynamic_boxes()
 	_set_accent(Color("#facc15"))
-	badge_label.text = "● GRANDE FINAL DA TEMPORADA  •  SHOW DO BUIU"
+	badge_label.text = "GRANDE FINAL DA TEMPORADA  •  SHOW DO BUIU"
 	title_label.add_theme_font_size_override("font_size", 72)
-	title_label.text = "👑 CAMPEÃO: %s!" % str(ranked_players[0]["name"]).to_upper()
+	title_label.text = "CAMPEÃO: %s!" % str(ranked_players[0]["name"]).to_upper()
 	subtitle_label.visible = false
 	custom_cards_box.visible = true
 
-	var medals := ["🏆 1º LUGAR", "🥈 2º LUGAR", "🥉 3º LUGAR"]
+	var medals := ["1º LUGAR", "2º LUGAR", "3º LUGAR"]
 	for i in range(min(3, ranked_players.size())):
 		var rp: Dictionary = ranked_players[i]
 		var card := PanelContainer.new()

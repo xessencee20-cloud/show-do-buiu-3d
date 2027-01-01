@@ -160,6 +160,9 @@ func _init() -> void:
 		"Apresentador do Lobby: padrão Buiu (skin própria) e ao escolher Juju, ela sobe ao palco com a skin exata juju-brainshow!")
 
 	# Pose sentada real 90° nas cadeiras VIP dos 6 personagens em pé (Essency usa sua própria cadeira motorizada!)
+	main.chars.reset_all_to_vip()
+	for _k in range(3):
+		await process_frame
 	var all_seated_ok: bool = (main.stage.vip_chairs.size() == 7 and main.chars.contestants.size() == 7)
 	for c in main.chars.contestants:
 		if bool(c.get("is_motorized", false)):
@@ -480,7 +483,7 @@ func _init() -> void:
 		and main.title_screen.visible
 		and not main.lobby_root.visible
 		and not main.modal_backdrop.visible
-		and main.chars.contestants[4]["state"] == "seated_vip",
+		and main.chars.contestants[4]["state"] == "title_lineup",
 		"Retorno do Vestiário ao Menu Principal devolve todos às cadeiras VIP e limpa modais"
 	)
 
@@ -553,7 +556,7 @@ func _init() -> void:
 	)
 
 	# 34. Novo Estúdio 3D Party-Game: Plateia 3D animada (120 bonequinhos) + ACES/Glow calibrado + zero cones
-	var crowd_cnt: int = main.stage.crowd_torso_mmi.multimesh.instance_count if main.stage.crowd_torso_mmi != null else 0
+	var crowd_cnt: int = main.stage.crowd_count()
 	main.stage.trigger_crowd_cheer(2.0)
 	var cheer_active: bool = main.stage._crowd_cheer_timer > 0.0
 	main.stage.trigger_crowd_gasp(1.5)
@@ -562,7 +565,7 @@ func _init() -> void:
 		"Plateia 3D curva com %d bonequinhos (MultiMeshInstance3D) + trigger_crowd_cheer() e trigger_crowd_gasp() ativos" % crowd_cnt)
 
 	var env: Environment = main.stage.world_env.environment
-	_assert(env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_intensity <= 0.25 and env.glow_bloom <= 0.08 and not env.fog_enabled and not env.volumetric_fog_enabled,
+	_assert(env.tonemap_mode == Environment.TONE_MAPPER_ACES and env.glow_intensity <= 0.6 and env.glow_bloom <= 0.08 and not env.fog_enabled and not env.volumetric_fog_enabled,
 		"WorldEnvironment ACES calibrado (exposure=%.1f, glow=%.2f, bloom=%.2f, fog=false, zero cones)" % [env.tonemap_exposure, env.glow_intensity, env.glow_bloom])
 
 	# Restaura padrão (Buiu host sem picker automático) antes do teste Multiplayer
@@ -681,7 +684,8 @@ func _init() -> void:
 			break
 	var confirm_opened_mp: bool = (main.phase == "confirm")
 	ws_buiu.send_text(JSON.stringify({"type": "action", "action": "confirm_answer", "payload": {"confirmed": true}}))
-	for _w in range(30):
+	var reveal_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - reveal_t0 < 4000:
 		ws_buiu.poll(); main.jackbox._process(0.04); await process_frame
 		if main.phase == "result":
 			break

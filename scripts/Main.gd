@@ -5,8 +5,8 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "3.9.0"
-const CONFIG_SCHEMA_VERSION := 381
+const APP_VERSION := "4.0.0"
+const CONFIG_SCHEMA_VERSION := 400
 
 const HOST_GREETINGS := [
 	"Boa noite, Brasil! Tá no ar o Show do Buiu! Hoje nossa turma vai disputar o Show do Milhão e o Duelo X1 Mata-Mata... Quem será que sai milionário hoje?!",
@@ -144,12 +144,14 @@ var btn_skip: Button
 var btn_stop: Button
 var btn_read_opts: Button
 var tv_lapel_badge: PanelContainer
+var hud_portrait: Control
 var lbl_lapel_num: Label
 var lbl_lapel_name: Label
 
 var modal_backdrop: ColorRect
 var modal_card: PanelContainer
 var modal_box: VBoxContainer
+var modal_center: CenterContainer
 var toast_layer: Control
 
 var subtitle_panel: PanelContainer
@@ -303,9 +305,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if vip_strip != null:
+		vip_strip.visible = not (phase in ["title", "lobby"])
 	if timer_active and (phase == "question" or phase == "heist_question" or phase == "x1_question"):
 		timer_left -= delta
-		lbl_timer.text = "⏱ %ds" % max(0, int(ceil(timer_left)))
+		lbl_timer.text = "%d" % max(0, int(ceil(timer_left)))
 		if timer_left <= 10.0:
 			lbl_timer.add_theme_color_override("font_color", Color("#f87171"))
 		if timer_left <= 0.0:
@@ -524,10 +528,10 @@ func _refresh_locker_host_btn() -> void:
 		return
 	var is_cur_host := _is_player_host(locker_selected_idx)
 	if is_cur_host:
-		locker_host_btn.text = "★ É o Apresentador ✓"
+		locker_host_btn.text = "Apresentador"
 		_style_button(locker_host_btn, Color("#78350f"), Color("#92400e"), Color("#facc15"), Color("#fef08a"), 11)
 	else:
-		locker_host_btn.text = "★ Virar Apresentador"
+		locker_host_btn.text = "Virar apresentador"
 		_style_button(locker_host_btn, Color("#1e1b4b"), Color("#312e81"), Color("#a78bfa"), Color("#ede9fe"), 11)
 
 
@@ -535,30 +539,40 @@ func _refresh_locker_host_btn() -> void:
 # CONSTRUÇÃO DA INTERFACE STEAM PC & BROADCAST DE TV
 # =============================================================================
 func _make_panel_style(bg: Color, border: Color, radius: int = 14, border_w: int = 2) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(border_w)
-	s.set_corner_radius_all(radius)
-	s.content_margin_left = 13
-	s.content_margin_right = 13
-	s.content_margin_top = 9
-	s.content_margin_bottom = 9
-	return s
+	# Mantém a assinatura antiga, mas normaliza para a identidade nova (um painel escuro, contorno discreto)
+	var b := bg
+	if bg.get_luminance() < 0.10:
+		b = Color(UiKit.PANEL, maxf(bg.a, 0.60))
+	return UiKit.box(b, clampi(radius, 8, 16), Color(border, 0.30), 1 if border_w > 0 else 0, Vector2(14, 10))
 
 
 func _style_button(btn: Button, bg: Color, hover: Color, border: Color, text_col: Color = Color.WHITE, font_sz: int = 14) -> void:
-	var n := _make_panel_style(bg, border, 11, 2)
-	var h := _make_panel_style(hover, border.lightened(0.25), 11, 2)
-	var d := _make_panel_style(Color(0.08, 0.12, 0.2, 0.5), Color(0.3, 0.35, 0.45, 0.3), 11, 1)
+	var primary := bg.get_luminance() > 0.24
+	var danger := bg.r > 0.5 and bg.g < 0.25 and bg.b < 0.35
+	var selected := border.r > 0.9 and border.g > 0.7 and not primary
+	var n: StyleBoxFlat
+	var h: StyleBoxFlat
+	var fg := UiKit.TEXT
+	if danger:
+		n = UiKit.box(Color("#d9304a"), 11, Color.TRANSPARENT, 0, Vector2(16, 9))
+		h = UiKit.box(Color("#f04a63"), 11, Color.TRANSPARENT, 0, Vector2(16, 9))
+	elif primary:
+		n = UiKit.box(UiKit.GOLD, 11, Color.TRANSPARENT, 0, Vector2(16, 9))
+		h = UiKit.box(UiKit.GOLD.lightened(0.28), 11, Color.TRANSPARENT, 0, Vector2(16, 9))
+		fg = UiKit.INK
+	else:
+		n = UiKit.box(Color(0.24, 0.48, 1.0, 0.22) if selected else Color(1, 1, 1, 0.06), 11, UiKit.GOLD if selected else UiKit.LINE, 2 if selected else 1, Vector2(14, 9))
+		h = UiKit.box(Color(1, 1, 1, 0.14), 11, UiKit.GOLD if selected else Color(1, 1, 1, 0.3), 2 if selected else 1, Vector2(14, 9))
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", h)
-	btn.add_theme_stylebox_override("disabled", d)
-	btn.add_theme_color_override("font_color", text_col)
-	btn.add_theme_color_override("font_hover_color", text_col)
-	btn.add_theme_color_override("font_disabled_color", Color(0.6, 0.65, 0.72, 0.45))
-	btn.add_theme_font_size_override("font_size", font_sz)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("disabled", UiKit.box(Color(1, 1, 1, 0.03), 11, Color(1, 1, 1, 0.05), 1, Vector2(14, 9)))
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(c, fg)
+	btn.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.25))
+	btn.add_theme_font_override("font", UiKit.font(700 if (primary or danger) else 600))
+	btn.add_theme_font_size_override("font_size", clampi(font_sz + 1, 13, 18))
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 
@@ -569,6 +583,7 @@ func _build_ui() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UiKit.theme()
 	hud_layer.add_child(root)
 
 	var main_vbox := VBoxContainer.new()
@@ -579,29 +594,29 @@ func _build_ui() -> void:
 
 	# 1. BARRA SUPERIOR DE TRANSMISSÃO
 	var top_bar := PanelContainer.new()
-	top_bar.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.05, 0.12, 0.88), Color(0.2, 0.4, 0.6, 0.35), 0, 1))
+	var tb_style := UiKit.box(Color(0.02, 0.03, 0.08, 0.62), 0, Color.TRANSPARENT, 0, Vector2(22, 7))
+	top_bar.add_theme_stylebox_override("panel", tb_style)
 	main_vbox.add_child(top_bar)
 
 	var top_hbox := HBoxContainer.new()
 	top_hbox.add_theme_constant_override("separation", 10)
 	top_bar.add_child(top_hbox)
 
-	var lbl_brand := Label.new()
-	lbl_brand.text = "★ SHOW DO BUIU 3D  v%s" % APP_VERSION
-	lbl_brand.add_theme_font_size_override("font_size", 17)
-	lbl_brand.add_theme_color_override("font_color", Color("#fef08a"))
-	top_hbox.add_child(lbl_brand)
+	UiKit.label(top_hbox, "SHOW DO", 16, UiKit.TEXT, 800, true)
+	UiKit.label(top_hbox, "BUIU", 16, UiKit.GOLD, 900, true)
+	UiKit.label(top_hbox, "v%s" % APP_VERSION, 12, UiKit.MUTED, 500)
 
 	lbl_season_badge = Label.new()
-	lbl_season_badge.text = "TEMPORADA • 2 MINIGAMES"
+	lbl_season_badge.text = ""
 	lbl_season_badge.add_theme_font_size_override("font_size", 12)
-	lbl_season_badge.add_theme_color_override("font_color", Color("#38bdf8"))
+	lbl_season_badge.add_theme_color_override("font_color", UiKit.TEXT)
 	top_hbox.add_child(lbl_season_badge)
 
 	lbl_bank = Label.new()
 	lbl_bank.text = "%d perguntas PT-BR" % questions.size()
 	lbl_bank.add_theme_font_size_override("font_size", 12)
 	lbl_bank.add_theme_color_override("font_color", Color("#86efac"))
+	lbl_bank.visible = false
 	top_hbox.add_child(lbl_bank)
 
 	var spacer := Control.new()
@@ -615,39 +630,39 @@ func _build_ui() -> void:
 	top_hbox.add_child(lbl_tts_status)
 
 	btn_mp_pill = Button.new()
-	btn_mp_pill.text = "🌐 SALA ONLINE"
+	btn_mp_pill.text = "SALA ONLINE"
 	btn_mp_pill.visible = false
 	_style_button(btn_mp_pill, Color("#0b2c20"), Color("#15803d"), Color("#4ade80"), Color("#bbf7d0"), 12)
 	btn_mp_pill.pressed.connect(_copy_mp_join_url)
 	top_hbox.add_child(btn_mp_pill)
 
 	btn_cam = Button.new()
-	btn_cam.text = "🎥 Câmera (V)"
+	btn_cam.text = "Câmera (V)"
 	_style_button(btn_cam, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_cam.pressed.connect(_on_cycle_camera)
 	top_hbox.add_child(btn_cam)
 
 	var btn_fs := Button.new()
-	btn_fs.text = "⛶ Tela Cheia (F11)"
+	btn_fs.text = "Tela Cheia (F11)"
 	_style_button(btn_fs, Color("#0f172a"), Color("#1e293b"), Color("#64748b"), Color.WHITE, 12)
 	btn_fs.pressed.connect(_toggle_fullscreen)
 	top_hbox.add_child(btn_fs)
 
 	btn_bgm = Button.new()
-	btn_bgm.text = "🎵 Trilha: ON" if narrator.bgm_enabled else "🎵 Trilha: OFF"
+	btn_bgm.text = "Trilha: ON" if narrator.bgm_enabled else "Trilha: OFF"
 	_style_button(btn_bgm, Color("#0f172a"), Color("#1e293b"), Color("#a78bfa"), Color.WHITE, 12)
 	btn_bgm.pressed.connect(_on_toggle_bgm)
 	top_hbox.add_child(btn_bgm)
 
 	btn_mute = Button.new()
-	btn_mute.text = "🔊 Som (M)"
+	btn_mute.text = "Som (M)"
 	_style_button(btn_mute, Color("#0f172a"), Color("#1e293b"), Color("#21c25e"), Color.WHITE, 12)
 	btn_mute.pressed.connect(_on_toggle_mute)
 	top_hbox.add_child(btn_mute)
 
 	var btn_menu := Button.new()
-	btn_menu.text = "🏠 Menu"
-	_style_button(btn_menu, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color.WHITE, 12)
+	btn_menu.text = "Menu"
+	_style_button(btn_menu, Color("#0f172a"), Color("#1e293b"), Color("#64748b"), Color.WHITE, 12)
 	btn_menu.pressed.connect(_show_title_screen)
 	top_hbox.add_child(btn_menu)
 
@@ -658,7 +673,7 @@ func _build_ui() -> void:
 	main_vbox.add_child(intro_row)
 
 	btn_skip_intro_live = Button.new()
-	btn_skip_intro_live.text = "⏭ Pular abertura e iniciar Minigame 1"
+	btn_skip_intro_live.text = "Pular abertura e iniciar Minigame 1"
 	btn_skip_intro_live.visible = false
 	_style_button(btn_skip_intro_live, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color("#fef08a"), 14)
 	btn_skip_intro_live.pressed.connect(func():
@@ -684,7 +699,7 @@ func _build_ui() -> void:
 
 	subtitle_panel = PanelContainer.new()
 	subtitle_panel.visible = false
-	subtitle_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.05, 0.13, 0.92), Color("#21c25e"), 12, 2))
+	subtitle_panel.add_theme_stylebox_override("panel", UiKit.box(Color(0.02, 0.03, 0.08, 0.88), 14, UiKit.LINE, 1, Vector2(18, 10)))
 	bottom_vbox.add_child(subtitle_panel)
 
 	var sub_hbox := HBoxContainer.new()
@@ -705,14 +720,14 @@ func _build_ui() -> void:
 	sub_hbox.add_child(lbl_subtitle)
 
 	btn_skip_speech = Button.new()
-	btn_skip_speech.text = "⏭ Pular Fala"
+	btn_skip_speech.text = "Pular Fala"
 	btn_skip_speech.visible = false
 	_style_button(btn_skip_speech, Color("#1e293b"), Color("#334155"), Color("#64748b"), Color("#e2e8f0"), 12)
 	btn_skip_speech.pressed.connect(func(): narrator.stop_speech())
 	sub_hbox.add_child(btn_skip_speech)
 
 	btn_advance = Button.new()
-	btn_advance.text = "Continuar ▶ (Espaço)"
+	btn_advance.text = "Continuar (Espaço)"
 	btn_advance.visible = false
 	_style_button(btn_advance, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 14)
 	btn_advance.pressed.connect(_trigger_manual_advance)
@@ -731,17 +746,18 @@ func _build_ui() -> void:
 	# 5. MODAL CENTRAL
 	modal_backdrop = ColorRect.new()
 	modal_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	modal_backdrop.color = Color(0.01, 0.03, 0.08, 0.72)
+	modal_backdrop.color = Color(0.005, 0.01, 0.03, 0.66)
 	modal_backdrop.visible = false
 	root.add_child(modal_backdrop)
 
 	var center_mod := CenterContainer.new()
+	modal_center = center_mod
 	center_mod.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	modal_backdrop.add_child(center_mod)
 
 	modal_card = PanelContainer.new()
-	modal_card.custom_minimum_size = Vector2(680, 0)
-	modal_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.08, 0.18, 0.97), Color("#facc15"), 18, 3))
+	modal_card.custom_minimum_size = Vector2(740, 0)
+	modal_card.add_theme_stylebox_override("panel", UiKit.box(Color(0.035, 0.052, 0.125, 0.985), 20, Color(1.0, 0.78, 0.24, 0.45), 1, Vector2(34, 28)))
 	center_mod.add_child(modal_card)
 
 	modal_box = VBoxContainer.new()
@@ -760,148 +776,99 @@ func _build_title_screen(parent: Control) -> void:
 	title_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(title_screen)
 
-	var layout := HBoxContainer.new()
-	layout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_screen.add_child(layout)
-
-	var left_margin := MarginContainer.new()
-	left_margin.add_theme_constant_override("margin_left", 36)
-	left_margin.add_theme_constant_override("margin_top", 24)
-	left_margin.add_theme_constant_override("margin_bottom", 16)
-	layout.add_child(left_margin)
-
-	var menu_card := PanelContainer.new()
-	menu_card.custom_minimum_size = Vector2(460, 0)
-	menu_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	menu_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.15, 0.90), Color("#facc15"), 20, 3))
-	left_margin.add_child(menu_card)
+	var shade := UiKit.gradient(Color(0.01, 0.015, 0.05, 0.94), Color(0.01, 0.015, 0.05, 0.0))
+	shade.anchor_right = 0.52
+	shade.anchor_bottom = 1.0
+	shade.offset_top = -14
+	shade.offset_bottom = 80
+	title_screen.add_child(shade)
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	menu_card.add_child(col)
+	col.anchor_bottom = 1.0
+	col.offset_left = 72
+	col.offset_right = 540
+	col.offset_bottom = -34
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 9)
+	title_screen.add_child(col)
 
-	var badge := Label.new()
-	badge.text = "★ EDIÇÃO STEAM PC  •  PARTY SHOW 3D ★"
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_theme_font_size_override("font_size", 12)
-	badge.add_theme_color_override("font_color", Color("#4ade80"))
-	col.add_child(badge)
-
-	var logo := Label.new()
-	logo.text = "SHOW DO BUIU"
-	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	logo.add_theme_font_size_override("font_size", 42)
-	logo.add_theme_color_override("font_color", Color("#fef08a"))
-	logo.add_theme_color_override("font_shadow_color", Color(0.0, 0.45, 0.2, 0.9))
-	logo.add_theme_constant_override("shadow_offset_y", 4)
+	var logo := VBoxContainer.new()
+	logo.add_theme_constant_override("separation", -34)
 	col.add_child(logo)
+	UiKit.label(logo, "SHOW DO", 46, UiKit.TEXT, 800, true)
+	var big := UiKit.label(logo, "BUIU", 148, UiKit.GOLD, 900, true)
+	big.add_theme_color_override("font_shadow_color", Color(1.0, 0.55, 0.05, 0.35))
+	big.add_theme_constant_override("shadow_offset_y", 6)
+	big.add_theme_constant_override("shadow_outline_size", 14)
+	UiKit.label(col, "Sete amigos, um milhão na mesa. Quem sai mais rico?", 16, UiKit.MUTED, 500)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 12
+	col.add_child(gap)
 
-	var tagline := Label.new()
-	tagline.text = "7 Amigos • Show do Milhão + Duelo X1 • Quem tiver mais R$ vence!"
-	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tagline.add_theme_font_size_override("font_size", 13)
-	tagline.add_theme_color_override("font_color", Color("#cbd5e1"))
-	col.add_child(tagline)
-
-	var roster_lbl := Label.new()
-	roster_lbl.text = "Turma: Buiu • Windust • Essency • Juju • Nynxy • Remix • Fainho"
-	roster_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	roster_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	roster_lbl.add_theme_font_size_override("font_size", 12)
-	roster_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
-	col.add_child(roster_lbl)
-
-	var host_pick_row := HBoxContainer.new()
-	host_pick_row.add_theme_constant_override("separation", 8)
-	col.add_child(host_pick_row)
-
-	var hl := Label.new()
-	hl.text = "★ Apresentador:"
-	hl.add_theme_font_size_override("font_size", 12)
-	hl.add_theme_color_override("font_color", Color("#fef08a"))
-	host_pick_row.add_child(hl)
-
-	title_host_opt = OptionButton.new()
-	title_host_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for j in range(players.size()):
-		title_host_opt.add_item("★ %s (usa a própria skin!)" % str(players[j]["name"]))
-	title_host_opt.selected = clampi(host_player_idx, 0, max(0, players.size() - 1))
-	title_host_opt.item_selected.connect(func(idx: int):
-		_set_host_player(idx, true)
-		chars.trigger_host_gesture("two_hand_wave", 2.0)
-		narrator.play_sfx("equip_skin")
-		_show_money_toast("★ %s é o(a) Apresentador(a) com a própria skin!" % _get_host_name(), Color("#facc15"))
-	)
-	host_pick_row.add_child(title_host_opt)
-
-	var btn_mp := Button.new()
-	btn_mp.text = "🌐 MULTIPLAYER ONLINE (LINK PARA AMIGOS)"
-	btn_mp.custom_minimum_size = Vector2(0, 48)
-	_style_button(btn_mp, Color("#4c1d95"), Color("#6d28d9"), Color("#facc15"), Color("#fef08a"), 15)
+	var btn_season := UiKit.menu_item("Jogar temporada", "Show do Milhão + Duelo X1 no mesmo PC", true)
+	btn_season.pressed.connect(func(): _start_season(false))
+	col.add_child(btn_season)
+	var btn_mp := UiKit.menu_item("Jogar online", "Abre uma sala com link para a galera")
 	btn_mp.pressed.connect(_open_multiplayer_lobby)
 	col.add_child(btn_mp)
 
-	var btn_season := Button.new()
-	btn_season.text = "🏆 TEMPORADA LOCAL (1 PC • 2 MINIGAMES)"
-	btn_season.custom_minimum_size = Vector2(0, 46)
-	_style_button(btn_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
-	btn_season.pressed.connect(func(): _start_season(false))
-	col.add_child(btn_season)
+	var duo := HBoxContainer.new()
+	duo.add_theme_constant_override("separation", 9)
+	col.add_child(duo)
+	for spec in [["Show do Milhão", 1], ["Duelo X1", 2]]:
+		var b := UiKit.menu_item(str(spec[0]), "")
+		b.custom_minimum_size.x = 0
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var num: int = spec[1]
+		b.pressed.connect(func(): _start_single_minigame(num))
+		duo.add_child(b)
 
-	var btn_quick := Button.new()
-	btn_quick.text = "⚡ Temporada Direta (Pular Abertura)"
-	btn_quick.custom_minimum_size = Vector2(0, 40)
-	_style_button(btn_quick, Color("#123154"), Color("#1b4778"), Color("#38bdf8"), Color.WHITE, 14)
-	btn_quick.pressed.connect(func(): _start_season(true))
-	col.add_child(btn_quick)
-
-	var mg_lbl := Label.new()
-	mg_lbl.text = "OU ESCOLHA UM MINIGAME AVULSO:"
-	mg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mg_lbl.add_theme_font_size_override("font_size", 11)
-	mg_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
-	col.add_child(mg_lbl)
-
-	var mg_grid := GridContainer.new()
-	mg_grid.columns = 2
-	mg_grid.add_theme_constant_override("h_separation", 8)
-	mg_grid.add_theme_constant_override("v_separation", 6)
-	col.add_child(mg_grid)
-
-	var b1 := Button.new()
-	b1.text = "💰 #1 Show do Milhão"
-	b1.custom_minimum_size = Vector2(0, 44)
-	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 13)
-	b1.pressed.connect(func(): _start_single_minigame(1))
-	mg_grid.add_child(b1)
-
-	var b2 := Button.new()
-	b2.text = "⚔️ #2 Duelo X1 (10v10)"
-	b2.custom_minimum_size = Vector2(0, 44)
-	b2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(b2, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 13)
-	b2.pressed.connect(func(): _start_single_minigame(2))
-	mg_grid.add_child(b2)
-
-	var foot_row := HBoxContainer.new()
-	foot_row.add_theme_constant_override("separation", 8)
-	col.add_child(foot_row)
-
-	var btn_cfg := Button.new()
-	btn_cfg.text = "🎭 Vestiário, Skins & Estúdio"
-	btn_cfg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_cfg, Color("#241242"), Color("#3b1d6b"), Color("#facc15"), Color("#fef08a"), 13)
+	var btn_cfg := UiKit.menu_item("Vestiário e ajustes", "")
 	btn_cfg.pressed.connect(_open_lobby_editor)
-	foot_row.add_child(btn_cfg)
+	col.add_child(btn_cfg)
 
-	var btn_quit := Button.new()
-	btn_quit.text = "🚪 Sair"
-	_style_button(btn_quit, Color("#2a0f18"), Color("#451a28"), Color("#f87171"), Color("#fecaca"), 13)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 9)
+	col.add_child(foot)
+	var btn_quick := UiKit.menu_item("Sem abertura", "")
+	btn_quick.tooltip_text = "Começa a temporada direto na primeira pergunta"
+	btn_quick.custom_minimum_size.x = 0
+	btn_quick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_quick.pressed.connect(func(): _start_season(true))
+	foot.add_child(btn_quick)
+	var btn_quit := UiKit.menu_item("Sair", "")
+	btn_quit.custom_minimum_size.x = 120
 	btn_quit.pressed.connect(func(): get_tree().quit())
-	foot_row.add_child(btn_quit)
+	foot.add_child(btn_quit)
+
+	# Quem apresenta (canto inferior direito)
+	var host_card := PanelContainer.new()
+	host_card.anchor_left = 1.0
+	host_card.anchor_right = 1.0
+	host_card.anchor_top = 1.0
+	host_card.anchor_bottom = 1.0
+	host_card.offset_left = -396
+	host_card.offset_right = -36
+	host_card.offset_top = -98
+	host_card.offset_bottom = -30
+	host_card.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 14))
+	title_screen.add_child(host_card)
+	var hr := HBoxContainer.new()
+	hr.add_theme_constant_override("separation", 12)
+	host_card.add_child(hr)
+	UiKit.label(hr, "Apresentador", 14, UiKit.MUTED, 600)
+	title_host_opt = OptionButton.new()
+	title_host_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for j in range(players.size()):
+		title_host_opt.add_item(str(players[j]["name"]))
+	title_host_opt.selected = clampi(host_player_idx, 0, max(0, players.size() - 1))
+	title_host_opt.item_selected.connect(func(idx: int):
+		_set_host_player(idx, true)
+		chars.enter_title_lineup()
+		chars.trigger_host_gesture("two_hand_wave", 2.0)
+		narrator.play_sfx("equip_skin")
+	)
+	hr.add_child(title_host_opt)
 
 
 func _show_title_screen() -> void:
@@ -917,8 +884,10 @@ func _show_title_screen() -> void:
 	chars.exit_locker_preview()
 	chars.reset_all_to_vip()
 	stage.set_mood("studio")
+	if not mp_enabled:
+		chars.enter_title_lineup()
 	cam_director.set_preset("title_orbit")
-	stage.led_wall.show_title("SHOW DO BUIU", "SHOW DO MILHÃO + DUELO X1 • 7 AMIGOS!", Color("#21c25e"))
+	stage.led_wall.show_title("SHOW DO BUIU", "VALENDO R$ 1.000.000", UiKit.GOLD)
 	game_hud.visible = false
 	if lobby_root != null:
 		lobby_root.visible = false
@@ -928,7 +897,7 @@ func _show_title_screen() -> void:
 	btn_skip_intro_live.visible = false
 	subtitle_panel.visible = false
 	title_screen.visible = true
-	lbl_season_badge.text = ("SALA %s • %d ONLINE" % [jackbox.room_code, _get_connected_human_count()]) if mp_enabled else "MENU PRINCIPAL • 7 AMIGOS"
+	lbl_season_badge.text = ("SALA %s • %d ONLINE" % [jackbox.room_code, _get_connected_human_count()]) if mp_enabled else ""
 	phase = "title"
 	_sync_mp_seat_visibility()
 	_update_leader_crown()
@@ -939,12 +908,14 @@ func _open_lobby_editor() -> void:
 	narrator.play_sfx("whoosh")
 	title_screen.visible = false
 	game_hud.visible = false
+	_close_modal()
 	lobby_root.visible = true
 	lobby_panel.visible = true
 	phase = "lobby"
+	chars.reset_all_to_vip()
 	stage.set_mood("locker")
 	cam_director.set_preset("locker_showcase")
-	lbl_season_badge.text = "VESTIÁRIO 3D • SKINS & ESTÚDIO"
+	lbl_season_badge.text = ""
 	_select_locker_player(clampi(locker_selected_idx, 0, players.size() - 1))
 
 
@@ -975,9 +946,9 @@ func _build_lobby_panel(parent: Control) -> void:
 
 	lobby_panel = PanelContainer.new()
 	lobby_panel.visible = false
-	lobby_panel.custom_minimum_size = Vector2(535, 0)
+	lobby_panel.custom_minimum_size = Vector2(560, 0)
 	lobby_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lobby_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.15, 0.93), Color("#facc15"), 18, 2))
+	lobby_panel.add_theme_stylebox_override("panel", UiKit.box(Color(0.025, 0.038, 0.095, 0.93), 20, UiKit.LINE, 1, Vector2(22, 20)))
 	left_margin.add_child(lobby_panel)
 
 	var col := VBoxContainer.new()
@@ -990,17 +961,18 @@ func _build_lobby_panel(parent: Control) -> void:
 	col.add_child(head)
 
 	var title := Label.new()
-	title.text = "🎭 VESTIÁRIO 3D & SKINS"
+	title.text = "Vestiário"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color("#fef08a"))
+	title.add_theme_font_override("font", UiKit.font(800))
+	title.add_theme_font_size_override("font_size", 28)
 	head.add_child(title)
 
 	var coin_pill := PanelContainer.new()
 	coin_pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.18, 0.13, 0.02, 0.95), Color("#facc15"), 10, 1))
+	coin_pill.visible = false
 	head.add_child(coin_pill)
 	var coin_lbl := Label.new()
-	coin_lbl.text = "🪙 LOJA BETA: TUDO LIBERADO"
+	coin_lbl.text = "LOJA BETA: TUDO LIBERADO"
 	coin_lbl.add_theme_font_size_override("font_size", 11)
 	coin_lbl.add_theme_color_override("font_color", Color("#fde047"))
 	coin_pill.add_child(coin_lbl)
@@ -1012,7 +984,7 @@ func _build_lobby_panel(parent: Control) -> void:
 
 	# Cartão de Identidade do Jogador Selecionado (Retrato Oficial + Nome + Humano/Bot + Bio de Anúncio)
 	var id_card := PanelContainer.new()
-	id_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.10, 0.22, 0.92), Color("#38bdf8"), 12, 1))
+	id_card.add_theme_stylebox_override("panel", UiKit.box(Color(1, 1, 1, 0.035), 14, UiKit.LINE, 1, Vector2(14, 12)))
 	col.add_child(id_card)
 
 	var id_wrap := HBoxContainer.new()
@@ -1057,29 +1029,29 @@ func _build_lobby_panel(parent: Control) -> void:
 	id_row.add_child(locker_name_edit)
 
 	locker_bot_btn = Button.new()
-	locker_bot_btn.text = "🧑 Humano"
+	locker_bot_btn.text = "Humano"
 	_style_button(locker_bot_btn, Color("#0f2847"), Color("#183d6b"), Color("#38bdf8"), Color.WHITE, 11)
 	locker_bot_btn.pressed.connect(func():
 		var idx := locker_selected_idx
 		players[idx]["is_bot"] = not bool(players[idx]["is_bot"])
-		locker_bot_btn.text = "🤖 Bot IA" if bool(players[idx]["is_bot"]) else "🧑 Humano"
+		locker_bot_btn.text = "Bot IA" if bool(players[idx]["is_bot"]) else "Humano"
 		narrator.play_sfx("ui_click")
 		_save_settings()
 	)
 	id_row.add_child(locker_bot_btn)
 
 	locker_host_btn = Button.new()
-	locker_host_btn.text = "★ Virar Apresentador"
+	locker_host_btn.text = "Virar apresentador"
 	_style_button(locker_host_btn, Color("#1e1b4b"), Color("#312e81"), Color("#a78bfa"), Color("#ede9fe"), 11)
 	locker_host_btn.pressed.connect(func():
 		var idx := locker_selected_idx
 		if _is_player_host(idx):
-			_show_money_toast("★ %s já é o(a) Apresentador(a)! Selecione outro amigo para passar o microfone." % players[idx]["name"], Color("#facc15"))
+			_show_money_toast("%s já é o(a) Apresentador(a)! Selecione outro amigo para passar o microfone." % players[idx]["name"], Color("#facc15"))
 			return
 		_set_host_player(idx, true)
 		chars.trigger_host_gesture("two_hand_wave", 1.8)
 		narrator.play_sfx("equip_skin")
-		_show_money_toast("★ %s assumiu como Apresentador(a) usando a própria skin!" % players[idx]["name"], Color("#facc15"))
+		_show_money_toast("%s assumiu como Apresentador(a) usando a própria skin!" % players[idx]["name"], Color("#facc15"))
 	)
 	id_row.add_child(locker_host_btn)
 
@@ -1148,7 +1120,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	foot.add_child(btn_back)
 
 	var btn_start := Button.new()
-	btn_start.text = "🏆 INICIAR TEMPORADA (2 MINIGAMES)"
+	btn_start.text = "Começar temporada"
 	btn_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_start.custom_minimum_size = Vector2(0, 42)
 	_style_button(btn_start, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 14)
@@ -1190,7 +1162,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	tt_col.add_child(tt_row)
 
 	var btn_rot_l := Button.new()
-	btn_rot_l.text = "⟲ Girar Esq."
+	btn_rot_l.text = "Girar para a esquerda"
 	_style_button(btn_rot_l, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_rot_l.pressed.connect(func():
 		chars.rotate_locker_preview(-0.55)
@@ -1199,7 +1171,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	tt_row.add_child(btn_rot_l)
 
 	var btn_emote := Button.new()
-	btn_emote.text = "🕺 Testar Emote"
+	btn_emote.text = "Ver comemoração"
 	_style_button(btn_emote, Color("#3b1d6b"), Color("#582c9e"), Color("#c084fc"), Color("#faf5ff"), 12)
 	btn_emote.pressed.connect(func():
 		var emo := str(players[locker_selected_idx].get("emote_id", "victory"))
@@ -1209,7 +1181,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	tt_row.add_child(btn_emote)
 
 	var btn_rot_r := Button.new()
-	btn_rot_r.text = "⟳ Girar Dir."
+	btn_rot_r.text = "Girar para a direita"
 	_style_button(btn_rot_r, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_rot_r.pressed.connect(func():
 		chars.rotate_locker_preview(0.55)
@@ -1220,7 +1192,7 @@ func _build_lobby_panel(parent: Control) -> void:
 
 func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	var lbl_h := Label.new()
-	lbl_h.text = "★ APRESENTADOR 3D DO PALCO (USA A SKIN EXATA DO AMIGO ESCOLHIDO):"
+	lbl_h.text = "APRESENTADOR 3D DO PALCO (USA A SKIN EXATA DO AMIGO ESCOLHIDO):"
 	lbl_h.add_theme_font_size_override("font_size", 12)
 	lbl_h.add_theme_color_override("font_color", Color("#fef08a"))
 	parent.add_child(lbl_h)
@@ -1228,7 +1200,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	opt_host = OptionButton.new()
 	opt_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for j in range(players.size()):
-		opt_host.add_item("★ %s (Apresenta com a própria skin • os outros jogam)" % str(players[j]["name"]))
+		opt_host.add_item("%s (Apresenta com a própria skin • os outros jogam)" % str(players[j]["name"]))
 	_refresh_host_dropdown_selection()
 	opt_host.item_selected.connect(func(idx: int):
 		_set_host_player(idx, true)
@@ -1238,7 +1210,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	parent.add_child(opt_host)
 
 	chk_host_picks = CheckBox.new()
-	chk_host_picks.text = "🎯 Apresentador escolhe as perguntas antes de cada rodada (Modo Host)"
+	chk_host_picks.text = "Apresentador escolhe as perguntas antes de cada rodada (Modo Host)"
 	chk_host_picks.button_pressed = host_picks_questions
 	chk_host_picks.add_theme_font_size_override("font_size", 12)
 	chk_host_picks.add_theme_color_override("font_color", Color("#86efac"))
@@ -1250,7 +1222,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	parent.add_child(chk_host_picks)
 
 	var lbl_v := Label.new()
-	lbl_v.text = "🔊 VOZ NEURAL HD PT-BR (96KBPS):"
+	lbl_v.text = "VOZ NEURAL HD PT-BR (96KBPS):"
 	lbl_v.add_theme_font_size_override("font_size", 12)
 	lbl_v.add_theme_color_override("font_color", Color("#38bdf8"))
 	parent.add_child(lbl_v)
@@ -1274,7 +1246,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	v_row.add_child(opt_voice)
 
 	btn_test_voice = Button.new()
-	btn_test_voice.text = "★ Testar"
+	btn_test_voice.text = "Testar"
 	_style_button(btn_test_voice, Color("#133054"), Color("#1e497a"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_test_voice.pressed.connect(_on_test_voice)
 	v_row.add_child(btn_test_voice)
@@ -1318,14 +1290,14 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	parent.add_child(util_row)
 
 	var btn_shuffle := Button.new()
-	btn_shuffle.text = "🎲 Sortear Ordem da Turma"
+	btn_shuffle.text = "Sortear Ordem da Turma"
 	btn_shuffle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(btn_shuffle, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
 	btn_shuffle.pressed.connect(_on_shuffle_players)
 	util_row.add_child(btn_shuffle)
 
 	var btn_reset_names := Button.new()
-	btn_reset_names.text = "↺ Restaurar Turma Oficial"
+	btn_reset_names.text = "Restaurar Turma Oficial"
 	btn_reset_names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(btn_reset_names, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
 	btn_reset_names.pressed.connect(func():
@@ -1351,7 +1323,7 @@ func _select_locker_player(idx: int) -> void:
 	chars.enter_locker_preview(locker_selected_idx)
 	stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
 	if locker_portrait_rect != null:
-		var ppath := GameConfig.get_portrait_for_name(str(p["name"]))
+		var ppath := GameConfig.get_portrait_path_for_avatar(str(p["avatar_id"]))
 		if not ppath.is_empty() and ResourceLoader.exists(ppath):
 			locker_portrait_rect.texture = load(ppath) as Texture2D
 			locker_portrait_rect.visible = true
@@ -1364,7 +1336,7 @@ func _select_locker_player(idx: int) -> void:
 		locker_bio_edit.text = bio
 		locker_bio_edit.tooltip_text = bio
 	if locker_bot_btn != null:
-		locker_bot_btn.text = "🤖 Bot IA" if bool(p["is_bot"]) else "🧑 Humano"
+		locker_bot_btn.text = "Bot IA" if bool(p["is_bot"]) else "Humano"
 	_refresh_locker_host_btn()
 	_sync_all_vip_plaques(locker_selected_idx)
 	_refresh_locker_player_tabs()
@@ -1384,7 +1356,6 @@ func _update_locker_led_banner() -> void:
 	if locker_selected_idx < 0 or locker_selected_idx >= players.size():
 		return
 	var p: Dictionary = players[locker_selected_idx]
-	var bio := _get_player_bio(p)
 	var hat_name := "Sem Chapéu"
 	for h in GameConfig.HATS_CATALOG:
 		if h["id"] == str(p.get("hat_id", "none")):
@@ -1396,8 +1367,8 @@ func _update_locker_led_banner() -> void:
 			aura_name = str(a["name"])
 			break
 	if locker_summary_lbl != null:
-		locker_summary_lbl.text = "%s  •  %s  •  %s  |  🖱️ Arraste para girar 360°" % [str(p["name"]).to_upper(), hat_name, aura_name]
-	stage.led_wall.show_title("VESTIÁRIO • %s" % str(p["name"]).to_upper(), bio if not bio.is_empty() else "PERSONALIZE SKIN, CHAPÉU, AURA E EMOTE!", p["color"])
+		locker_summary_lbl.text = "%s  •  %s  •  %s  •  Arraste para girar" % [str(p["name"]).to_upper(), hat_name, aura_name]
+	stage.led_wall.show_blank(p["color"])
 
 
 func _refresh_locker_player_tabs() -> void:
@@ -1405,18 +1376,28 @@ func _refresh_locker_player_tabs() -> void:
 		return
 	for c in locker_player_tabs.get_children():
 		c.queue_free()
+	locker_player_tabs.add_theme_constant_override("separation", 8)
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
 		var is_sel := (i == locker_selected_idx)
-		var is_host := _is_player_host(i)
 		var btn := Button.new()
-		btn.text = ("★ " + str(p["name"])) if is_host else str(p["name"])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.clip_text = true
-		var pcol: Color = p["color"]
-		var bg := Color("#78350f") if is_host and not is_sel else (pcol.darkened(0.45) if is_sel else Color(0.06, 0.10, 0.20, 0.90))
-		var border := Color("#facc15") if (is_sel or is_host) else pcol.darkened(0.25)
-		_style_button(btn, bg, pcol.darkened(0.30), border, Color("#fef08a") if (is_sel or is_host) else Color("#e2e8f0"), 11)
+		btn.custom_minimum_size = Vector2(0, 92)
+		btn.tooltip_text = str(p["name"])
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for st in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		var v := VBoxContainer.new()
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		v.add_theme_constant_override("separation", 4)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(v)
+		var ph := UiKit.portrait(GameConfig.get_portrait_for_avatar(str(p["avatar_id"])), Vector2(0, 68), 12, UiKit.GOLD if is_sel else Color(1, 1, 1, 0.10), 3 if is_sel else 1)
+		ph.modulate = Color.WHITE if is_sel else Color(0.72, 0.76, 0.9)
+		v.add_child(ph)
+		var nl := UiKit.label(v, str(p["name"]), 12, UiKit.GOLD if _is_player_host(i) else (UiKit.TEXT if is_sel else UiKit.MUTED), 700 if is_sel else 600)
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nl.clip_text = true
 		var cap := i
 		btn.pressed.connect(func():
 			narrator.play_sfx("ui_click")
@@ -1431,11 +1412,11 @@ func _refresh_locker_subtabs() -> void:
 	for c in locker_subtabs_row.get_children():
 		c.queue_free()
 	var tabs := [
-		{"id": "avatar", "label": "👤 Boneco"},
-		{"id": "hat", "label": "🎩 Chapéus"},
-		{"id": "aura", "label": "✨ Auras"},
-		{"id": "style", "label": "🎨 Cor/Emote"},
-		{"id": "studio", "label": "⚙️ Estúdio"},
+		{"id": "avatar", "label": "Boneco"},
+		{"id": "hat", "label": "Chapéu"},
+		{"id": "aura", "label": "Aura"},
+		{"id": "style", "label": "Cor e emote"},
+		{"id": "studio", "label": "Ajustes"},
 	]
 	for t in tabs:
 		var is_sel := (str(t["id"]) == locker_active_tab)
@@ -1455,17 +1436,22 @@ func _refresh_locker_subtabs() -> void:
 		locker_subtabs_row.add_child(b)
 
 
-func _make_skin_card_button(icon: String, item_name: String, rarity: String, price_coins: int, is_equipped: bool) -> Button:
-	var rcol := GameConfig.get_rarity_color(rarity)
+func _make_skin_card_button(_icon: String, item_name: String, rarity: String, _price_coins: int, is_equipped: bool) -> Button:
+	var rcol := UiKit.GOLD if rarity in ["LENDÁRIO", "PRINCIPAL"] else GameConfig.get_rarity_color(rarity)
 	var b := Button.new()
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(0, 58)
-	var status_line := "✓ EQUIPADO" if is_equipped else ("GRÁTIS" if price_coins <= 0 else "🪙 %d (Beta Grátis)" % price_coins)
-	b.text = "%s %s\n[%s] • %s" % [icon, item_name, rarity, status_line]
-	var bg := Color("#0b3b28") if is_equipped else Color(0.05, 0.09, 0.19, 0.94)
-	var hover := Color("#115e3e") if is_equipped else rcol.darkened(0.65)
-	var border := Color("#4ade80") if is_equipped else rcol
-	_style_button(b, bg, hover, border, Color("#dcfce7") if is_equipped else Color.WHITE, 12)
+	b.custom_minimum_size = Vector2(0, 64)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_style_button(b, Color("#0f172a"), Color("#1e293b"), Color("#facc15") if is_equipped else Color("#334155"), Color.WHITE, 14)
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 18
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	UiKit.label(v, item_name, 16, UiKit.TEXT, 700)
+	UiKit.label(v, "Em uso" if is_equipped else rarity.capitalize(), 13, UiKit.GREEN if is_equipped else rcol, 600)
 	return b
 
 
@@ -1490,13 +1476,23 @@ func _refresh_locker_content() -> void:
 			grid.add_theme_constant_override("h_separation", 6)
 			grid.add_theme_constant_override("v_separation", 6)
 			locker_content_box.add_child(grid)
+			grid.columns = 4
 			for av in GameConfig.AVATAR_CATALOG:
 				var av_id := str(av["id"])
 				var eq := (str(p["avatar_id"]) == av_id)
-				var is_custom := bool(av.get("custom", false))
-				var rarity := str(av.get("rarity", "RARO"))
-				var icon := "⭐" if is_custom else "🧸"
-				var b := _make_skin_card_button(icon, str(av["label"]), rarity, 0, eq)
+				var b := Button.new()
+				b.custom_minimum_size = Vector2(122, 172)
+				b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				for st in ["normal", "hover", "pressed", "focus"]:
+					b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+				var bv := VBoxContainer.new()
+				bv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+				bv.add_theme_constant_override("separation", 5)
+				bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				b.add_child(bv)
+				bv.add_child(UiKit.portrait(GameConfig.get_portrait_for_avatar(av_id), Vector2(0, 144), 14, UiKit.GOLD if eq else Color(1, 1, 1, 0.12), 3 if eq else 1))
+				var bl2 := UiKit.label(bv, str(av["label"]).replace(" (Motorizada)", ""), 14, UiKit.GOLD if eq else UiKit.TEXT, 700)
+				bl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				b.pressed.connect(func():
 					players[locker_selected_idx]["avatar_id"] = av_id
 					chars.swap_contestant_avatar(
@@ -1567,7 +1563,7 @@ func _refresh_locker_content() -> void:
 
 		"style":
 			var c_lbl := Label.new()
-			c_lbl.text = "🎨 COR NEON DA CADEIRA VIP & PLACAR:"
+			c_lbl.text = "COR NEON DA CADEIRA VIP & PLACAR:"
 			c_lbl.add_theme_font_size_override("font_size", 12)
 			c_lbl.add_theme_color_override("font_color", Color("#fef08a"))
 			locker_content_box.add_child(c_lbl)
@@ -1582,7 +1578,7 @@ func _refresh_locker_content() -> void:
 				var col_val: Color = ct["color"]
 				var is_eq := (col_val.to_html(false) == cur_hex)
 				var cb := Button.new()
-				cb.text = ("✓ " if is_eq else "") + str(ct["name"])
+				cb.text = ("" if is_eq else "") + str(ct["name"])
 				cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				_style_button(cb, col_val.darkened(0.55), col_val.darkened(0.35), Color("#fef08a") if is_eq else col_val, Color.WHITE, 11)
 				cb.pressed.connect(func():
@@ -1597,7 +1593,7 @@ func _refresh_locker_content() -> void:
 				c_grid.add_child(cb)
 
 			var e_lbl := Label.new()
-			e_lbl.text = "🕺 EMOTE DE VITÓRIA (TOCA AO GANHAR!):"
+			e_lbl.text = "EMOTE DE VITÓRIA (TOCA AO GANHAR!):"
 			e_lbl.add_theme_font_size_override("font_size", 12)
 			e_lbl.add_theme_color_override("font_color", Color("#c084fc"))
 			locker_content_box.add_child(e_lbl)
@@ -1633,348 +1629,201 @@ func _on_shuffle_players() -> void:
 
 
 func _build_game_hud(parent: Control) -> void:
+	## Transmissão de TV: o participante ocupa a tela e a pergunta entra no terço de baixo
 	game_hud = Control.new()
 	game_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	game_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	game_hud.visible = false
 	parent.add_child(game_hud)
 
-	# =========================================================================
-	# METADE ESQUERDA (47% DA TELA): PAINEL TV SHOW DO MILHÃO / PICPAY
-	# =========================================================================
-	var left_bg := PanelContainer.new()
-	left_bg.anchor_left = 0.0
-	left_bg.anchor_right = 0.47
-	left_bg.anchor_top = 0.0
-	left_bg.anchor_bottom = 1.0
-	left_bg.offset_left = 0.0
-	left_bg.offset_right = 0.0
-	left_bg.offset_top = 0.0
-	left_bg.offset_bottom = 0.0
-	var bg_st := StyleBoxFlat.new()
-	bg_st.bg_color = Color(0.03, 0.09, 0.06, 0.90)
-	bg_st.border_color = Color("#16a34a")
-	bg_st.border_width_right = 3
-	bg_st.content_margin_left = 20
-	bg_st.content_margin_right = 20
-	bg_st.content_margin_top = 12
-	bg_st.content_margin_bottom = 12
-	left_bg.add_theme_stylebox_override("panel", bg_st)
-	game_hud.add_child(left_bg)
+	var shade := UiKit.gradient(Color(0.01, 0.015, 0.05, 0.0), Color(0.01, 0.015, 0.05, 0.92), false)
+	shade.anchor_top = 0.42
+	shade.anchor_right = 1.0
+	shade.anchor_bottom = 1.0
+	shade.offset_bottom = 130
+	game_hud.add_child(shade)
 
-	var qcol := VBoxContainer.new()
-	qcol.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	qcol.alignment = BoxContainer.ALIGNMENT_CENTER
-	qcol.add_theme_constant_override("separation", 10)
-	left_bg.add_child(qcol)
-
-	# --- Cabeçalho Logo TV SHOW DO BUIU + Categoria / Dificuldade / Ler ---
-	var brand_row := HBoxContainer.new()
-	brand_row.add_theme_constant_override("separation", 10)
-	qcol.add_child(brand_row)
-
-	var logo_pill := PanelContainer.new()
-	logo_pill.add_theme_stylebox_override("panel", _make_panel_style(Color("#064e3b"), Color("#4ade80"), 10, 2))
-	brand_row.add_child(logo_pill)
-
-	var logo_lbl := Label.new()
-	logo_lbl.text = " ★ SHOW DO BUIU "
-	logo_lbl.add_theme_font_size_override("font_size", 17)
-	logo_lbl.add_theme_color_override("font_color", Color("#fef08a"))
-	logo_pill.add_child(logo_lbl)
-
-	var bsp_top := Control.new()
-	bsp_top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	brand_row.add_child(bsp_top)
-
-	lbl_diff_badge = Label.new()
-	lbl_diff_badge.add_theme_font_size_override("font_size", 15)
-	brand_row.add_child(lbl_diff_badge)
-
-	lbl_timer = Label.new()
-	lbl_timer.visible = false
-	lbl_timer.add_theme_font_size_override("font_size", 15)
-	lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
-	brand_row.add_child(lbl_timer)
-
-	btn_read_opts = Button.new()
-	btn_read_opts.text = "🔊 Ler"
-	_style_button(btn_read_opts, Color("#0f2442"), Color("#193966"), Color("#38bdf8"), Color("#e0f2fe"), 11)
-	btn_read_opts.pressed.connect(_on_read_question_and_options)
-	brand_row.add_child(btn_read_opts)
-
-	# --- Sub-meta (participante + categoria) ---
-	var sub_meta := HBoxContainer.new()
-	sub_meta.add_theme_constant_override("separation", 8)
-	qcol.add_child(sub_meta)
-
-	lbl_active_player = Label.new()
-	lbl_active_player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl_active_player.clip_text = true
-	lbl_active_player.add_theme_font_size_override("font_size", 15)
-	lbl_active_player.add_theme_color_override("font_color", Color("#86efac"))
-	sub_meta.add_child(lbl_active_player)
-
-	lbl_q_meta = Label.new()
-	lbl_q_meta.add_theme_font_size_override("font_size", 15)
-	lbl_q_meta.add_theme_color_override("font_color", Color("#93c5fd"))
-	sub_meta.add_child(lbl_q_meta)
-
-	# --- Escada Progressiva Horizontal Compacta (7 degraus) ---
+	# --- Escada de prêmios, na lateral direita ---
 	ladder_panel_wrap = PanelContainer.new()
-	ladder_panel_wrap.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.06, 0.04, 0.85), Color(0.15, 0.55, 0.30, 0.55), 8, 1))
-	qcol.add_child(ladder_panel_wrap)
-
-	ladder_vbox = HBoxContainer.new()
+	ladder_panel_wrap.anchor_left = 1.0
+	ladder_panel_wrap.anchor_right = 1.0
+	ladder_panel_wrap.offset_left = -232
+	ladder_panel_wrap.offset_right = -28
+	ladder_panel_wrap.offset_top = 22
+	ladder_panel_wrap.add_theme_stylebox_override("panel", UiKit.box(Color(0.02, 0.03, 0.08, 0.72), 16, UiKit.LINE, 1, Vector2(10, 10)))
+	game_hud.add_child(ladder_panel_wrap)
+	ladder_vbox = VBoxContainer.new()
 	ladder_vbox.add_theme_constant_override("separation", 4)
 	ladder_panel_wrap.add_child(ladder_vbox)
 
-	# --- Faixa Verde Vibrante da Pergunta (Estilo PicPay Show do Milhão!) ---
-	var q_banner := PanelContainer.new()
-	var qb_st := StyleBoxFlat.new()
-	qb_st.bg_color = Color("#00a642")
-	qb_st.border_color = Color("#86efac")
-	qb_st.set_border_width_all(2)
-	qb_st.set_corner_radius_all(10)
-	qb_st.content_margin_left = 18
-	qb_st.content_margin_right = 18
-	qb_st.content_margin_top = 14
-	qb_st.content_margin_bottom = 14
-	qb_st.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
-	qb_st.shadow_size = 8
-	q_banner.add_theme_stylebox_override("panel", qb_st)
-	qcol.add_child(q_banner)
+	# --- Ajudas, na lateral esquerda ---
+	stakes_footer_row = VBoxContainer.new()
+	stakes_footer_row.offset_left = 28
+	stakes_footer_row.offset_top = 22
+	stakes_footer_row.offset_right = 232
+	(stakes_footer_row as VBoxContainer).add_theme_constant_override("separation", 8)
+	game_hud.add_child(stakes_footer_row)
+	UiKit.label(stakes_footer_row, "Ajudas", 14, UiKit.MUTED, 600)
+	btn_univ = _make_help_button(stakes_footer_row, "Universitários", _open_universitarios)
+	btn_cards = _make_help_button(stakes_footer_row, "Cartas", _open_cartas)
+	btn_skip = _make_help_button(stakes_footer_row, "Pular (2)", _use_skip)
+	btn_stop = _make_help_button(stakes_footer_row, "Parar", _confirm_stop)
 
-	lbl_question = Label.new()
-	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_question.custom_minimum_size = Vector2(0, 62)
-	lbl_question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_question.add_theme_font_size_override("font_size", 26)
-	lbl_question.add_theme_color_override("font_color", Color.WHITE)
-	lbl_question.add_theme_color_override("font_shadow_color", Color(0.0, 0.18, 0.06, 0.85))
-	lbl_question.add_theme_constant_override("shadow_offset_y", 2)
-	q_banner.add_child(lbl_question)
+	# --- Terço inferior ---
+	var lower := VBoxContainer.new()
+	lower.anchor_left = 0.5
+	lower.anchor_right = 0.5
+	lower.anchor_top = 1.0
+	lower.anchor_bottom = 1.0
+	lower.offset_left = -600
+	lower.offset_right = 600
+	lower.offset_bottom = -12
+	lower.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	lower.add_theme_constant_override("separation", 10)
+	lower.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	game_hud.add_child(lower)
 
-	# --- Banners opcionais (Universitários / Explicação) ---
 	univ_banner = PanelContainer.new()
 	univ_banner.visible = false
-	univ_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.22, 0.16, 0.94), Color("#34d399"), 8, 1))
-	qcol.add_child(univ_banner)
-
-	lbl_univ_banner = Label.new()
+	univ_banner.add_theme_stylebox_override("panel", UiKit.box(Color(0.06, 0.10, 0.26, 0.94), 12, Color(0.45, 0.60, 1.0, 0.4)))
+	lower.add_child(univ_banner)
+	lbl_univ_banner = UiKit.label(univ_banner, "", 15, UiKit.TEXT, 600)
 	lbl_univ_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_univ_banner.add_theme_font_size_override("font_size", 15)
-	lbl_univ_banner.add_theme_color_override("font_color", Color("#d1fae5"))
-	univ_banner.add_child(lbl_univ_banner)
-
 	explanation_banner = PanelContainer.new()
 	explanation_banner.visible = false
-	explanation_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.12, 0.22, 0.96), Color("#facc15"), 8, 2))
-	qcol.add_child(explanation_banner)
-
-	lbl_explanation_banner = Label.new()
+	explanation_banner.add_theme_stylebox_override("panel", UiKit.box(Color(0.03, 0.045, 0.11, 0.96), 12, Color(1.0, 0.78, 0.24, 0.55)))
+	lower.add_child(explanation_banner)
+	lbl_explanation_banner = UiKit.label(explanation_banner, "", 16, UiKit.TEXT, 600)
 	lbl_explanation_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl_explanation_banner.add_theme_font_size_override("font_size", 16)
-	lbl_explanation_banner.add_theme_color_override("font_color", Color("#fef9c3"))
-	explanation_banner.add_child(lbl_explanation_banner)
 
-	# --- 4 Barras Azuis Empilhadas (1, 2, 3, 4) Estilo TV Show do Milhão ---
-	var opts_col := VBoxContainer.new()
-	opts_col.add_theme_constant_override("separation", 8)
-	qcol.add_child(opts_col)
+	# Linha de identificação: retrato + nome | valendo | tempo
+	var idr := HBoxContainer.new()
+	idr.add_theme_constant_override("separation", 14)
+	idr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lower.add_child(idr)
+	tv_lapel_badge = PanelContainer.new()
+	tv_lapel_badge.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 14, UiKit.LINE, 1, Vector2(8, 7)))
+	tv_lapel_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	idr.add_child(tv_lapel_badge)
+	var lr := HBoxContainer.new()
+	lr.add_theme_constant_override("separation", 12)
+	tv_lapel_badge.add_child(lr)
+	hud_portrait = UiKit.portrait(null, Vector2(46, 46), 10)
+	lr.add_child(hud_portrait)
+	var lc := VBoxContainer.new()
+	lc.add_theme_constant_override("separation", -3)
+	lc.alignment = BoxContainer.ALIGNMENT_CENTER
+	lr.add_child(lc)
+	lbl_lapel_name = UiKit.label(lc, "BUIU", 20, UiKit.TEXT, 800)
+	lbl_active_player = UiKit.label(lc, "", 13, UiKit.MUTED, 500)
+	lbl_lapel_num = UiKit.label(lr, "1", 1, Color.TRANSPARENT)
+	lbl_lapel_num.visible = false
+	var sp1 := Control.new()
+	sp1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	idr.add_child(sp1)
+	stakes_boxes_row = HBoxContainer.new()
+	(stakes_boxes_row as HBoxContainer).add_theme_constant_override("separation", 8)
+	stakes_boxes_row.size_flags_vertical = Control.SIZE_SHRINK_END
+	idr.add_child(stakes_boxes_row)
+	lbl_val_err = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "Errar", UiKit.RED)
+	lbl_val_stop = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "Parar", UiKit.MUTED)
+	lbl_val_hit = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "Acertar", UiKit.GREEN)
+	lbl_timer = UiKit.label(idr, "", 34, UiKit.GOLD, 900)
+	lbl_timer.visible = false
 
+	# Cartão da pergunta
+	var q_card := PanelContainer.new()
+	q_card.add_theme_stylebox_override("panel", UiKit.box(Color(0.035, 0.052, 0.135, 0.97), 18, Color(1.0, 0.78, 0.24, 0.55), 2, Vector2(28, 14)))
+	lower.add_child(q_card)
+	var qc := VBoxContainer.new()
+	qc.add_theme_constant_override("separation", 4)
+	q_card.add_child(qc)
+	var qh := HBoxContainer.new()
+	qh.add_theme_constant_override("separation", 14)
+	qc.add_child(qh)
+	lbl_q_meta = UiKit.label(qh, "", 14, UiKit.MUTED, 600)
+	lbl_diff_badge = UiKit.label(qh, "", 14, UiKit.GOLD, 700)
+	var sp2 := Control.new()
+	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	qh.add_child(sp2)
+	btn_read_opts = Button.new()
+	btn_read_opts.text = "Ouvir pergunta"
+	_style_button(btn_read_opts, Color("#0f2442"), Color("#193966"), Color("#38bdf8"), Color.WHITE, 12)
+	btn_read_opts.pressed.connect(_on_read_question_and_options)
+	qh.add_child(btn_read_opts)
+	lbl_question = UiKit.label(qc, "", 27, UiKit.TEXT, 700)
+	lbl_question.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl_question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl_question.custom_minimum_size = Vector2(0, 66)
+
+	# Respostas em duas colunas
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	lower.add_child(grid)
 	opt_buttons.clear()
 	opt_num_labels.clear()
 	for i in range(4):
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 0)
-		opts_col.add_child(row)
-
-		var num_box := PanelContainer.new()
-		num_box.custom_minimum_size = Vector2(54, 52)
-		var nb_st := StyleBoxFlat.new()
-		nb_st.bg_color = Color("#081426")
-		nb_st.border_color = Color("#38bdf8")
-		nb_st.border_width_left = 3
-		nb_st.border_width_top = 1
-		nb_st.border_width_bottom = 1
-		nb_st.border_width_right = 3
-		nb_st.corner_radius_top_left = 6
-		nb_st.corner_radius_bottom_left = 6
-		num_box.add_theme_stylebox_override("panel", nb_st)
-		row.add_child(num_box)
-
-		var nlbl := Label.new()
-		nlbl.text = str(i + 1)
-		nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		nlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		nlbl.add_theme_font_size_override("font_size", 24)
-		nlbl.add_theme_color_override("font_color", Color("#3b82f6"))
-		num_box.add_child(nlbl)
-		opt_num_labels.append(nlbl)
-
 		var b := Button.new()
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 52)
+		b.custom_minimum_size = Vector2(0, 62)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.add_theme_font_override("font", UiKit.font(700))
+		b.add_theme_font_size_override("font_size", 20)
+		UiKit.answer_style(b, "normal")
 		var opt_cap := i
 		b.pressed.connect(func(): _on_option_clicked(opt_cap))
-		row.add_child(b)
+		grid.add_child(b)
 		opt_buttons.append(b)
-
-	# --- 3 Caixas Verdes Clássicas (ERRAR | PARAR | ACERTAR) + Ajudas ---
-	stakes_footer_row = VBoxContainer.new()
-	(stakes_footer_row as VBoxContainer).add_theme_constant_override("separation", 10)
-	qcol.add_child(stakes_footer_row)
-
-	stakes_boxes_row = HBoxContainer.new()
-	(stakes_boxes_row as HBoxContainer).add_theme_constant_override("separation", 14)
-	(stakes_boxes_row as HBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-	stakes_footer_row.add_child(stakes_boxes_row)
-
-	lbl_val_err = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "ERRAR", Color("#22c55e"))
-	lbl_val_stop = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "PARAR", Color("#22c55e"))
-	lbl_val_hit = _make_tv_stake_box(stakes_boxes_row as HBoxContainer, "ACERTAR", Color("#4ade80"))
-
-	var helps_row := HBoxContainer.new()
-	helps_row.add_theme_constant_override("separation", 6)
-	stakes_footer_row.add_child(helps_row)
-
-	btn_univ = Button.new()
-	btn_univ.text = "🎓 Universitários"
-	btn_univ.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_univ, Color("#0a241a"), Color("#11402e"), Color("#34d399"), Color("#d1fae5"), 14)
-	btn_univ.pressed.connect(_open_universitarios)
-	helps_row.add_child(btn_univ)
-
-	btn_cards = Button.new()
-	btn_cards.text = "🃏 Cartas"
-	btn_cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_cards, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 14)
-	btn_cards.pressed.connect(_open_cartas)
-	helps_row.add_child(btn_cards)
-
-	btn_skip = Button.new()
-	btn_skip.text = "⏭ Pular (2)"
-	btn_skip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_skip, Color("#0a241a"), Color("#11402e"), Color("#38bdf8"), Color("#e0f2fe"), 14)
-	btn_skip.pressed.connect(_use_skip)
-	helps_row.add_child(btn_skip)
-
-	btn_stop = Button.new()
-	btn_stop.text = "💰 Parar"
-	btn_stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(btn_stop, Color("#4c2b0a"), Color("#713f12"), Color("#facc15"), Color("#fef08a"), 14)
-	btn_stop.pressed.connect(_confirm_stop)
-	helps_row.add_child(btn_stop)
-
-	# =========================================================================
-	# METADE DIREITA (53% ABERTA PRO 3D!): CRACHÁ DE LAPELA TV ([3] ESSENCY)
-	# =========================================================================
-	var right_zone := Control.new()
-	right_zone.anchor_left = 0.47
-	right_zone.anchor_right = 1.0
-	right_zone.anchor_top = 0.0
-	right_zone.anchor_bottom = 1.0
-	right_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	game_hud.add_child(right_zone)
-
-	tv_lapel_badge = PanelContainer.new()
-	tv_lapel_badge.anchor_left = 0.14
-	tv_lapel_badge.anchor_right = 0.14
-	tv_lapel_badge.anchor_top = 0.80
-	tv_lapel_badge.anchor_bottom = 0.80
-	tv_lapel_badge.offset_right = 230.0
-	tv_lapel_badge.offset_bottom = 48.0
-	tv_lapel_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lap_st := StyleBoxFlat.new()
-	lap_st.bg_color = Color(0.05, 0.07, 0.11, 0.92)
-	lap_st.border_color = Color("#4ade80")
-	lap_st.set_border_width_all(2)
-	lap_st.set_corner_radius_all(6)
-	lap_st.content_margin_left = 6
-	lap_st.content_margin_right = 14
-	lap_st.content_margin_top = 5
-	lap_st.content_margin_bottom = 5
-	tv_lapel_badge.add_theme_stylebox_override("panel", lap_st)
-	right_zone.add_child(tv_lapel_badge)
-
-	var lap_row := HBoxContainer.new()
-	lap_row.add_theme_constant_override("separation", 10)
-	lap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tv_lapel_badge.add_child(lap_row)
-
-	var num_pill := PanelContainer.new()
-	num_pill.custom_minimum_size = Vector2(36, 34)
-	num_pill.add_theme_stylebox_override("panel", _make_panel_style(Color("#059669"), Color("#86efac"), 4, 2))
-	lap_row.add_child(num_pill)
-
-	lbl_lapel_num = Label.new()
-	lbl_lapel_num.text = "1"
-	lbl_lapel_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_lapel_num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_lapel_num.add_theme_font_size_override("font_size", 18)
-	lbl_lapel_num.add_theme_color_override("font_color", Color.WHITE)
-	num_pill.add_child(lbl_lapel_num)
-
-	lbl_lapel_name = Label.new()
-	lbl_lapel_name.text = "BUIU"
-	lbl_lapel_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl_lapel_name.add_theme_font_size_override("font_size", 18)
-	lbl_lapel_name.add_theme_color_override("font_color", Color.WHITE)
-	lap_row.add_child(lbl_lapel_name)
+		var nl := UiKit.label(b, GameConfig.LETTERS[i], 26, UiKit.GOLD, 900, true)
+		nl.anchor_bottom = 1.0
+		nl.offset_left = 6
+		nl.offset_right = 66
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		opt_num_labels.append(nl)
 
 
-func _style_tv_option_button(btn: Button, bg: Color, hover: Color, border: Color, text_col: Color) -> void:
-	for st_name in ["normal", "hover", "pressed", "disabled"]:
-		var st := StyleBoxFlat.new()
-		st.bg_color = bg if st_name == "normal" else (hover if st_name == "hover" else (bg.darkened(0.18) if st_name == "pressed" else Color(0.06, 0.09, 0.14, 0.35)))
-		st.border_color = border if st_name != "disabled" else Color(0.25, 0.30, 0.38, 0.25)
-		st.border_width_top = 1
-		st.border_width_bottom = 1
-		st.border_width_right = 2
-		st.corner_radius_top_right = 6
-		st.corner_radius_bottom_right = 6
-		st.content_margin_left = 14
-		st.content_margin_right = 12
-		st.content_margin_top = 8
-		st.content_margin_bottom = 8
-		btn.add_theme_stylebox_override(st_name, st)
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.add_theme_color_override("font_color", text_col)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_pressed_color", Color("#fef08a"))
-	btn.add_theme_color_override("font_disabled_color", Color(0.55, 0.62, 0.72, 0.55))
+func _make_help_button(parent: Node, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(204, 46)
+	_style_button(b, Color("#0a241a"), Color("#11402e"), Color("#334155"), Color.WHITE, 15)
+	b.add_theme_stylebox_override("normal", UiKit.box(Color(0.03, 0.045, 0.11, 0.80), 12, UiKit.LINE, 1, Vector2(18, 9)))
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
 
 
-func _make_tv_stake_box(parent: HBoxContainer, caption: String, border_col: Color) -> Label:
-	var col := VBoxContainer.new()
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
-	parent.add_child(col)
+func _style_tv_option_button(btn: Button, bg: Color, _hover: Color, _border: Color, _text_col: Color) -> void:
+	# traduz as cores antigas para os estados novos da resposta
+	var state := "normal"
+	if bg.a < 0.5:
+		state = "fora"
+	elif bg.g > bg.r and bg.g > bg.b and bg.g > 0.4:
+		state = "certa"
+	elif bg.r > 0.5 and bg.g < 0.2:
+		state = "errada"
+	elif bg.r > 0.6:
+		state = "escolhida"
+	UiKit.answer_style(btn, state)
 
+
+func _make_tv_stake_box(parent: HBoxContainer, caption: String, accent: Color) -> Label:
 	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(0, 44)
-	p.add_theme_stylebox_override("panel", _make_panel_style(Color("#03130b"), border_col, 6, 2))
-	col.add_child(p)
-
-	var v := Label.new()
-	v.text = "R$ 0"
-	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	v.add_theme_font_size_override("font_size", 18)
-	v.add_theme_color_override("font_color", Color.WHITE)
-	p.add_child(v)
-
-	var t := Label.new()
-	t.text = caption
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 15)
-	t.add_theme_color_override("font_color", Color("#e2e8f0"))
-	col.add_child(t)
-	return v
+	p.add_theme_stylebox_override("panel", UiKit.box(UiKit.PANEL, 12, UiKit.LINE, 1, Vector2(16, 6)))
+	parent.add_child(p)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", -3)
+	p.add_child(col)
+	UiKit.label(col, caption, 12, accent, 700)
+	return UiKit.label(col, "R$ 0", 18, UiKit.TEXT, 800)
 
 
 func _sync_tv_lapel_badge(p_idx: int) -> void:
@@ -1983,6 +1832,9 @@ func _sync_tv_lapel_badge(p_idx: int) -> void:
 	var p: Dictionary = players[p_idx]
 	lbl_lapel_num.text = str(p_idx + 1)
 	lbl_lapel_name.text = str(p["name"]).to_upper()
+	var ptex := GameConfig.get_portrait_for_avatar(str(p.get("avatar_id", "")))
+	if hud_portrait != null:
+		(hud_portrait.find_child("Foto", true, false) as TextureRect).texture = ptex
 	tv_lapel_badge.visible = true
 
 
@@ -2054,7 +1906,7 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 		var p: Dictionary = players[i]
 		var is_h := _is_player_host(i)
 		var is_empty_mp: bool = mp_enabled and not _has_connected_client(i)
-		var disp_name: String = "VAGA LIVRE" if is_empty_mp else (("★ HOST: " + str(p["name"])) if is_h else (("👑 " + str(p["name"])) if i == leader_idx else str(p["name"])))
+		var disp_name: String = "VAGA LIVRE" if is_empty_mp else (("HOST: " + str(p["name"])) if is_h else (("" + str(p["name"])) if i == leader_idx else str(p["name"])))
 		var p_col: Color = Color("#475569") if is_empty_mp else (Color("#facc15") if is_h else p["color"])
 		stage.update_vip_plaque(i, disp_name, 0 if is_empty_mp else int(p["balance"]), p_col, i == highlight_idx and not is_empty_mp)
 	stage.highlight_vip_chair(highlight_idx)
@@ -2066,26 +1918,25 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 		var p: Dictionary = players[i]
 		var is_h := _is_player_host(i)
 		var is_empty_mp: bool = mp_enabled and not _has_connected_client(i)
+		var on := i == highlight_idx and not is_empty_mp
 		var chip := PanelContainer.new()
 		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var border_col: Color = Color("#334155") if is_empty_mp else (Color("#facc15") if (i == highlight_idx or i == leader_idx or is_h) else p["color"])
-		chip.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.04, 0.10, 0.65) if is_empty_mp else (Color(0.14, 0.09, 0.02, 0.92) if is_h else Color(0.03, 0.07, 0.16, 0.90)), border_col, 9, 2 if (i == highlight_idx or is_h) else 1))
+		chip.add_theme_stylebox_override("panel", UiKit.box(Color(0.10, 0.16, 0.40, 0.95) if on else Color(0.02, 0.03, 0.08, 0.80), 12, UiKit.GOLD if on else UiKit.LINE, 2 if on else 1, Vector2(7, 6)))
 		vip_strip.add_child(chip)
-
 		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 10)
 		chip.add_child(hb)
-		var nl := Label.new()
-		nl.text = ("#%d Livre" % (i + 1)) if is_empty_mp else (("★ " + str(p["name"])) if is_h else ("%s%s" % ["👑 " if i == leader_idx else "#%d " % (i + 1), p["name"]]))
-		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nl.add_theme_font_size_override("font_size", 12)
-		nl.add_theme_color_override("font_color", Color("#64748b") if is_empty_mp else (Color("#fef08a") if (i == leader_idx or is_h) else Color.WHITE))
-		hb.add_child(nl)
-
-		var ml := Label.new()
-		ml.text = "—" if is_empty_mp else ("HOST" if is_h else GameConfig.format_money(int(p["balance"])))
-		ml.add_theme_font_size_override("font_size", 12)
-		ml.add_theme_color_override("font_color", Color("#475569") if is_empty_mp else (Color("#facc15") if is_h else Color("#4ade80")))
-		hb.add_child(ml)
+		var ph := UiKit.portrait(GameConfig.get_portrait_for_avatar(str(p["avatar_id"])), Vector2(36, 36), 9, p["color"], 2)
+		ph.modulate = Color(1, 1, 1, 0.25) if is_empty_mp else Color.WHITE
+		hb.add_child(ph)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", -3)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(v)
+		var nl := UiKit.label(v, "Vaga livre" if is_empty_mp else str(p["name"]), 14, UiKit.MUTED if is_empty_mp else UiKit.TEXT, 700)
+		nl.clip_text = true
+		UiKit.label(v, "" if is_empty_mp else ("Apresenta" if is_h else GameConfig.format_money(int(p["balance"]))), 13, UiKit.MUTED if is_h else (UiKit.GOLD if i == leader_idx else Color("#c9d4f5")), 600)
 
 
 # =============================================================================
@@ -2095,7 +1946,7 @@ func _on_cycle_camera() -> void:
 	_cam_cycle_idx = (_cam_cycle_idx + 1) % CAM_PRESETS.size()
 	var preset: Dictionary = CAM_PRESETS[_cam_cycle_idx]
 	cam_director.set_preset(preset["id"])
-	btn_cam.text = "🎥 Câmera: %s" % preset["label"]
+	btn_cam.text = "Câmera: %s" % preset["label"]
 
 
 func _toggle_fullscreen() -> void:
@@ -2108,13 +1959,13 @@ func _toggle_fullscreen() -> void:
 
 func _on_toggle_bgm() -> void:
 	narrator.set_bgm_enabled(not narrator.bgm_enabled)
-	btn_bgm.text = "🎵 Trilha: ON" if narrator.bgm_enabled else "🎵 Trilha: OFF"
+	btn_bgm.text = "Trilha: ON" if narrator.bgm_enabled else "Trilha: OFF"
 	_save_settings()
 
 
 func _on_toggle_mute() -> void:
 	narrator.set_muted(not narrator.muted)
-	btn_mute.text = "🔇 Mudo (M)" if narrator.muted else "🔊 Som (M)"
+	btn_mute.text = "Mudo (M)" if narrator.muted else "Som (M)"
 
 
 func _on_subtitle_changed(speaker: String, text: String) -> void:
@@ -2128,12 +1979,12 @@ func _on_speaking_changed(flag: bool) -> void:
 	if btn_skip_speech != null:
 		btn_skip_speech.visible = flag
 	if flag and btn_test_voice != null and btn_test_voice.disabled:
-		lbl_voice_feedback.text = "🔊 Reproduzindo voz neural HD PT-BR..."
+		lbl_voice_feedback.text = "Reproduzindo voz neural HD PT-BR..."
 		lbl_voice_feedback.add_theme_color_override("font_color", Color("#4ade80"))
 
 
 func _on_tts_status_changed(ready: bool, label: String) -> void:
-	lbl_tts_status.text = ("● " if ready else "○ ") + label
+	lbl_tts_status.text = ("" if ready else "○ ") + label
 	lbl_tts_status.add_theme_color_override("font_color", Color("#4ade80") if ready else Color("#fbbf24"))
 
 
@@ -2146,7 +1997,7 @@ func _on_test_voice() -> void:
 	var res: Array = await narrator.speech_finished
 	btn_test_voice.disabled = false
 	if bool(res[0]):
-		lbl_voice_feedback.text = "✅ Voz HD reproduzida via %s (%.1fs)" % [str(res[1]), float(res[2])]
+		lbl_voice_feedback.text = "Voz HD reproduzida via %s (%.1fs)" % [str(res[1]), float(res[2])]
 		lbl_voice_feedback.add_theme_color_override("font_color", Color("#4ade80"))
 	elif str(res[1]) == "canceled":
 		lbl_voice_feedback.text = ""
@@ -2244,7 +2095,7 @@ func _launch_minigame(mg_num: int, tok: int) -> void:
 		return
 	current_minigame = clampi(mg_num, 1, GameConfig.MINIGAMES.size())
 	var mg_info: Dictionary = GameConfig.MINIGAMES[current_minigame - 1]
-	lbl_season_badge.text = "MINIGAME %d/%d • %s" % [current_minigame, GameConfig.MINIGAMES.size(), str(mg_info["name"]).to_upper()]
+	lbl_season_badge.text = "%d de %d  •  %s" % [current_minigame, GameConfig.MINIGAMES.size(), str(mg_info["name"])]
 	await _show_minigame_splash(mg_info, tok)
 	if tok != _session_token:
 		return
@@ -2272,14 +2123,15 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	chars.trigger_all_vip_reaction(-1, "cheering", 2.8)
 
 	_clear_modal()
-	_add_modal_title("★ MINIGAME %d DE %d ★" % [idx, GameConfig.MINIGAMES.size()], accent, 15)
+	_place_modal("baixo")
+	_add_modal_title("Rodada %d de %d" % [idx, GameConfig.MINIGAMES.size()], accent, 14)
 	_add_modal_title(str(mg_info["name"]).to_upper(), Color("#fef08a"), 28)
 	_add_modal_title(str(mg_info["subtitle"]), Color.WHITE, 16)
 
 	var go_btn := Button.new()
-	go_btn.text = "🎬 COMEÇAR %s! (Espaço)" % str(mg_info["name"]).to_upper()
+	go_btn.text = "Começar (Espaço)"
 	go_btn.custom_minimum_size = Vector2(0, 48)
-	_style_button(go_btn, accent.darkened(0.25), accent, Color("#fef08a"), Color.WHITE, 16)
+	_style_button(go_btn, UiKit.GOLD, UiKit.GOLD, UiKit.GOLD, Color.WHITE, 16)
 	go_btn.pressed.connect(_trigger_manual_advance)
 	modal_box.add_child(go_btn)
 	_show_modal_animated()
@@ -2319,21 +2171,15 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 	stage.led_wall.show_title("PLACAR DA TEMPORADA", "LÍDER: %s COM %s!" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color("#facc15"))
 
 	_clear_modal()
-	_add_modal_title("💰 PLACAR PARCIAL DA TEMPORADA", Color("#facc15"), 16)
-	_add_modal_title("Líder atual: 👑 %s (%s)" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color.WHITE, 22)
+	_place_modal("lado")
+	_add_modal_title("Placar parcial", Color("#facc15"), 14)
+	_add_modal_title("Líder atual: %s (%s)" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color.WHITE, 22)
 
-	for i in range(ranked.size()):
-		var rp: Dictionary = ranked[i]
-		var rlbl := Label.new()
-		rlbl.text = "%s   %s  —  %s" % ["👑 1º" if i == 0 else "#%d" % (i + 1), rp["name"], GameConfig.format_money(int(rp["balance"]))]
-		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		rlbl.add_theme_font_size_override("font_size", 16 if i == 0 else 14)
-		rlbl.add_theme_color_override("font_color", Color("#fef08a") if i == 0 else rp["color"])
-		modal_box.add_child(rlbl)
+	_add_rank_rows(ranked, false)
 
 	var next_info: Dictionary = GameConfig.MINIGAMES[next_mg - 1]
 	var next_btn := Button.new()
-	next_btn.text = "▶ IR PARA O MINIGAME %d: %s (Espaço)" % [next_mg, str(next_info["name"]).to_upper()]
+	next_btn.text = "Próximo: %s (Espaço)" % str(next_info["name"])
 	next_btn.custom_minimum_size = Vector2(0, 48)
 	_style_button(next_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	next_btn.pressed.connect(_trigger_manual_advance)
@@ -2511,11 +2357,11 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 		return
 	var host_name := _get_host_name()
 	_clear_modal()
-	_add_modal_title("★ PAINEL DO APRESENTADOR (%s)" % host_name.to_upper(), Color("#facc15"), 14)
-	_add_modal_title("Escolha a pergunta para %s • %s (Nível %s)" % [target_name, prize_label, diff_tier], Color.WHITE, 18)
+	_add_modal_title("PAINEL DO APRESENTADOR (%s)" % host_name.to_upper(), Color("#facc15"), 14)
+	_add_modal_title("Escolha a pergunta para %s • %s (dificuldade: %s)" % [target_name, prize_label, diff_tier], Color.WHITE, 18)
 
 	if custom_mode:
-		_add_modal_title("✍️ ESCREVA SUA PRÓPRIA PERGUNTA PARA TROLLAR OU DESAFIAR!", Color("#86efac"), 13)
+		_add_modal_title("ESCREVA SUA PRÓPRIA PERGUNTA PARA TROLLAR OU DESAFIAR!", Color("#86efac"), 13)
 		var q_edit := LineEdit.new()
 		q_edit.placeholder_text = "Digite o enunciado da pergunta..."
 		modal_box.add_child(q_edit)
@@ -2560,7 +2406,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 		act_row.add_child(btn_back)
 
 		var btn_send := Button.new()
-		btn_send.text = "▶ LANÇAR PERGUNTA NO AR!"
+		btn_send.text = "LANÇAR PERGUNTA NO AR!"
 		_style_button(btn_send, Color("#16a34a"), Color("#22c55e"), Color("#86efac"), Color.WHITE, 14)
 		btn_send.pressed.connect(func():
 			var qt := q_edit.text.strip_edges()
@@ -2614,7 +2460,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	filter_row.add_child(cat_opt)
 
 	var btn_sp := Button.new()
-	btn_sp.text = "👁 Gabarito: ON" if _host_picker_spoiler else "🙈 Gabarito: Oculto"
+	btn_sp.text = "Gabarito: ON" if _host_picker_spoiler else "Gabarito: Oculto"
 	_style_button(btn_sp, Color("#78350f") if _host_picker_spoiler else Color("#0f172a"), Color("#1e293b"), Color("#facc15") if _host_picker_spoiler else Color("#475569"), Color.WHITE, 12)
 	btn_sp.pressed.connect(func():
 		_host_picker_spoiler = not _host_picker_spoiler
@@ -2643,7 +2489,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 		row.add_child(info)
 
 		var meta_l := Label.new()
-		meta_l.text = "● %s  •  Nível %s" % [str(qdict["category"]).to_upper(), str(qdict["difficulty"])]
+		meta_l.text = "%s  •  Dificuldade: %s" % [str(qdict["category"]).to_upper(), str(qdict["difficulty"])]
 		meta_l.add_theme_font_size_override("font_size", 11)
 		meta_l.add_theme_color_override("font_color", GameConfig.get_difficulty_color(str(qdict["difficulty"])))
 		info.add_child(meta_l)
@@ -2658,13 +2504,13 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 		if _host_picker_spoiler:
 			var ans_i: int = int(qdict["answer"])
 			var sp_l := Label.new()
-			sp_l.text = "✅ Resposta: %d) %s" % [ans_i + 1, str(qdict["options"][ans_i])]
+			sp_l.text = "Resposta: %d) %s" % [ans_i + 1, str(qdict["options"][ans_i])]
 			sp_l.add_theme_font_size_override("font_size", 11)
 			sp_l.add_theme_color_override("font_color", Color("#4ade80"))
 			info.add_child(sp_l)
 
 		var pick_btn := Button.new()
-		pick_btn.text = "▶ Perguntar"
+		pick_btn.text = "Perguntar"
 		pick_btn.custom_minimum_size = Vector2(118, 42)
 		_style_button(pick_btn, Color("#059669"), Color("#10b981"), Color("#86efac"), Color.WHITE, 13)
 		pick_btn.pressed.connect(func():
@@ -2681,7 +2527,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	modal_box.add_child(bot_row)
 
 	var btn_reroll := Button.new()
-	btn_reroll.text = "🎲 Sortear Outras 4"
+	btn_reroll.text = "Sortear Outras 4"
 	_style_button(btn_reroll, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
 	btn_reroll.pressed.connect(func():
 		narrator.play_sfx("ui_click")
@@ -2690,7 +2536,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	bot_row.add_child(btn_reroll)
 
 	var btn_custom := Button.new()
-	btn_custom.text = "✍️ Criar Pergunta Própria"
+	btn_custom.text = "Criar Pergunta Própria"
 	_style_button(btn_custom, Color("#241242"), Color("#3b1d6b"), Color("#c084fc"), Color("#f3e8ff"), 12)
 	btn_custom.pressed.connect(func():
 		narrator.play_sfx("ui_click")
@@ -2699,7 +2545,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	bot_row.add_child(btn_custom)
 
 	var btn_rand := Button.new()
-	btn_rand.text = "⚡ Aleatória"
+	btn_rand.text = "Aleatória"
 	_style_button(btn_rand, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
 	btn_rand.pressed.connect(func():
 		var rq := _draw_question(diff_tier, "" if _host_picker_cat == "Todas" else _host_picker_cat)
@@ -2868,38 +2714,26 @@ func _render_question_hud() -> void:
 
 	for c in ladder_vbox.get_children():
 		c.queue_free()
-	for i in range(GameConfig.PRIZE_LADDER.size()):
+	for i in range(GameConfig.PRIZE_LADDER.size() - 1, -1, -1):
 		var rung: Dictionary = GameConfig.PRIZE_LADDER[i]
+		var cur := i == ladder_idx
 		var box := PanelContainer.new()
-		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var bg := Color(0.05, 0.11, 0.08, 0.85)
-		var brd := Color(0.18, 0.38, 0.26, 0.5)
-		var tcol := Color("#94a3b8")
-		if i == ladder_idx:
-			bg = Color("#15803d")
-			brd = Color("#facc15")
-			tcol = Color.WHITE
-		elif i < ladder_idx:
-			bg = Color(0.06, 0.24, 0.14, 0.9)
-			tcol = Color("#86efac")
-		box.add_theme_stylebox_override("panel", _make_panel_style(bg, brd, 6, 2 if i == ladder_idx else 1))
+		box.add_theme_stylebox_override("panel", UiKit.box(UiKit.GOLD if cur else Color(1, 1, 1, 0.0), 9, Color.TRANSPARENT, 0, Vector2(12, 7)))
 		ladder_vbox.add_child(box)
+		var hb := HBoxContainer.new()
+		box.add_child(hb)
+		var tcol := UiKit.INK if cur else (UiKit.GREEN if i < ladder_idx else (UiKit.GOLD if bool(rung["is_million"]) else UiKit.MUTED))
+		var nl := UiKit.label(hb, str(i + 1), 14, Color(tcol, 0.7), 700)
+		nl.custom_minimum_size.x = 24
+		UiKit.label(hb, GameConfig.format_money(int(rung["hit"])), 16 if not cur else 17, tcol, 800 if (cur or bool(rung["is_million"])) else 600)
 
-		var lbl := Label.new()
-		lbl.text = GameConfig.format_tv_stake(int(rung["hit"]))
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 10)
-		lbl.add_theme_color_override("font_color", Color("#fef08a") if bool(rung["is_million"]) else tcol)
-		box.add_child(lbl)
-
-	lbl_active_player.text = "● %s  •  Cofre VIP: %s" % [
-		p["name"],
+	lbl_active_player.text = "No cofre: %s" % [
 		GameConfig.format_money(int(p["balance"])),
 	]
-	lbl_diff_badge.text = "● NÍVEL %s" % diff_str.to_upper()
+	lbl_diff_badge.text = "Dificuldade: %s" % diff_str
 	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(diff_str))
 	lbl_q_meta.text = "%s  •  %d/%d" % [current_q["category"], int(step["step"]), GameConfig.PRIZE_LADDER.size()]
-	lbl_question.text = str(current_q["question"]).to_upper()
+	lbl_question.text = str(current_q["question"])
 
 	lbl_val_hit.text = GameConfig.format_tv_stake(int(step["hit"]))
 	lbl_val_stop.text = GameConfig.format_tv_stake(int(step["stop"]))
@@ -2910,7 +2744,7 @@ func _render_question_hud() -> void:
 		for v in univ_votes:
 			var fp: Dictionary = players[int(v["player_idx"])]
 			parts.append("%s: %d" % [fp["name"], int(v["opt_idx"]) + 1])
-		lbl_univ_banner.text = "🎓 Universitários (+%s): %s" % [
+		lbl_univ_banner.text = "Universitários (+%s): %s" % [
 			GameConfig.format_money(GameConfig.get_universitarios_bonus(step)),
 			"  |  ".join(parts),
 		]
@@ -2921,11 +2755,11 @@ func _render_question_hud() -> void:
 	var opts: Array = current_q["options"]
 	for i in range(4):
 		var b := opt_buttons[i]
-		b.text = str(opts[i]).to_upper()
+		b.text = str(opts[i])
 		var is_elim := eliminated_opts.has(i)
 		b.disabled = is_elim
 		if i < opt_num_labels.size():
-			opt_num_labels[i].add_theme_color_override("font_color", Color(0.35, 0.4, 0.48, 0.45) if is_elim else (Color("#facc15") if i == selected_opt else Color("#3b82f6")))
+			opt_num_labels[i].add_theme_color_override("font_color", Color(1, 1, 1, 0.18) if is_elim else (UiKit.INK if i == selected_opt else UiKit.GOLD))
 		if is_elim:
 			_style_tv_option_button(b, Color(0.06, 0.08, 0.14, 0.3), Color(0.06, 0.08, 0.14, 0.3), Color(0.25, 0.3, 0.35, 0.25), Color(0.5, 0.55, 0.6, 0.4))
 		elif i == selected_opt:
@@ -2937,9 +2771,9 @@ func _render_question_hud() -> void:
 	btn_univ.disabled = bool(p["used_univ"]) or is_mil
 	btn_cards.disabled = bool(p["used_cards"]) or is_mil
 	btn_skip.disabled = int(p["skips_left"]) <= 0 or is_mil
-	btn_skip.text = "⏭ Pular (%d)" % int(p["skips_left"])
+	btn_skip.text = "Pular (%d)" % int(p["skips_left"])
 	btn_stop.disabled = int(step["stop"]) <= 0
-	btn_stop.text = "💰 Parar"
+	btn_stop.text = "Parar"
 
 
 func _on_option_clicked(opt_idx: int) -> void:
@@ -2960,14 +2794,15 @@ func _on_option_clicked(opt_idx: int) -> void:
 	_focus_answer_closeup_on(active_idx)
 	_render_question_hud()
 
-	var opt_num := opt_idx + 1
 	var letter: String = GameConfig.LETTERS[opt_idx]
 	var choice_text: String = str(current_q["options"][opt_idx])
 	var host_name := _get_host_name()
 
 	var on_yes := func():
 		_close_modal()
-		_resolve_answer(opt_idx)
+		await _suspense_before_reveal()
+		if phase == "reveal":
+			_resolve_answer(opt_idx)
 	var on_no := func():
 		_close_modal()
 		selected_opt = -1
@@ -2984,9 +2819,8 @@ func _on_option_clicked(opt_idx: int) -> void:
 	_broadcast_mp_state()
 
 	_clear_modal()
-	_add_modal_title("★ CONFIRMAÇÃO OFICIAL DO %s" % host_name.to_upper(), Color("#4ade80"), 14)
-	_add_modal_title("Você marcou a opção %d (%s):" % [opt_num, letter], Color.WHITE, 22)
-	_add_modal_title('"%s"' % choice_text, Color("#facc15"), 20)
+	_place_modal("rodape")
+	_add_modal_title("%s: %s" % [letter, choice_text], Color.WHITE, 24)
 	_add_modal_title("Posso perguntar? Você tem certeza?", Color("#cbd5e1"), 16)
 
 	var row := HBoxContainer.new()
@@ -2995,20 +2829,36 @@ func _on_option_clicked(opt_idx: int) -> void:
 	modal_box.add_child(row)
 
 	var yes_btn := Button.new()
-	yes_btn.text = "✅ Sim, pode perguntar! (Enter)"
+	yes_btn.text = "Sim, pode perguntar! (Enter)"
 	_style_button(yes_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	yes_btn.pressed.connect(on_yes)
 	row.add_child(yes_btn)
 
 	var no_btn := Button.new()
-	no_btn.text = "↩️ Trocar resposta (Esc)"
+	no_btn.text = "Trocar resposta (Esc)"
 	_style_button(no_btn, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
 	no_btn.pressed.connect(on_no)
 	row.add_child(no_btn)
 
 	_show_modal_animated()
 	chars.trigger_host_gesture("pointing_forward", 2.2)
-	narrator.speak("Paaara tudo! Opção %d, %s... Posso perguntar? Você tem certeza absoluta disso?!" % [opt_num, choice_text], host_name.to_upper(), "suspense")
+	narrator.speak("Paaara tudo! Letra %s, %s... Posso perguntar? Você tem certeza absoluta disso?!" % [letter, choice_text], host_name.to_upper(), "suspense")
+
+
+## Pausa dramática: câmera fecha no rosto e a luz baixa antes do resultado
+func _suspense_before_reveal() -> void:
+	var tok := _session_token
+	phase = "reveal"
+	timer_active = false
+	for b in opt_buttons:
+		b.disabled = true
+	narrator.play_sfx("suspense")
+	stage.set_mood("tension")
+	cam_director.punch_in()
+	_broadcast_mp_state()
+	await get_tree().create_timer(1.7).timeout
+	if tok != _session_token:
+		phase = "title" if phase == "reveal" else phase
 
 
 func _resolve_answer(chosen_idx: int) -> void:
@@ -3021,7 +2871,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 	var is_correct := (chosen_idx == ans)
 	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
 	mp_reveal_answer = ans
-	mp_status_banner = ("✅ ACERTOU! " + exp_txt) if is_correct else ("❌ ERROU! Gabarito: %s • %s" % [GameConfig.LETTERS[ans], exp_txt])
+	mp_status_banner = ("ACERTOU! " + exp_txt) if is_correct else ("ERROU! Gabarito: %s • %s" % [GameConfig.LETTERS[ans], exp_txt])
 	_broadcast_mp_state()
 
 	for i in range(4):
@@ -3050,9 +2900,9 @@ func _resolve_answer(chosen_idx: int) -> void:
 		var bonus_note := ""
 		if not bonus_names.is_empty():
 			bonus_speech = " E bônus de %s pra %s nas cadeiras VIP!" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
-			bonus_note = "  •  🎓 Bônus 20%% (+%s): %s" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
+			bonus_note = "  •  Bônus 20%% (+%s): %s" % [GameConfig.format_money(bonus_each), ", ".join(bonus_names)]
 
-		lbl_explanation_banner.text = "✅ CERTA RESPOSTA! %s%s" % [exp_txt, bonus_note]
+		lbl_explanation_banner.text = "CERTA RESPOSTA! %s%s" % [exp_txt, bonus_note]
 		explanation_banner.visible = true
 		var cheer_line: String = HOST_CORRECT_LINES[randi() % HOST_CORRECT_LINES.size()]
 
@@ -3061,7 +2911,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 			p["round_earned"] = int(p["round_earned"]) + int(step["hit"])
 			p["finished"] = true
 			_sync_all_vip_plaques(active_idx)
-			_show_money_toast("🏆 +R$ 1.000.000 PARA %s!" % str(p["name"]).to_upper(), Color("#facc15"))
+			_show_money_toast("+R$ 1.000.000 PARA %s!" % str(p["name"]).to_upper(), Color("#facc15"))
 			stage.set_mood("million")
 			stage.burst_confetti(true)
 			narrator.set_bgm_mood("studio")
@@ -3078,7 +2928,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 				return
 			await _finish_player_turn(true, tok)
 		else:
-			_show_money_toast("✅ %s garantiu %s!" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#4ade80"))
+			_show_money_toast("%s garantiu %s!" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#4ade80"))
 			stage.set_mood("correct")
 			stage.burst_confetti(false)
 			narrator.set_bgm_mood("studio")
@@ -3113,7 +2963,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 			"CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])],
 			Color("#ef4444")
 		)
-		lbl_explanation_banner.text = "❌ Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
+		lbl_explanation_banner.text = "Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
 		explanation_banner.visible = true
 		narrator.play_sfx("wrong")
 		chars.trigger_contestant_reaction(active_idx, "defeated", 3.0)
@@ -3150,7 +3000,7 @@ func _confirm_stop() -> void:
 	_broadcast_mp_state()
 
 	_clear_modal()
-	_add_modal_title("💰 PARAR E GARANTIR O COFRE", Color("#facc15"), 14)
+	_add_modal_title("PARAR E GARANTIR O COFRE", Color("#facc15"), 14)
 	_add_modal_title("Quer parar agora e levar %s?" % GameConfig.format_money(int(step["stop"])), Color.WHITE, 21)
 
 	var row := HBoxContainer.new()
@@ -3159,13 +3009,13 @@ func _confirm_stop() -> void:
 	modal_box.add_child(row)
 
 	var yes_btn := Button.new()
-	yes_btn.text = "💰 Sim, vou parar! (Enter)"
+	yes_btn.text = "Sim, vou parar! (Enter)"
 	_style_button(yes_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 15)
 	yes_btn.pressed.connect(on_yes)
 	row.add_child(yes_btn)
 
 	var no_btn := Button.new()
-	no_btn.text = "🎯 Continuar jogando (Esc)"
+	no_btn.text = "Continuar jogando (Esc)"
 	_style_button(no_btn, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
 	no_btn.pressed.connect(on_no)
 	row.add_child(no_btn)
@@ -3179,7 +3029,7 @@ func _execute_stop(amount: int) -> void:
 	p["round_earned"] = int(p["round_earned"]) + amount
 	p["finished"] = true
 	_sync_all_vip_plaques(active_idx)
-	_show_money_toast("💰 %s guardou +%s no cofre!" % [p["name"], GameConfig.format_money(amount)], Color("#facc15"))
+	_show_money_toast("%s guardou +%s no cofre!" % [p["name"], GameConfig.format_money(amount)], Color("#facc15"))
 	phase = "result"
 	stage.set_mood("intro")
 	narrator.set_bgm_mood("studio")
@@ -3263,13 +3113,13 @@ func _open_universitarios() -> void:
 	narrator.speak("Atenção, amigos nas cadeiras VIP! %s chamou os Universitários! Se acertar, cada amigo que indicar a resposta certa leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], _get_host_name().to_upper(), "hype")
 
 	_clear_modal()
-	_add_modal_title("🎓 UNIVERSITÁRIOS NAS CADEIRAS VIP", Color("#4ade80"), 14)
+	_add_modal_title("UNIVERSITÁRIOS NAS CADEIRAS VIP", Color("#4ade80"), 14)
 	_add_modal_title("Os %d amigos vão ajudar ou blefar?" % friend_indices.size(), Color.WHITE, 20)
 	_add_modal_title("Bônus de 20%% (+%s) para cada amigo que marcar a certa!" % GameConfig.format_money(bonus_each), Color("#fef08a"), 14)
 
 	if mp_enabled:
 		mp_univ_status_lbl = Label.new()
-		mp_univ_status_lbl.text = "📱 Votação SECRETA aberta nos celulares/navegadores: 0/%d votaram..." % friend_indices.size()
+		mp_univ_status_lbl.text = "Votação SECRETA aberta nos celulares/navegadores: 0/%d votaram..." % friend_indices.size()
 		mp_univ_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mp_univ_status_lbl.add_theme_font_size_override("font_size", 15)
 		mp_univ_status_lbl.add_theme_color_override("font_color", Color("#c4b5fd"))
@@ -3282,7 +3132,7 @@ func _open_universitarios() -> void:
 		modal_box.add_child(row)
 
 		var nlbl := Label.new()
-		nlbl.text = "🎓 VIP #%d • %s" % [fidx + 1, fp["name"]]
+		nlbl.text = "VIP #%d • %s" % [fidx + 1, fp["name"]]
 		nlbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nlbl.add_theme_font_size_override("font_size", 14)
 		nlbl.add_theme_color_override("font_color", fp["color"])
@@ -3291,12 +3141,12 @@ func _open_universitarios() -> void:
 		if mp_enabled:
 			var ml := Label.new()
 			ml.name = "mp_univ_slot_%d" % fidx
-			ml.text = "⏳ Votando no celular/PC..."
+			ml.text = "Votando no celular/PC..."
 			ml.add_theme_color_override("font_color", Color("#93c5fd"))
 			row.add_child(ml)
 		elif bool(fp["is_bot"]):
 			var bl := Label.new()
-			bl.text = "Palpite secreto pronto 🤖"
+			bl.text = "Palpite secreto pronto "
 			bl.add_theme_color_override("font_color", Color("#94a3b8"))
 			row.add_child(bl)
 		else:
@@ -3339,14 +3189,14 @@ func _open_universitarios() -> void:
 		_focus_answer_closeup_on(active_idx)
 		stage.led_wall.show_universitarios(led_cards, GameConfig.format_money(bonus_each))
 		_render_question_hud()
-		mp_status_banner = "🎓 Universitários: " + ", ".join(speech_parts)
+		mp_status_banner = "Universitários: " + ", ".join(speech_parts)
 		_broadcast_mp_state()
 		narrator.speak("Palpites revelados no telão! %s. E agora, %s, vai confiar na galera?" % [", ".join(speech_parts), p["name"]], _get_host_name().to_upper(), "hype")
 
 	mp_univ_reveal_cb = do_reveal
 
 	var rev_btn := Button.new()
-	rev_btn.text = "🎓 Revelar Palpites dos %d Amigos no Telão" % friend_indices.size()
+	rev_btn.text = "Revelar Palpites dos %d Amigos no Telão" % friend_indices.size()
 	_style_button(rev_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	rev_btn.pressed.connect(do_reveal)
 	modal_box.add_child(rev_btn)
@@ -3367,17 +3217,17 @@ func _open_cartas() -> void:
 	narrator.play_sfx("suspense")
 
 	var deck := [
-		{"label": "K♠", "name": "Rei", "elim": 0},
-		{"label": "A♥", "name": "Ás", "elim": 1},
-		{"label": "2♦", "name": "Dois", "elim": 2},
-		{"label": "3♣", "name": "Três", "elim": 3},
+		{"label": "K", "name": "Rei", "elim": 0},
+		{"label": "A", "name": "Ás", "elim": 1},
+		{"label": "2", "name": "Dois", "elim": 2},
+		{"label": "3", "name": "Três", "elim": 3},
 	]
 	deck.shuffle()
 
 	narrator.speak("Hora das Cartas, %s! Escolha uma das quatro cartas na mesa!" % p["name"], _get_host_name().to_upper(), "hype")
 
 	_clear_modal()
-	_add_modal_title("🃏 AJUDA DAS CARTAS", Color("#facc15"), 14)
+	_add_modal_title("AJUDA DAS CARTAS", Color("#facc15"), 14)
 	_add_modal_title("Escolha uma carta da mesa!", Color.WHITE, 20)
 
 	var crow := HBoxContainer.new()
@@ -3394,7 +3244,7 @@ func _open_cartas() -> void:
 	mp_card_cbs.clear()
 	for i in range(4):
 		var cbtn := Button.new()
-		cbtn.text = "★\nBUIU"
+		cbtn.text = "\nBUIU"
 		cbtn.custom_minimum_size = Vector2(115, 130)
 		_style_button(cbtn, Color("#0f294a"), Color("#1b4375"), Color("#facc15"), Color("#facc15"), 20)
 		var card_cap: Dictionary = deck[i]
@@ -3543,11 +3393,11 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 	heist_target_idx = -1
 
 	_clear_modal()
-	_add_modal_title("🦹 MINIGAME 2: ROUBO DO COFRE (%d/7)" % (active_idx + 1), Color("#f59e0b"), 14)
+	_add_modal_title("MINIGAME 2: ROUBO DO COFRE (%d/7)" % (active_idx + 1), Color("#f59e0b"), 14)
 	_add_modal_title("%s, escolha a categoria e sua estratégia!" % p["name"], Color.WHITE, 21)
 
 	var cat_lbl := Label.new()
-	cat_lbl.text = "1️⃣ ESCOLHA A CATEGORIA DA PERGUNTA:"
+	cat_lbl.text = "1⃣ ESCOLHA A CATEGORIA DA PERGUNTA:"
 	cat_lbl.add_theme_font_size_override("font_size", 13)
 	cat_lbl.add_theme_color_override("font_color", Color("#93c5fd"))
 	modal_box.add_child(cat_lbl)
@@ -3561,7 +3411,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 	var cat_btns: Array[Button] = []
 	for i in range(cats.size()):
 		var cb := Button.new()
-		cb.text = "📚 " + cats[i]
+		cb.text = "" + cats[i]
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cb.custom_minimum_size = Vector2(0, 38)
 		_style_button(cb, Color("#21c25e") if i == 0 else Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color("#022c22") if i == 0 else Color.WHITE, 14)
@@ -3578,7 +3428,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 		cat_grid.add_child(cb)
 
 	var tgt_lbl := Label.new()
-	tgt_lbl.text = "2️⃣ ESCOLHA SUA JOGADA (SEGURO +R$ 60 MIL ou ROUBAR R$ 50 MIL DE UM AMIGO!):"
+	tgt_lbl.text = "2⃣ ESCOLHA SUA JOGADA (SEGURO +R$ 60 MIL ou ROUBAR R$ 50 MIL DE UM AMIGO!):"
 	tgt_lbl.add_theme_font_size_override("font_size", 13)
 	tgt_lbl.add_theme_color_override("font_color", Color("#fde047"))
 	modal_box.add_child(tgt_lbl)
@@ -3592,7 +3442,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 	var tgt_btns: Array[Button] = []
 	var tgt_ids: Array[int] = [-1]
 	var safe_btn := Button.new()
-	safe_btn.text = "💰 Jogar Seguro (+R$ 60.000)"
+	safe_btn.text = "Jogar Seguro (+R$ 60.000)"
 	safe_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(safe_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 13)
 	tgt_btns.append(safe_btn)
@@ -3603,7 +3453,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 			continue
 		var fp: Dictionary = players[i]
 		var fb := Button.new()
-		fb.text = "🦹 Roubar %s (%s)" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
+		fb.text = "Roubar %s (%s)" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
 		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_style_button(fb, Color("#1e1b33"), Color("#3a1e3d"), fp["color"], Color.WHITE, 13)
 		tgt_btns.append(fb)
@@ -3625,7 +3475,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 		)
 
 	var launch_btn := Button.new()
-	launch_btn.text = "🎯 MANDAR A PERGUNTA!"
+	launch_btn.text = "MANDAR A PERGUNTA!"
 	launch_btn.custom_minimum_size = Vector2(0, 46)
 	_style_button(launch_btn, Color("#f59e0b"), Color("#fbbf24"), Color("#fef08a"), Color("#0f172a"), 16)
 	launch_btn.pressed.connect(func():
@@ -3666,11 +3516,11 @@ func _present_heist_question(tok: int) -> void:
 
 	stage.led_wall.show_heist_duel(p["name"], target_name, heist_category, current_q["question"], Color("#f59e0b"))
 
-	lbl_active_player.text = "🦹 %s  •  %s" % [
+	lbl_active_player.text = "%s  •  %s" % [
 		p["name"],
 		("ASSALTO AO COFRE DE %s!" % target_name.to_upper()) if heist_target_idx >= 0 else "JOGADA SEGURA (+R$ 60.000)",
 	]
-	lbl_diff_badge.text = "● NÍVEL %s" % str(current_q["difficulty"]).to_upper()
+	lbl_diff_badge.text = "NÍVEL %s" % str(current_q["difficulty"]).to_upper()
 	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(str(current_q["difficulty"])))
 	lbl_q_meta.text = "%s  •  Roubo %d/7" % [heist_category, active_idx + 1]
 	lbl_question.text = current_q["question"]
@@ -3738,7 +3588,7 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			var gain: int = max(stolen, 50000)
 			p["balance"] = int(p["balance"]) + gain
 			_sync_all_vip_plaques(active_idx)
-			_show_money_toast("🦹 %s ROUBOU +%s DE %s!" % [str(p["name"]).to_upper(), GameConfig.format_money(gain), str(victim["name"]).to_upper()], Color("#f59e0b"))
+			_show_money_toast("%s ROUBOU +%s DE %s!" % [str(p["name"]).to_upper(), GameConfig.format_money(gain), str(victim["name"]).to_upper()], Color("#f59e0b"))
 			stage.set_mood("correct")
 			stage.burst_confetti(true)
 			narrator.play_sfx("heist_steal")
@@ -3747,13 +3597,13 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "victory")), 3.0)
 			chars.trigger_contestant_reaction(heist_target_idx, "defeated", 3.2)
 			stage.led_wall.show_title("COFRE ROUBADO!", "%s LEVOU %s DE %s!" % [p["name"], GameConfig.format_money(gain), victim["name"]], Color("#f59e0b"))
-			lbl_explanation_banner.text = "🦹 ASSALTO CONCLUÍDO! %s ganhou +%s (roubou %s de %s)! %s" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"], exp_txt]
+			lbl_explanation_banner.text = "ASSALTO CONCLUÍDO! %s ganhou +%s (roubou %s de %s)! %s" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"], exp_txt]
 			explanation_banner.visible = true
 			narrator.speak("Assalto perfeito! %s acertou e levou %s, tirando %s direto do cofre de %s!" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"]], _get_host_name().to_upper(), "celebrate")
 		else:
 			victim["balance"] = int(victim["balance"]) + 25000
 			_sync_all_vip_plaques(heist_target_idx)
-			_show_money_toast("🛡️ %s DEFENDEU O COFRE E GANHOU +R$ 25.000!" % str(victim["name"]).to_upper(), Color("#38bdf8"))
+			_show_money_toast("%s DEFENDEU O COFRE E GANHOU +R$ 25.000!" % str(victim["name"]).to_upper(), Color("#38bdf8"))
 			stage.set_mood("wrong")
 			narrator.play_sfx("wrong")
 			cam_director.set_preset("vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]})
@@ -3761,7 +3611,7 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			chars.trigger_contestant_reaction(active_idx, "defeated", 2.8)
 			chars.trigger_contestant_reaction(heist_target_idx, str(victim.get("emote_id", "cheering")), 3.0)
 			stage.led_wall.show_title("ASSALTO FRACASSOU!", "%s DEFENDEU E GANHOU +R$ 25.000!" % victim["name"], Color("#ef4444"))
-			lbl_explanation_banner.text = "🛡️ FALHOU O ROUBO! Certa: %s) %s. %s ganhou +R$ 25.000 de defesa!" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), victim["name"]]
+			lbl_explanation_banner.text = "FALHOU O ROUBO! Certa: %s) %s. %s ganhou +R$ 25.000 de defesa!" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), victim["name"]]
 			explanation_banner.visible = true
 			narrator.speak("O feitiço virou contra o feiticeiro! %s errou o roubo e %s ganhou R$ 25.000 por defender o cofre! A resposta certa era %s." % [p["name"], victim["name"], str(current_q["options"][ans])], _get_host_name().to_upper(), "hype")
 	else:
@@ -3769,13 +3619,13 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			p["correct_count"] = int(p["correct_count"]) + 1
 			p["balance"] = int(p["balance"]) + 60000
 			_sync_all_vip_plaques(active_idx)
-			_show_money_toast("💰 +R$ 60.000 PARA %s!" % str(p["name"]).to_upper(), Color("#4ade80"))
+			_show_money_toast("+R$ 60.000 PARA %s!" % str(p["name"]).to_upper(), Color("#4ade80"))
 			stage.set_mood("correct")
 			stage.burst_confetti(false)
 			narrator.play_sfx("correct")
 			chars.trigger_contestant_reaction(active_idx, "cheering", 2.6)
 			stage.led_wall.show_title("NA CONTA!", "%s GARANTIU +R$ 60.000!" % p["name"], Color("#22c55e"))
-			lbl_explanation_banner.text = "✅ CERTA RESPOSTA! +R$ 60.000 no cofre de %s! %s" % [p["name"], exp_txt]
+			lbl_explanation_banner.text = "CERTA RESPOSTA! +R$ 60.000 no cofre de %s! %s" % [p["name"], exp_txt]
 			explanation_banner.visible = true
 			narrator.speak("Jogada segura e certeira! %s acertou e colocou R$ 60.000 limpos no cofre!" % p["name"], _get_host_name().to_upper(), "celebrate")
 		else:
@@ -3783,7 +3633,7 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			narrator.play_sfx("wrong")
 			chars.trigger_contestant_reaction(active_idx, "defeated", 2.6)
 			stage.led_wall.show_title("PASSOU PERTO!", "CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])], Color("#ef4444"))
-			lbl_explanation_banner.text = "❌ Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
+			lbl_explanation_banner.text = "Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
 			explanation_banner.visible = true
 			narrator.speak("Não foi dessa vez, %s! A resposta certa era %s." % [p["name"], str(current_q["options"][ans])], _get_host_name().to_upper(), "normal")
 
@@ -3838,7 +3688,7 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 
 	phase = "walking_in"
 	mp_reveal_answer = -1
-	mp_status_banner = "⚔️ %s está indo escolher seu adversário no X1!" % p["name"]
+	mp_status_banner = "%s está indo escolher seu adversário no X1!" % p["name"]
 	_broadcast_mp_state()
 	game_hud.visible = false
 	_sync_all_vip_plaques(p_idx)
@@ -3900,7 +3750,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 		x1_opponent_idx = (x1_challenger_idx + 1) % players.size()
 
 	_clear_modal()
-	_add_modal_title("⚔️ MINIGAME 2: DUELO X1 MATA-MATA", Color("#ef4444"), 14)
+	_add_modal_title("MINIGAME 2: DUELO X1 MATA-MATA", Color("#ef4444"), 14)
 	_add_modal_title("%s, escolha quem você vai desafiar no X1!" % p["name"], Color.WHITE, 21)
 	_add_modal_title("Regra: 10 perguntas pra cada 1 • Empate = Morte Súbita • Quem perder ZERA o cofre e o vencedor leva o prêmio!", Color("#fef08a"), 13)
 
@@ -3917,7 +3767,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 			continue
 		var fp: Dictionary = players[i]
 		var ob := Button.new()
-		ob.text = "⚔️ %s — Cofre: %s" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
+		ob.text = "%s — Cofre: %s" % [fp["name"], GameConfig.format_money(int(fp["balance"]))]
 		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ob.custom_minimum_size = Vector2(0, 40)
 		var is_sel := (i == x1_opponent_idx)
@@ -3949,9 +3799,9 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 	len_row.add_child(len_lbl)
 
 	var btn_10 := Button.new()
-	btn_10.text = "⚔️ 10 perguntas cada (Padrão)"
+	btn_10.text = "10 perguntas cada (Padrão)"
 	var btn_5 := Button.new()
-	btn_5.text = "⚡ 5 perguntas cada (Rápido)"
+	btn_5.text = "5 perguntas cada (Rápido)"
 	_style_button(btn_10, Color("#21c25e") if x1_questions_per_player == 10 else Color("#1e293b"), Color("#334155"), Color("#86efac"), Color("#022c22") if x1_questions_per_player == 10 else Color.WHITE, 12)
 	_style_button(btn_5, Color("#21c25e") if x1_questions_per_player == 5 else Color("#1e293b"), Color("#334155"), Color("#86efac"), Color("#022c22") if x1_questions_per_player == 5 else Color.WHITE, 12)
 	btn_10.pressed.connect(func():
@@ -3968,7 +3818,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 	len_row.add_child(btn_5)
 
 	var start_x1 := Button.new()
-	start_x1.text = "⚔️ COMEÇAR DUELO X1 AGORA!"
+	start_x1.text = "COMEÇAR DUELO X1 AGORA!"
 	start_x1.custom_minimum_size = Vector2(0, 48)
 	_style_button(start_x1, Color("#dc2626"), Color("#ef4444"), Color("#fef08a"), Color.WHITE, 16)
 	start_x1.pressed.connect(func():
@@ -4057,23 +3907,23 @@ func _present_x1_question(tok: int) -> void:
 		current_q["question"], x1_sudden_death
 	)
 
-	var role_tag := "⚔️ DESAFIANTE" if x1_active_slot == 0 else "🛡️ ADVERSÁRIO"
-	var sd_txt := "⚡ MORTE SÚBITA" if x1_sudden_death else ("Pergunta %d/%d" % [q_num, x1_questions_per_player])
-	lbl_active_player.text = "%s: %s  |  Placar X1: %s %d x %d %s" % [
-		role_tag, cur_p["name"], p1["name"], x1_scores[0], x1_scores[1], p2["name"]
+	var role_tag := "Desafiante" if x1_active_slot == 0 else "Adversário"
+	var sd_txt := "MORTE SÚBITA" if x1_sudden_death else ("Pergunta %d/%d" % [q_num, x1_questions_per_player])
+	lbl_active_player.text = "%s  •  %s %d x %d %s" % [
+		role_tag, p1["name"], x1_scores[0], x1_scores[1], p2["name"]
 	]
-	lbl_diff_badge.text = "● NÍVEL %s" % diff_tier.to_upper()
+	lbl_diff_badge.text = "Dificuldade: %s" % diff_tier
 	lbl_diff_badge.add_theme_color_override("font_color", GameConfig.get_difficulty_color(diff_tier))
 	lbl_q_meta.text = "%s • %s" % [current_q["category"], sd_txt]
-	lbl_question.text = str(current_q["question"]).to_upper()
+	lbl_question.text = str(current_q["question"])
 
 	var opts: Array = current_q["options"]
 	for i in range(4):
 		var b := opt_buttons[i]
-		b.text = str(opts[i]).to_upper()
+		b.text = str(opts[i])
 		b.disabled = false
 		if i < opt_num_labels.size():
-			opt_num_labels[i].add_theme_color_override("font_color", Color("#3b82f6"))
+			opt_num_labels[i].add_theme_color_override("font_color", UiKit.GOLD)
 		_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
 
 	game_hud.visible = true
@@ -4122,7 +3972,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 		x1_scores[x1_active_slot] += 1
 		cur_p["correct_count"] = int(cur_p["correct_count"]) + 1
 	mp_reveal_answer = ans
-	mp_status_banner = ("✅ PONTO PARA %s! (%d x %d)" % [cur_p["name"], x1_scores[0], x1_scores[1]]) if is_correct else ("❌ ERROU! Gabarito: %s" % GameConfig.LETTERS[ans])
+	mp_status_banner = ("PONTO PARA %s! (%d x %d)" % [cur_p["name"], x1_scores[0], x1_scores[1]]) if is_correct else ("ERROU! Gabarito: %s" % GameConfig.LETTERS[ans])
 	_broadcast_mp_state()
 
 	for i in range(4):
@@ -4138,7 +3988,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 		stage.set_mood("correct")
 		stage.trigger_crowd_cheer(2.0)
 		chars.trigger_contestant_reaction(cur_player_idx, "cheering", 2.0)
-		lbl_explanation_banner.text = "✅ PONTO PARA %s! Placar X1: %s %d x %d %s  •  %s" % [
+		lbl_explanation_banner.text = "PONTO PARA %s! Placar X1: %s %d x %d %s  •  %s" % [
 			str(cur_p["name"]).to_upper(), p1["name"], x1_scores[0], x1_scores[1], p2["name"], exp_txt
 		]
 		narrator.speak("Ponto de %s! Placar agora: %s %d, %s %d!" % [cur_p["name"], p1["name"], x1_scores[0], p2["name"], x1_scores[1]], _get_host_name().to_upper(), "celebrate")
@@ -4147,7 +3997,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 		stage.set_mood("wrong")
 		stage.trigger_crowd_gasp(2.0)
 		chars.trigger_contestant_reaction(cur_player_idx, "defeated", 2.0)
-		lbl_explanation_banner.text = "❌ ERROU! Certa: %s) %s. Placar X1: %s %d x %d %s" % [
+		lbl_explanation_banner.text = "ERROU! Certa: %s) %s. Placar X1: %s %d x %d %s" % [
 			GameConfig.LETTERS[ans], str(current_q["options"][ans]), p1["name"], x1_scores[0], x1_scores[1], p2["name"]
 		]
 		narrator.speak("Errou! A certa era %s. Placar segue %s %d, %s %d!" % [str(current_q["options"][ans]), p1["name"], x1_scores[0], p2["name"], x1_scores[1]], _get_host_name().to_upper(), "normal")
@@ -4162,7 +4012,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 		else:
 			enter_sd = true
 
-	var next_label := "Ver Resultado Final do X1" if duel_over else ("⚡ Ir para Morte Súbita!" if enter_sd else ("Próxima vez: %s" % (p2["name"] if x1_active_slot == 0 else p1["name"])))
+	var next_label := "Ver Resultado Final do X1" if duel_over else ("Ir para Morte Súbita!" if enter_sd else ("Próxima vez: %s" % (p2["name"] if x1_active_slot == 0 else p1["name"])))
 	await _wait_manual_advance(next_label)
 	if tok != _session_token:
 		return
@@ -4173,7 +4023,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 		if enter_sd:
 			x1_sudden_death = true
 			narrator.play_sfx("suspense")
-			_show_money_toast("⚡ EMPATE! MORTE SÚBITA NO X1!", Color("#facc15"))
+			_show_money_toast("EMPATE! MORTE SÚBITA NO X1!", Color("#facc15"))
 		x1_active_slot = 1 - x1_active_slot
 		await _present_x1_question(tok)
 
@@ -4211,17 +4061,17 @@ func _finish_x1_duel(tok: int) -> void:
 	var p1: Dictionary = players[x1_challenger_idx]
 	var p2: Dictionary = players[x1_opponent_idx]
 	var score_line := "%s %d x %d %s" % [p1["name"], x1_scores[0], x1_scores[1], p2["name"]]
-	stage.led_wall.show_title("⚔️ %s VENCEU O X1!" % winner["name"], "%s • %s PERDEU TUDO (%s)!" % [score_line, loser["name"], GameConfig.format_money(lost_points)], Color("#facc15"))
-	_show_money_toast("⚔️ %s VENCEU (+%s)! %s ZEROU O COFRE!" % [str(winner["name"]).to_upper(), GameConfig.format_money(reward), str(loser["name"]).to_upper()], Color("#ef4444"))
+	stage.led_wall.show_title("%s VENCEU O X1!" % winner["name"], "%s • %s PERDEU TUDO (%s)!" % [score_line, loser["name"], GameConfig.format_money(lost_points)], Color("#facc15"))
+	_show_money_toast("%s VENCEU (+%s)! %s ZEROU O COFRE!" % [str(winner["name"]).to_upper(), GameConfig.format_money(reward), str(loser["name"]).to_upper()], Color("#ef4444"))
 
 	_clear_modal()
-	_add_modal_title("⚔️ FIM DO DUELO X1 MATA-MATA!", Color("#ef4444"), 15)
-	_add_modal_title("🏆 %s VENCEU POR %s!" % [str(winner["name"]).to_upper(), score_line], Color("#fef08a"), 23)
-	_add_modal_title("💀 %s perdeu o X1 e perdeu todos os pontos do cofre (%s -> R$ 0)!" % [loser["name"], GameConfig.format_money(lost_points)], Color("#fca5a5"), 15)
-	_add_modal_title("💰 %s faturou +%s e agora soma %s!" % [winner["name"], GameConfig.format_money(reward), GameConfig.format_money(int(winner["balance"]))], Color("#4ade80"), 16)
+	_add_modal_title("FIM DO DUELO X1 MATA-MATA!", Color("#ef4444"), 15)
+	_add_modal_title("%s VENCEU POR %s!" % [str(winner["name"]).to_upper(), score_line], Color("#fef08a"), 23)
+	_add_modal_title("%s perdeu o X1 e perdeu todos os pontos do cofre (%s -> R$ 0)!" % [loser["name"], GameConfig.format_money(lost_points)], Color("#fca5a5"), 15)
+	_add_modal_title("%s faturou +%s e agora soma %s!" % [winner["name"], GameConfig.format_money(reward), GameConfig.format_money(int(winner["balance"]))], Color("#4ade80"), 16)
 
 	var cont_btn := Button.new()
-	cont_btn.text = "▶ Próximo Desafiante do Duelo X1 (Espaço)" if x1_turn_idx + 1 < players.size() else "▶ Encerrar Duelo X1 (Espaço)"
+	cont_btn.text = "Próximo Desafiante do Duelo X1 (Espaço)" if x1_turn_idx + 1 < players.size() else "Encerrar Duelo X1 (Espaço)"
 	cont_btn.custom_minimum_size = Vector2(0, 44)
 	_style_button(cont_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	cont_btn.pressed.connect(_trigger_manual_advance)
@@ -4283,12 +4133,12 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 	var cat_name := str(current_q["category"])
 	stage.led_wall.show_title(
 		"RODADA %d/3 • %s" % [round_num, cat_name.to_upper()],
-		"🔥 RODADA FINAL VALENDO DOBRO (2x)!" if mult == 2 else ("TEMA REVELADO • NÍVEL %s • FAÇAM SUAS APOSTAS!" % diff_tier.to_upper()),
+		"RODADA FINAL VALENDO DOBRO (2x)!" if mult == 2 else ("TEMA REVELADO • NÍVEL %s • FAÇAM SUAS APOSTAS!" % diff_tier.to_upper()),
 		Color("#facc15") if mult == 2 else Color("#ec4899")
 	)
 
 	var pct_choices := [0.25, 0.50, 0.75, 1.0]
-	var pct_labels := ["25%", "50%", "75%", "🔥 ALL-IN"]
+	var pct_labels := ["25%", "50%", "75%", "ALL-IN"]
 	var chosen_pct := {}
 
 	for i in range(players.size()):
@@ -4298,7 +4148,7 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 		finale_wagers[i] = int(round(float(base_bank) * default_p))
 
 	_clear_modal()
-	_add_modal_title("🔥 GRANDE FINAL TUDO OU NADA — RODADA %d DE 3 %s" % [round_num, "(DOBRO 2x!)" if mult == 2 else ""], Color("#facc15") if mult == 2 else Color("#ec4899"), 15)
+	_add_modal_title("GRANDE FINAL TUDO OU NADA — RODADA %d DE 3 %s" % [round_num, "(DOBRO 2x!)" if mult == 2 else ""], Color("#facc15") if mult == 2 else Color("#ec4899"), 15)
 	_add_modal_title("Tema: %s  •  Nível: %s" % [cat_name, diff_tier], Color.WHITE, 22)
 	_add_modal_title("Quem estiver com R$ 0 recebe R$ 40.000 de crédito de virada para apostar!", Color("#93c5fd"), 12)
 
@@ -4318,7 +4168,7 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 
 		if bool(fp["is_bot"]):
 			var bl := Label.new()
-			bl.text = "Aposta definida: %s 🤖" % GameConfig.format_money(int(finale_wagers[i]))
+			bl.text = "Aposta definida: %s " % GameConfig.format_money(int(finale_wagers[i]))
 			bl.add_theme_color_override("font_color", Color("#fde047"))
 			row.add_child(bl)
 		else:
@@ -4342,7 +4192,7 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 				row.add_child(wb)
 
 	var lock_btn := Button.new()
-	lock_btn.text = "🔒 TRAVAR APOSTAS E REVELAR A PERGUNTA!"
+	lock_btn.text = "TRAVAR APOSTAS E REVELAR A PERGUNTA!"
 	lock_btn.custom_minimum_size = Vector2(0, 46)
 	_style_button(lock_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 15)
 	lock_btn.pressed.connect(func():
@@ -4373,7 +4223,7 @@ func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 			"name": players[i]["name"],
 			"color": players[i]["color"],
 			"wager_text": GameConfig.format_money(w),
-			"tag": "🔥 ALL-IN!" if w >= base_b else ("2x!" if mult == 2 else ""),
+			"tag": "ALL-IN!" if w >= base_b else ("2x!" if mult == 2 else ""),
 		})
 	stage.led_wall.show_finale_wagers(round_num, current_q["category"], current_q["difficulty"], mult, w_info)
 
@@ -4385,7 +4235,7 @@ func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 			finale_answers[i] = 0
 
 	_clear_modal()
-	_add_modal_title("🎯 RODADA %d/3 • %s • %s" % [round_num, str(current_q["category"]).to_upper(), "VALENDO DOBRO 2x!" if mult == 2 else "TUDO OU NADA"], Color("#facc15"), 14)
+	_add_modal_title("RODADA %d/3 • %s • %s" % [round_num, str(current_q["category"]).to_upper(), "VALENDO DOBRO 2x!" if mult == 2 else "TUDO OU NADA"], Color("#facc15"), 14)
 	_add_modal_title(str(current_q["question"]), Color.WHITE, 19)
 
 	var opts: Array = current_q["options"]
@@ -4418,7 +4268,7 @@ func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 
 		if bool(fp["is_bot"]):
 			var bl := Label.new()
-			bl.text = "Resposta travada 🤖"
+			bl.text = "Resposta travada "
 			bl.add_theme_color_override("font_color", Color("#94a3b8"))
 			row.add_child(bl)
 		else:
@@ -4440,7 +4290,7 @@ func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 				row.add_child(ab)
 
 	var rev_btn := Button.new()
-	rev_btn.text = "✨ REVELAR RESPOSTA E ACERTAR AS CONTAS!"
+	rev_btn.text = "REVELAR RESPOSTA E ACERTAR AS CONTAS!"
 	rev_btn.custom_minimum_size = Vector2(0, 46)
 	_style_button(rev_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	rev_btn.pressed.connect(func():
@@ -4477,11 +4327,11 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 			if win_val > int(p["biggest_wager_win"]):
 				p["biggest_wager_win"] = win_val
 			winners.append(str(p["name"]))
-			summary_lines.append("✅ %s (%s): +%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(win_val), GameConfig.format_money(int(p["balance"]))])
+			summary_lines.append("%s (%s): +%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(win_val), GameConfig.format_money(int(p["balance"]))])
 			chars.trigger_contestant_reaction(i, "victory", 3.2)
 		else:
 			p["balance"] = max(0, int(p["balance"]) - w)
-			summary_lines.append("❌ %s (%s): -%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(w), GameConfig.format_money(int(p["balance"]))])
+			summary_lines.append("%s (%s): -%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(w), GameConfig.format_money(int(p["balance"]))])
 			chars.trigger_contestant_reaction(i, "defeated", 3.0)
 
 	_sync_all_vip_plaques(-1)
@@ -4496,7 +4346,7 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 	stage.led_wall.show_title("CERTA: %s — %s" % [GameConfig.LETTERS[ans], ans_txt], "%d AMIGOS ACERTARAM A APOSTA!" % winners.size(), Color("#22c55e") if not winners.is_empty() else Color("#ef4444"))
 
 	_clear_modal()
-	_add_modal_title("🎯 RESULTADO DA RODADA %d/3" % round_num, Color("#facc15"), 15)
+	_add_modal_title("RESULTADO DA RODADA %d/3" % round_num, Color("#facc15"), 15)
 	_add_modal_title("Resposta certa: %s) %s" % [GameConfig.LETTERS[ans], ans_txt], Color("#4ade80"), 20)
 	if not exp_txt.is_empty():
 		_add_modal_title(exp_txt, Color("#cbd5e1"), 13)
@@ -4505,11 +4355,11 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 		lbl.text = sl
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 14)
-		lbl.add_theme_color_override("font_color", Color("#86efac") if sl.begins_with("✅") else Color("#fca5a5"))
+		lbl.add_theme_color_override("font_color", Color("#86efac") if sl.begins_with("") else Color("#fca5a5"))
 		modal_box.add_child(lbl)
 
 	var next_btn := Button.new()
-	next_btn.text = "🏆 IR PARA O GRANDE PÓDIO! (Espaço)" if round_num == 3 else ("▶ RODADA %d/3 (Espaço)" % (round_num + 1))
+	next_btn.text = "IR PARA O GRANDE PÓDIO! (Espaço)" if round_num == 3 else ("RODADA %d/3 (Espaço)" % (round_num + 1))
 	next_btn.custom_minimum_size = Vector2(0, 44)
 	_style_button(next_btn, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	next_btn.pressed.connect(_trigger_manual_advance)
@@ -4536,7 +4386,7 @@ func _show_final_podium() -> void:
 	stage.set_mood("million")
 	stage.burst_confetti(true)
 	narrator.set_bgm_mood("studio")
-	cam_director.set_preset("celebration")
+	cam_director.set_preset("podium")
 
 	var ranked: Array = []
 	for i in range(players.size()):
@@ -4567,31 +4417,25 @@ func _show_final_podium() -> void:
 	narrator.play_sfx("million")
 	chars.trigger_host_gesture("cheering", 4.0)
 	chars.trigger_all_vip_reaction(-1, "victory", 4.0)
+	var top3: Array[int] = []
+	for rp in ranked.slice(0, 3):
+		top3.append(players.find(rp))
+	chars.stage_podium(top3)
+	for k in range(top3.size()):
+		chars.trigger_contestant_reaction(top3[k], str(players[top3[k]].get("emote_id", "victory")) if k == 0 else "clapping", 6.0)
 
 	_clear_modal()
-	_add_modal_title("🏆 GRANDE PÓDIO FINAL • SHOW DO BUIU", Color("#facc15"), 16)
-	_add_modal_title("👑 %s É O CAMPEÃO COM %s!" % [str(champ["name"]).to_upper(), GameConfig.format_money(int(champ["balance"]))], Color.WHITE, 23)
+	_place_modal("lado")
+	_add_modal_title("Fim de temporada", Color("#facc15"), 14)
+	_add_modal_title("%s venceu!" % str(champ["name"]), Color.WHITE, 30)
 
-	for i in range(ranked.size()):
-		var rp: Dictionary = ranked[i]
-		var rlbl := Label.new()
-		rlbl.text = "%s   %s  —  %s   (Acertos: %d | Vitórias X1: %d)" % [
-			"👑 1º" if i == 0 else "#%d" % (i + 1),
-			rp["name"],
-			GameConfig.format_money(int(rp["balance"])),
-			int(rp["correct_count"]),
-			int(rp["x1_wins"]),
-		]
-		rlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		rlbl.add_theme_font_size_override("font_size", 15 if i == 0 else 13)
-		rlbl.add_theme_color_override("font_color", Color("#fef08a") if i == 0 else rp["color"])
-		modal_box.add_child(rlbl)
+	_add_rank_rows(ranked, true)
 
 	var awards: Array[String] = []
 	if int(best_univ["bonus"]) > 0:
-		awards.append("🎓 Melhor Universitário: %s (+%s)" % [best_univ["name"], GameConfig.format_money(int(best_univ["bonus"]))])
+		awards.append("Melhor Universitário: %s (+%s)" % [best_univ["name"], GameConfig.format_money(int(best_univ["bonus"]))])
 	if int(best_x1["x1_wins"]) > 0:
-		awards.append("⚔️ Rei do X1: %s (%d vitórias)" % [best_x1["name"], int(best_x1["x1_wins"])])
+		awards.append("Rei do X1: %s (%d vitórias)" % [best_x1["name"], int(best_x1["x1_wins"])])
 	if not awards.is_empty():
 		_add_modal_title("  •  ".join(awards), Color("#4ade80"), 13)
 
@@ -4601,13 +4445,13 @@ func _show_final_podium() -> void:
 	modal_box.add_child(row)
 
 	var again := Button.new()
-	again.text = "🏆 Nova Temporada (2 Minigames)"
+	again.text = "Jogar de novo"
 	_style_button(again, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 15)
 	again.pressed.connect(func(): _start_season(false))
 	row.add_child(again)
 
 	var back := Button.new()
-	back.text = "🏠 Menu Principal"
+	back.text = "Menu principal"
 	_style_button(back, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
 	back.pressed.connect(_show_title_screen)
 	row.add_child(back)
@@ -4619,19 +4463,59 @@ func _show_final_podium() -> void:
 # =============================================================================
 # UTILITÁRIOS DE MODAL E AVANÇO MANUAL
 # =============================================================================
+## Posição da janela: "centro" escurece o palco; "baixo" e "lado" deixam os bonecos aparecendo
+func _place_modal(where: String) -> void:
+	if modal_center == null:
+		return
+	modal_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	modal_backdrop.color.a = 0.62
+	match where:
+		"baixo":
+			modal_center.anchor_top = 0.55
+			modal_center.anchor_bottom = 0.93
+			modal_backdrop.color.a = 0.20
+		"rodape":
+			modal_center.anchor_top = 0.785
+			modal_backdrop.color.a = 0.12
+		"lado":
+			modal_center.anchor_right = 0.44
+			modal_backdrop.color.a = 0.0
+
+
+func _add_rank_rows(ranked: Array, details: bool) -> void:
+	for i in range(ranked.size()):
+		var rp: Dictionary = ranked[i]
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UiKit.box(Color(1.0, 0.78, 0.24, 0.16) if i == 0 else Color(1, 1, 1, 0.04), 12, UiKit.GOLD if i == 0 else Color.TRANSPARENT, 1 if i == 0 else 0, Vector2(12, 7)))
+		modal_box.add_child(row)
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 14)
+		row.add_child(hb)
+		var pos := UiKit.label(hb, str(i + 1), 24, UiKit.GOLD if i == 0 else UiKit.MUTED, 900, true)
+		pos.custom_minimum_size.x = 26
+		hb.add_child(UiKit.portrait(GameConfig.get_portrait_for_avatar(str(rp["avatar_id"])), Vector2(44, 44), 10, rp["color"], 2))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", -2)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.add_child(v)
+		UiKit.label(v, str(rp["name"]), 18, UiKit.TEXT, 700)
+		if details:
+			UiKit.label(v, "%d acertos  •  %d vitórias no X1" % [int(rp["correct_count"]), int(rp["x1_wins"])], 13, UiKit.MUTED, 500)
+		var m := UiKit.label(hb, GameConfig.format_money(int(rp["balance"])), 19, UiKit.GOLD if i == 0 else UiKit.TEXT, 800)
+		m.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
 func _clear_modal() -> void:
+	_place_modal("centro")
 	for c in modal_box.get_children():
 		c.queue_free()
 
 
 func _add_modal_title(txt: String, col: Color, sz: int) -> void:
-	var l := Label.new()
-	l.text = txt
+	var l := UiKit.label(modal_box, txt, sz + (5 if sz >= 19 else 2), UiKit.TEXT if sz >= 19 else (UiKit.GOLD if sz == 14 else Color(col, 1.0).lerp(UiKit.TEXT, 0.45)), 800 if sz >= 19 else 600)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", sz)
-	l.add_theme_color_override("font_color", col)
-	modal_box.add_child(l)
 
 
 func _show_modal_animated() -> void:
@@ -4657,7 +4541,7 @@ func _close_modal() -> void:
 func _wait_manual_advance(label_txt: String) -> void:
 	waiting_advance = true
 	btn_advance.text = "%s (Espaço)" % label_txt
-	btn_advance.visible = true
+	btn_advance.visible = not (modal_backdrop.visible and phase in ["splash", "scoreboard"])
 	await manual_advance_pressed
 	waiting_advance = false
 	btn_advance.visible = false
@@ -4757,7 +4641,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	sc.add_child(col)
 
 	var hdr := Label.new()
-	hdr.text = "🌐 SALA MULTIPLAYER ONLINE (ESTILO JACKBOX)"
+	hdr.text = "SALA MULTIPLAYER ONLINE (ESTILO JACKBOX)"
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.add_theme_font_size_override("font_size", 16)
 	hdr.add_theme_color_override("font_color", Color("#fef08a"))
@@ -4802,7 +4686,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	ccol.add_child(lbl_mp_url)
 
 	var btn_copy := Button.new()
-	btn_copy.text = "📋 COPIAR LINK DA SALA PARA ENVIAR NO DISCORD"
+	btn_copy.text = "COPIAR LINK DA SALA PARA ENVIAR NO DISCORD"
 	btn_copy.custom_minimum_size = Vector2(0, 40)
 	_style_button(btn_copy, Color("#1d4ed8"), Color("#2563eb"), Color("#93c5fd"), Color.WHITE, 13)
 	btn_copy.pressed.connect(_copy_mp_join_url)
@@ -4820,7 +4704,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	srv_row.add_child(mp_server_edit)
 
 	var btn_srv := Button.new()
-	btn_srv.text = "🔄 Conectar"
+	btn_srv.text = "Conectar"
 	_style_button(btn_srv, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_srv.pressed.connect(func():
 		mp_server_url = mp_server_edit.text.strip_edges()
@@ -4832,7 +4716,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	srv_row.add_child(btn_srv)
 
 	lbl_mp_host_banner = Label.new()
-	lbl_mp_host_banner.text = "★ APRESENTADOR ATUAL: Buiu (usa a própria skin no palco!)"
+	lbl_mp_host_banner.text = "APRESENTADOR ATUAL: Buiu (usa a própria skin no palco!)"
 	lbl_mp_host_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl_mp_host_banner.add_theme_font_size_override("font_size", 12)
 	lbl_mp_host_banner.add_theme_color_override("font_color", Color("#fef08a"))
@@ -4849,7 +4733,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	col.add_child(mp_roster_box)
 
 	btn_mp_start_season = Button.new()
-	btn_mp_start_season.text = "🏆 COMEÇAR TEMPORADA MULTIPLAYER (AGUARDANDO 2+ PARTICIPANTES)"
+	btn_mp_start_season.text = "COMEÇAR TEMPORADA MULTIPLAYER (AGUARDANDO 2+ PARTICIPANTES)"
 	btn_mp_start_season.custom_minimum_size = Vector2(0, 46)
 	_style_button(btn_mp_start_season, Color("#21c25e"), Color("#34d399"), Color("#86efac"), Color("#022c22"), 14)
 	btn_mp_start_season.pressed.connect(func():
@@ -4865,7 +4749,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	col.add_child(mg_row)
 
 	btn_mp_start_m1 = Button.new()
-	btn_mp_start_m1.text = "💰 Só Show do Milhão"
+	btn_mp_start_m1.text = "Só Show do Milhão"
 	btn_mp_start_m1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(btn_mp_start_m1, Color("#0b2c20"), Color("#124733"), Color("#22c55e"), Color("#bbf7d0"), 13)
 	btn_mp_start_m1.pressed.connect(func():
@@ -4877,7 +4761,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	mg_row.add_child(btn_mp_start_m1)
 
 	btn_mp_start_x1 = Button.new()
-	btn_mp_start_x1.text = "⚔️ Só Duelo X1"
+	btn_mp_start_x1.text = "Só Duelo X1"
 	btn_mp_start_x1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(btn_mp_start_x1, Color("#450a0a"), Color("#7f1d1d"), Color("#ef4444"), Color("#fecaca"), 13)
 	btn_mp_start_x1.pressed.connect(func():
@@ -4889,7 +4773,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	mg_row.add_child(btn_mp_start_x1)
 
 	var btn_close := Button.new()
-	btn_close.text = "🔌 Fechar Sala Online e Voltar ao Menu Local"
+	btn_close.text = "Fechar Sala Online e Voltar ao Menu Local"
 	_style_button(btn_close, Color("#2a0f18"), Color("#451a28"), Color("#f87171"), Color("#fecaca"), 12)
 	btn_close.pressed.connect(_close_multiplayer_room)
 	col.add_child(btn_close)
@@ -4951,7 +4835,7 @@ func _copy_mp_join_url() -> void:
 		_show_money_toast("Aguardando link da sala...", Color("#f59e0b"))
 		return
 	DisplayServer.clipboard_set(jackbox.join_url)
-	_show_money_toast("📋 Link copiado: %s" % jackbox.join_url, Color("#4ade80"))
+	_show_money_toast("Link copiado: %s" % jackbox.join_url, Color("#4ade80"))
 
 
 func _refresh_mp_lobby_ui() -> void:
@@ -4965,15 +4849,15 @@ func _refresh_mp_lobby_ui() -> void:
 	if lbl_mp_host_banner != null:
 		var hname := _get_host_name()
 		if _has_connected_client(host_player_idx):
-			lbl_mp_host_banner.text = "★ APRESENTADOR(A): %s (com a própria skin no palco • %d participantes)" % [hname.to_upper(), playing_cnt]
+			lbl_mp_host_banner.text = "APRESENTADOR(A): %s (com a própria skin no palco • %d participantes)" % [hname.to_upper(), playing_cnt]
 			lbl_mp_host_banner.add_theme_color_override("font_color", Color("#fef08a"))
 		else:
-			lbl_mp_host_banner.text = "★ APRESENTADOR(A): %s (escolha abaixo qualquer amigo conectado!)" % hname.to_upper()
+			lbl_mp_host_banner.text = "APRESENTADOR(A): %s (escolha abaixo qualquer amigo conectado!)" % hname.to_upper()
 			lbl_mp_host_banner.add_theme_color_override("font_color", Color("#c4b5fd"))
 
 	if btn_mp_pill != null and mp_enabled:
 		var rcode_lbl := jackbox.room_code if not jackbox.room_code.is_empty() else "SALA"
-		btn_mp_pill.text = "🌐 %s • %d ONLINE (Copiar Link)" % [rcode_lbl, total_cnt]
+		btn_mp_pill.text = "%s • %d ONLINE (Copiar Link)" % [rcode_lbl, total_cnt]
 		btn_mp_pill.visible = true
 		if lbl_season_badge != null and (phase == "lobby" or phase == "title"):
 			lbl_season_badge.text = "SALA %s • %d ONLINE" % [rcode_lbl, total_cnt]
@@ -4989,7 +4873,7 @@ func _refresh_mp_lobby_ui() -> void:
 
 		var lbl := Label.new()
 		if occ:
-			var tag := "★ APRESENTADOR" if is_h else ("✅ PRONTO" if is_rdy else "🎮 Participante")
+			var tag := "APRESENTADOR" if is_h else ("PRONTO" if is_rdy else "Participante")
 			lbl.text = "#%d %s — %s" % [i + 1, p["name"], tag]
 			lbl.add_theme_color_override("font_color", Color("#fef08a") if (is_h or is_rdy) else p["color"])
 		else:
@@ -5001,7 +4885,7 @@ func _refresh_mp_lobby_ui() -> void:
 
 		if occ:
 			var hbtn := Button.new()
-			hbtn.text = "★ Host ✓" if is_h else "★ Escolher Host"
+			hbtn.text = "Host " if is_h else "Escolher Host"
 			hbtn.custom_minimum_size = Vector2(124, 26)
 			if is_h:
 				_style_button(hbtn, Color("#78350f"), Color("#92400e"), Color("#facc15"), Color("#fef08a"), 11)
@@ -5012,16 +4896,16 @@ func _refresh_mp_lobby_ui() -> void:
 				_set_host_player(cap_i, true)
 				chars.trigger_host_gesture("two_hand_wave", 1.8)
 				narrator.play_sfx("equip_skin")
-				_show_money_toast("★ %s agora é o(a) Apresentador(a) com a própria skin!" % players[cap_i]["name"], Color("#facc15"))
+				_show_money_toast("%s agora é o(a) Apresentador(a) com a própria skin!" % players[cap_i]["name"], Color("#facc15"))
 			)
 			row.add_child(hbtn)
 
 	if btn_mp_start_season != null:
 		if playing_cnt >= 2:
-			btn_mp_start_season.text = "🏆 COMEÇAR TEMPORADA (%s + %d PARTICIPANTES)!" % [_get_host_name().to_upper(), playing_cnt]
+			btn_mp_start_season.text = "COMEÇAR TEMPORADA (%s + %d PARTICIPANTES)!" % [_get_host_name().to_upper(), playing_cnt]
 			btn_mp_start_season.disabled = false
 		else:
-			btn_mp_start_season.text = "🏆 AGUARDANDO PARTICIPANTES (%d/2+ além do Apresentador)" % playing_cnt
+			btn_mp_start_season.text = "AGUARDANDO PARTICIPANTES (%d/2+ além do Apresentador)" % playing_cnt
 			btn_mp_start_season.disabled = false
 
 
@@ -5031,7 +4915,7 @@ func _on_jackbox_room_opened(code: String, url: String, _ips: Array) -> void:
 	if lbl_mp_url != null:
 		lbl_mp_url.text = url
 	if lbl_mp_status != null:
-		lbl_mp_status.text = "● SALA AO VIVO — PRONTA PARA RECEBER AMIGOS!"
+		lbl_mp_status.text = "SALA AO VIVO — PRONTA PARA RECEBER AMIGOS!"
 		lbl_mp_status.add_theme_color_override("font_color", Color("#4ade80"))
 	stage.led_wall.show_title("SALA %s" % code, "ENTRE PELO LINK: %s" % url, Color("#a78bfa"))
 	lbl_season_badge.text = "SALA %s • %d ONLINE" % [code, _get_connected_human_count()]
@@ -5041,7 +4925,7 @@ func _on_jackbox_room_opened(code: String, url: String, _ips: Array) -> void:
 
 func _on_jackbox_status_changed(is_online: bool, label_txt: String) -> void:
 	if lbl_mp_status != null:
-		lbl_mp_status.text = ("● " if is_online else "⏳ ") + label_txt
+		lbl_mp_status.text = ("" if is_online else "") + label_txt
 		lbl_mp_status.add_theme_color_override("font_color", Color("#4ade80") if is_online else Color("#facc15"))
 
 
@@ -5191,7 +5075,7 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 			stage.trigger_crowd_cheer(1.4)
 			narrator.play_sfx("ui_click")
 			var role_txt := "como Apresentador(a)!" if _is_player_host(target) else ("na Bancada VIP #%d!" % (target + 1))
-			_show_money_toast("🎮 %s entrou %s" % [players[target]["name"], role_txt], players[target]["color"])
+			_show_money_toast("%s entrou %s" % [players[target]["name"], role_txt], players[target]["color"])
 			_refresh_mp_lobby_ui()
 			_broadcast_mp_state()
 
@@ -5230,7 +5114,7 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 			_set_host_player(target_h, true)
 			chars.trigger_host_gesture("two_hand_wave", 2.0)
 			narrator.play_sfx("equip_skin")
-			_show_money_toast("★ %s foi escolhido(a) como Apresentador(a) com a própria skin!" % players[target_h]["name"], Color("#facc15"))
+			_show_money_toast("%s foi escolhido(a) como Apresentador(a) com a própria skin!" % players[target_h]["name"], Color("#facc15"))
 
 		"toggle_host_role":
 			if my_slot < 0 or (phase != "title" and phase != "lobby"):
@@ -5239,12 +5123,12 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 				var other := _pick_fallback_connected_host(my_slot)
 				if other != my_slot and _has_connected_client(other):
 					_set_host_player(other, true)
-					_show_money_toast("★ %s assumiu como Apresentador(a)!" % players[other]["name"], Color("#facc15"))
+					_show_money_toast("%s assumiu como Apresentador(a)!" % players[other]["name"], Color("#facc15"))
 			else:
 				_set_host_player(my_slot, true)
 				chars.trigger_host_gesture("two_hand_wave", 2.0)
 				narrator.play_sfx("equip_skin")
-				_show_money_toast("★ %s assumiu como Apresentador(a) com a própria skin!" % players[my_slot]["name"], Color("#facc15"))
+				_show_money_toast("%s assumiu como Apresentador(a) com a própria skin!" % players[my_slot]["name"], Color("#facc15"))
 
 		"customize":
 			if my_slot < 0 or (phase != "title" and phase != "lobby"):
@@ -5331,14 +5215,14 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 			mp_univ_client_votes[cid] = o_idx
 			var slot_lbl: Label = modal_box.find_child("mp_univ_slot_%d" % my_slot, true, false) as Label
 			if slot_lbl != null:
-				slot_lbl.text = "✅ Palpite secreto enviado!"
+				slot_lbl.text = "Palpite secreto enviado!"
 				slot_lbl.add_theme_color_override("font_color", Color("#4ade80"))
 			var expected_voters := 0
 			for i in range(players.size()):
 				if i != active_idx and _is_slot_playing(i):
 					expected_voters += 1
 			if mp_univ_status_lbl != null:
-				mp_univ_status_lbl.text = "📱 Votação SECRETA: %d/%d amigos já votaram!" % [mp_univ_votes.size(), expected_voters]
+				mp_univ_status_lbl.text = "Votação SECRETA: %d/%d amigos já votaram!" % [mp_univ_votes.size(), expected_voters]
 			narrator.play_sfx("select")
 			_broadcast_mp_state()
 			if expected_voters > 0 and mp_univ_votes.size() >= expected_voters and mp_univ_reveal_cb.is_valid():
@@ -5393,25 +5277,25 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 					else:
 						chars.trigger_contestant_reaction(my_slot, "clapping", 2.0)
 					narrator.play_sfx("applause")
-					_show_money_toast("👏 %s aplaudiu!" % pname, players[my_slot]["color"])
+					_show_money_toast("%s aplaudiu!" % pname, players[my_slot]["color"])
 				"cheer":
 					if is_h:
 						chars.trigger_host_gesture("cheering", 2.2)
 					else:
 						chars.trigger_contestant_reaction(my_slot, "cheering", 2.2)
 					stage.trigger_crowd_cheer(1.8)
-					_show_money_toast("🔥 %s está torcendo!" % pname, Color("#facc15"))
+					_show_money_toast("%s está torcendo!" % pname, Color("#facc15"))
 				"laugh":
 					if is_h:
 						chars.trigger_host_gesture("two_hand_wave", 2.0)
 					else:
 						chars.trigger_contestant_reaction(my_slot, "two_hand_wave", 2.0)
-					_show_money_toast("😂 %s mandou um blefe!" % pname, Color("#c084fc"))
+					_show_money_toast("%s mandou um blefe!" % pname, Color("#c084fc"))
 				"gasp":
 					if is_h:
 						chars.trigger_host_gesture("defeated", 1.8)
 					else:
 						chars.trigger_contestant_reaction(my_slot, "defeated", 1.8)
 					stage.trigger_crowd_gasp(1.4)
-					_show_money_toast("😱 %s ficou em choque!" % pname, Color("#f87171"))
+					_show_money_toast("%s ficou em choque!" % pname, Color("#f87171"))
 

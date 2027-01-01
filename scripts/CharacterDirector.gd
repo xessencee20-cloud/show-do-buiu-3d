@@ -111,7 +111,7 @@ func _normalize_character_materials(model: Node3D) -> void:
 				mat.metallic = 0.0
 				mat.metallic_specular = 0.38
 				mat.rim_enabled = true
-				mat.rim = 0.28
+				mat.rim = 0.14
 				mat.rim_tint = 0.55
 				mat.albedo_color = Color(1.0, 1.0, 1.0, mat.albedo_color.a)
 				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -816,6 +816,50 @@ void fragment() {
 	return root
 
 
+## Abertura: a turma em pé no palco, em V, olhando para a câmera
+func enter_title_lineup() -> void:
+	var order: Array[int] = []
+	for i in range(contestants.size()):
+		if i != _host_player_slot:
+			order.append(i)
+	var base := Vector3(0.0, StudioStage.DAIS_HEIGHT, 1.15)
+	if not host_actor.is_empty():
+		host_actor["container"].position = base
+		host_actor["target_pos"] = base
+		host_actor["target_rot_y"] = 0.0
+	for k in range(order.size()):
+		var i: int = order[k]
+		var actor: Dictionary = contestants[i]
+		var side: float = -1.0 if k % 2 == 0 else 1.0
+		var rank: float = float(k / 2) + 1.0
+		actor["state"] = "title_lineup"
+		actor["sit_target"] = 0.0
+		actor["sit_blend"] = 0.0
+		actor["container"].position = base + Vector3(side * rank * 0.92, 0.0, -rank * 0.50)
+		actor["container"].rotation.y = -side * rank * 0.10
+		stage.set_vip_chair_visible(i, true)
+		play_actor_anim(actor, "breathing_idle")
+
+
+## Final: campeão na frente, 2º e 3º ao lado; quem apresenta fica ao fundo
+func stage_podium(top: Array[int]) -> void:
+	var spots := [Vector3(0.0, 0.0, 1.30), Vector3(-1.15, 0.0, 0.55), Vector3(1.15, 0.0, 0.55)]
+	for k in range(mini(top.size(), 3)):
+		if top[k] < 0 or top[k] >= contestants.size():
+			continue
+		var actor: Dictionary = contestants[top[k]]
+		actor["state"] = "podium"
+		actor["sit_target"] = 0.0
+		actor["sit_blend"] = 0.0
+		actor["container"].position = Vector3(0.0, StudioStage.DAIS_HEIGHT, 0.0) + spots[k]
+		actor["container"].rotation.y = -float(spots[k].x) * 0.12
+	if not host_actor.is_empty():
+		var hp := Vector3(2.1, StudioStage.DAIS_HEIGHT, -0.9)
+		host_actor["container"].position = hp
+		host_actor["target_pos"] = hp
+		host_actor["target_rot_y"] = -0.35
+
+
 func enter_locker_preview(idx: int) -> void:
 	if idx < 0 or idx >= contestants.size():
 		return
@@ -831,7 +875,8 @@ func enter_locker_preview(idx: int) -> void:
 	actor["container"].visible = true
 	actor["container"].position = LOCKER_SHOWCASE_POS
 	actor["container"].rotation.y = _locker_preview_yaw
-	if idx == _host_player_slot and not host_actor.is_empty() and is_instance_valid(host_actor.get("container")):
+	# no vestiário só aparece quem está sendo editado
+	if not host_actor.is_empty() and is_instance_valid(host_actor.get("container")):
 		(host_actor["container"] as Node3D).visible = false
 	play_actor_anim(actor, "breathing_idle", 0.18)
 	actor["reaction_timer"] = 0.0
@@ -1035,6 +1080,7 @@ func reset_all_to_vip() -> void:
 		play_actor_anim(actor, "breathing_idle")
 
 	if not host_actor.is_empty():
+		host_actor["container"].visible = true
 		host_actor["container"].position = stage.host_intro_pos
 		host_actor["target_pos"] = stage.host_intro_pos
 		host_actor["container"].rotation.y = 0.0

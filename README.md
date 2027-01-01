@@ -2,6 +2,14 @@
 
 Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e **Brain Show**, construído em **Godot 4.4.1 (Forward+)** com **layout de TV 50/50 ao vivo**, **Jogador como Apresentador + Painel de Escolha de Perguntas**, **todos os 7 bonecos 3D customizados coloridos e animados** (`Buiu`, `Windust`, `Essency` em cadeira de rodas motorizada, `Juju`, `Nynxy`, `Remix` e `Fainho`), dublagem neural HD PT-BR fluida (**Edge-TTS 96kbps** + **Piper offline**), **Vestiário 3D / Loja de Skins**, **2 minigames principais em dinheiro**, **1.237 perguntas em PT-BR** com progressão de 4 níveis e **Launcher Auto-Updater via GitHub**.
 
+## Novidades da v4.0.0 — Reforma geral
+- **Bonecos com proporção adulta:** os 7 personagens usam os modelos realistas, com textura 2048 px refeita e esqueleto novo.
+- **Estúdio novo:** piso de LED, palco em degraus, telão animado, parede de ripas, feixes de luz e plateia 3D com a cara da turma.
+- **Interface nova:** menu, vestiário com retratos, pergunta no terço inferior da tela com o participante em destaque, alternativas A–D.
+- **Ritmo de TV:** suspense antes de revelar a resposta e pódio com os três primeiros no palco.
+- **Perguntas:** artigos corrigidos ("capital da Bolívia", "fica o Japão").
+- Ferramentas usadas na reforma: `tools/reforma_v4/` e `tools/corrigir_artigos.py`.
+
 ## Novidades da v3.9.0 — Bonecos repintados
 - **7 bonecos repintados em 360° (textura 2048 px):** sem escudo/botões/gola repetidos nas costas, sem a faixa bege no pescoço, sem manchas brancas nos sapatos. Arquivos em `assets/characters/`.
 - **Pesos do esqueleto refeitos:** acabaram as pontas soltas nos cotovelos.

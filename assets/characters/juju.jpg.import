@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/juju.jpg-974ce903a369eec3c3bd7cce8e3d934c.bpt
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0

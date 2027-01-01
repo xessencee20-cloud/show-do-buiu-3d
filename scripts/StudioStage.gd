@@ -16,16 +16,16 @@ const CROWD_PER_TIER_SIDE: int = 12 # 12 * 5 * 2 lados = 120 bonequinhos 3D!
 const CROWD_TOTAL: int = CROWD_TIERS * CROWD_PER_TIER_SIDE * 2
 
 const MOODS := {
-	"studio": {"beam": Color("#38bdf8"), "accent": Color("#38bdf8"), "wall": Color("#2a1e68")},
-	"intro": {"beam": Color("#facc15"), "accent": Color("#facc15"), "wall": Color("#312075")},
-	"tension": {"beam": Color("#f59e0b"), "accent": Color("#f59e0b"), "wall": Color("#3b1a5a")},
-	"correct": {"beam": Color("#22c55e"), "accent": Color("#22c55e"), "wall": Color("#173a5e")},
-	"wrong": {"beam": Color("#ef4444"), "accent": Color("#ef4444"), "wall": Color("#451738")},
-	"million": {"beam": Color("#facc15"), "accent": Color("#fde047"), "wall": Color("#472678")},
-	"heist": {"beam": Color("#f97316"), "accent": Color("#f59e0b"), "wall": Color("#3f1f52")},
-	"duel_x1": {"beam": Color("#ef4444"), "accent": Color("#38bdf8"), "wall": Color("#361858")},
-	"finale": {"beam": Color("#ec4899"), "accent": Color("#a855f7"), "wall": Color("#431a6e")},
-	"locker": {"beam": Color("#e2e8f0"), "accent": Color("#38bdf8"), "wall": Color("#1e1b4b")},
+	"studio": {"accent": Color("#3d7bff")},
+	"intro": {"accent": Color("#4c8dff")},
+	"tension": {"accent": Color("#7a4dff")},
+	"correct": {"accent": Color("#25d07a")},
+	"wrong": {"accent": Color("#ff3b52")},
+	"million": {"accent": Color("#ffb52e")},
+	"heist": {"accent": Color("#ff8a3d")},
+	"duel_x1": {"accent": Color("#ff3d5a")},
+	"finale": {"accent": Color("#b04dff")},
+	"locker": {"accent": Color("#3d7bff")},
 }
 
 var host_intro_pos := Vector3(0.0, DAIS_HEIGHT, 1.05)
@@ -42,10 +42,9 @@ var vip_chairs: Array[Dictionary] = []
 var hot_chair_node: Node3D = null
 
 # Plateia 3D animada (120 bonequinhos via MultiMeshInstance3D)
-var crowd_torso_mmi: MultiMeshInstance3D
-var crowd_head_mmi: MultiMeshInstance3D
-var crowd_hair_mmi: MultiMeshInstance3D
-var crowd_arms_mmi: MultiMeshInstance3D
+const CROWD_BODIES := ["buiu", "windust", "juju", "nynxy", "remix", "fainho"]
+const CROWD_POSES := ["idle", "cheer", "clap"]
+var _crowd_mms: Array = []
 var _crowd_specs: Array[Dictionary] = []
 var _crowd_cheer_timer: float = 0.0
 var _crowd_gasp_timer: float = 0.0
@@ -54,9 +53,8 @@ var _stage_static_lights: Array[Light3D] = []
 var _locker_lights: Array[Light3D] = []
 var _neon_mats: Array[StandardMaterial3D] = []
 var _balcony_trim_mats: Array[StandardMaterial3D] = []
-var _frieze_mats: Array[StandardMaterial3D] = []
-var _runway_stripes: Array[StandardMaterial3D] = []
-var _runway_mat: StandardMaterial3D
+var _fx_mats: Array[ShaderMaterial] = []
+var _beams: Array[Dictionary] = []
 var _follow_spot_pivot: Node3D
 var _follow_spot: SpotLight3D
 var _follow_target_node: Node3D = null
@@ -69,8 +67,8 @@ var _is_locker_lighting: bool = false
 
 var _elapsed: float = 0.0
 var _mood_name: String = "studio"
-var _target_accent := Color("#38bdf8")
-var _current_accent := Color("#38bdf8")
+var _target_accent := Color("#3d7bff")
+var _current_accent := Color("#3d7bff")
 
 
 func _ready() -> void:
@@ -94,59 +92,45 @@ func _ready() -> void:
 func _build_environment() -> void:
 	world_env = WorldEnvironment.new()
 	var env := Environment.new()
-
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#121942")
-	sky_mat.sky_horizon_color = Color("#241b5e")
-	sky_mat.ground_bottom_color = Color("#0b1029")
-	sky_mat.ground_horizon_color = Color("#181642")
-	sky.sky_material = sky_mat
-
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#04060f")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	# Luz ambiente suave em azul-arroxeado escuro (sem fundo preto vazio e sem estourar pele!)
-	env.ambient_light_color = Color("#463b7a")
-	env.ambient_light_energy = 0.44
+	env.ambient_light_color = Color("#5a6bb5")
+	env.ambient_light_energy = 0.34
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 
-	# Tone Mapping ACES + exposição 1.0 + Glow contido somente nos neons
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
+	env.tonemap_exposure = 1.08
 	env.tonemap_white = 6.0
 
 	env.ssr_enabled = true
-	env.ssr_max_steps = 48
-	env.ssr_fade_in = 0.14
-	env.ssr_fade_out = 1.8
-
+	env.ssr_max_steps = 56
+	env.ssr_fade_in = 0.12
+	env.ssr_fade_out = 2.2
 	env.ssao_enabled = true
-	env.ssao_radius = 0.70
-	env.ssao_intensity = 0.75
+	env.ssao_radius = 0.8
+	env.ssao_intensity = 1.6
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.22
-	env.glow_strength = 0.65
-	env.glow_bloom = 0.06
-	env.glow_hdr_threshold = 1.45
-	env.set_glow_level(0, false)
-	env.set_glow_level(1, true)
-	env.set_glow_level(2, true)
-	env.set_glow_level(3, false)
-	env.set_glow_level(4, false)
-	env.set_glow_level(5, false)
-	env.set_glow_level(6, false)
+	env.glow_intensity = 0.55
+	env.glow_strength = 0.95
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.05
+	for lv in range(7):
+		env.set_glow_level(lv, lv >= 1 and lv <= 4)
 
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.06
 	env.fog_enabled = false
 	env.volumetric_fog_enabled = false
-
 	world_env.environment = env
 	add_child(world_env)
 
 	var probe := ReflectionProbe.new()
 	probe.size = Vector3(34.0, 15.0, 34.0)
 	probe.position = Vector3(0.0, 4.8, -1.0)
-	probe.intensity = 0.75
+	probe.intensity = 0.8
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	add_child(probe)
 
@@ -179,345 +163,107 @@ func _make_neon_mat(color: Color, energy: float) -> StandardMaterial3D:
 	return m
 
 
+func _fx_mat(code: String) -> ShaderMaterial:
+	var m := StudioFx.shader_mat(code)
+	_fx_mats.append(m)
+	return m
+
+
 func _build_studio_architecture() -> void:
-	## Arena circular de TV em azul-marinho, roxo real e arcos dourados (referência direta do estúdio!)
-	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color("#242a6b")
-	wall_mat.roughness = 0.72
-	wall_mat.metallic = 0.15
-	wall_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-
-	# Parede circular contínua de fundo (cast_shadow OFF para nunca bloquear o Key Light do estúdio!)
-	var cyclorama := MeshInstance3D.new()
-	cyclorama.name = "StudioCycloramaWall"
-	cyclorama.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var ccyl := CylinderMesh.new()
-	ccyl.top_radius = 17.2
-	ccyl.bottom_radius = 17.2
-	ccyl.height = 12.6
-	ccyl.radial_segments = 64
-	ccyl.cap_top = false
-	ccyl.cap_bottom = false
-	cyclorama.mesh = ccyl
-	cyclorama.material_override = wall_mat
-	cyclorama.position = Vector3(0.0, 6.1, -1.0)
-	add_child(cyclorama)
-
-	# Cúpula/teto azul-marinho com cast_shadow OFF para a luz principal entrar 100% limpa no palco!
-	var ceil_mesh := MeshInstance3D.new()
+	## Estúdio noturno: paredes de ripas de LED, pórtico do telão, telões laterais, treliças e feixes móveis
+	var wall := StudioFx.part(self, StudioFx.cylinder(17.2, 17.2, 12.6, 96), _fx_mat(StudioFx.WALL), Vector3(0.0, 6.1, -1.0))
+	(wall.mesh as CylinderMesh).cap_top = false
+	(wall.mesh as CylinderMesh).cap_bottom = false
+	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ceil_mesh := StudioFx.part(self, StudioFx.cylinder(17.4, 17.4, 0.3), _make_studio_mat(Color("#05070f"), 0.1, 0.95), Vector3(0.0, 12.3, -1.0))
 	ceil_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var ceil_cyl := CylinderMesh.new()
-	ceil_cyl.top_radius = 17.4
-	ceil_cyl.bottom_radius = 17.4
-	ceil_cyl.height = 0.3
-	ceil_cyl.radial_segments = 48
-	ceil_mesh.mesh = ceil_cyl
-	ceil_mesh.material_override = _make_studio_mat(Color("#151c48"), 0.25, 0.75)
-	ceil_mesh.position = Vector3(0.0, 12.3, -1.0)
-	add_child(ceil_mesh)
 
-	var arch_blue := _make_studio_mat(Color("#2a2f7d"), 0.32, 0.42)
-	var gold_mat := _make_studio_mat(Color("#e5b548"), 0.84, 0.26)
-	var truss_mat := _make_studio_mat(Color("#36415c"), 0.86, 0.30)
+	var dark := _make_studio_mat(Color("#0e1532"), 0.55, 0.32)
+	var gold := _make_studio_mat(Color("#d9a441"), 0.95, 0.24)
+	var gold_line := _make_neon_mat(StudioFx.GOLD, 2.2)
+	var truss := _make_studio_mat(Color("#1a2036"), 0.85, 0.38)
 
-	# Grande arco azul-real e dourado emoldurando o telão LED ao fundo
 	for side in [-1.0, 1.0]:
-		var col := MeshInstance3D.new()
-		var cbox := BoxMesh.new()
-		cbox.size = Vector3(0.72, 9.6, 0.72)
-		col.mesh = cbox
-		col.material_override = arch_blue
-		col.position = Vector3(side * 7.85, 4.8, -8.35)
-		add_child(col)
+		# Pórtico em camadas que emoldura o telão
+		for k in range(3):
+			var x: float = side * (7.35 + float(k) * 0.62)
+			var h: float = 7.4 - float(k) * 0.9
+			StudioFx.part(self, StudioFx.rounded_box(Vector3(0.46, h, 0.5), 0.1), dark, Vector3(x, h * 0.5, -8.15 + float(k) * 0.28))
+			StudioFx.part(self, StudioFx.rounded_box(Vector3(0.035, h - 0.5, 0.03), 0.012, 2), gold_line, Vector3(x - side * 0.16, h * 0.5, -7.88 + float(k) * 0.28))
+		# Telão lateral
+		var scr := StudioFx.part(self, StudioFx.rounded_box(Vector3(6.6, 2.3, 0.12), 0.05), _make_studio_mat(Color("#0a0f22"), 0.6, 0.3), Vector3(side * 12.5, 6.7, -4.6), Vector3(0.0, side * -0.86, 0.0))
+		var q := QuadMesh.new()
+		q.size = Vector2(6.3, 2.0)
+		StudioFx.part(scr, q, _fx_mat(StudioFx.SCREEN), Vector3(0.0, 0.0, 0.075))
+		StudioFx.part(scr, StudioFx.rounded_box(Vector3(6.62, 0.05, 0.16), 0.02, 2), gold, Vector3(0.0, -1.17, 0.0))
 
-		var gtrim := MeshInstance3D.new()
-		var gbox := BoxMesh.new()
-		gbox.size = Vector3(0.14, 9.6, 0.78)
-		gtrim.mesh = gbox
-		gtrim.material_override = gold_mat
-		gtrim.position = Vector3(side * 7.45, 4.8, -8.32)
-		add_child(gtrim)
-
-		# Painel LED decorativo roxo/ciano acima das arquibancadas esquerda e direita
-		var frieze_mat := _make_neon_mat(Color("#7c3aed"), 1.15)
-		_frieze_mats.append(frieze_mat)
-		var frieze := MeshInstance3D.new()
-		var fbox := BoxMesh.new()
-		fbox.size = Vector3(7.6, 1.25, 0.14)
-		frieze.mesh = fbox
-		frieze.material_override = frieze_mat
-		frieze.position = Vector3(side * 12.6, 6.25, -4.4)
-		frieze.rotation.y = side * -0.82
-		add_child(frieze)
-
-		# Moldura dourada superior/inferior do painel lateral
-		for fy in [-0.68, 0.68]:
-			var fbar := MeshInstance3D.new()
-			var fb := BoxMesh.new()
-			fb.size = Vector3(7.8, 0.12, 0.20)
-			fbar.mesh = fb
-			fbar.material_override = gold_mat
-			fbar.position = Vector3(side * 12.6, 6.25 + fy, -4.4)
-			fbar.rotation.y = side * -0.82
-			add_child(fbar)
-
-		# Braço de câmera de TV suspensa (flanqueando esquerda e direita como na referência!)
-		var boom := Node3D.new()
-		boom.position = Vector3(side * 11.4, 7.6, -2.0)
-		boom.rotation.y = side * -0.58
-		add_child(boom)
-
-		var arm := MeshInstance3D.new()
-		var abox := BoxMesh.new()
-		abox.size = Vector3(2.4, 0.14, 0.14)
-		arm.mesh = abox
-		arm.material_override = truss_mat
-		arm.position = Vector3(-side * 0.9, -0.35, 0.0)
-		arm.rotation.z = side * 0.24
-		boom.add_child(arm)
-
-		var cam_body := MeshInstance3D.new()
-		var cambox := BoxMesh.new()
-		cambox.size = Vector3(0.42, 0.34, 0.62)
-		cam_body.mesh = cambox
-		cam_body.material_override = _make_studio_mat(Color("#1e293b"), 0.72, 0.32)
-		cam_body.position = Vector3(-side * 1.9, -0.78, 0.0)
-		cam_body.rotation.y = side * 0.45
-		boom.add_child(cam_body)
-
-		var lens := MeshInstance3D.new()
-		var lcyl := CylinderMesh.new()
-		lcyl.top_radius = 0.10
-		lcyl.bottom_radius = 0.12
-		lcyl.height = 0.22
-		lens.mesh = lcyl
-		lens.material_override = _make_studio_mat(Color("#0f172a"), 0.9, 0.15)
-		lens.position = Vector3(-side * 1.9, -0.78, 0.34)
-		lens.rotation.x = PI * 0.5
-		boom.add_child(lens)
-
-	# Anel superior metálico de iluminação + 16 refletores decorativos quentes (ZERO cones volumétricos!)
-	var truss := MeshInstance3D.new()
-	var ttorus := TorusMesh.new()
-	ttorus.inner_radius = 9.55
-	ttorus.outer_radius = 9.85
-	ttorus.rings = 64
-	truss.mesh = ttorus
-	truss.material_override = truss_mat
-	truss.position = Vector3(0.0, 8.65, -1.6)
-	add_child(truss)
-
-	var lamp_body_mat := _make_studio_mat(Color("#1e293b"), 0.85, 0.25)
-	var bulb_mat := _make_neon_mat(Color("#fef08a"), 1.65)
-	for i in range(16):
-		var ang: float = lerpf(-2.35, 2.35, float(i) / 15.0)
-		var lx: float = sin(ang) * 9.65
-		var lz: float = -cos(ang) * 9.65 - 1.6
-		var housing := MeshInstance3D.new()
-		var hcyl := CylinderMesh.new()
-		hcyl.top_radius = 0.16
-		hcyl.bottom_radius = 0.22
-		hcyl.height = 0.30
-		housing.mesh = hcyl
-		housing.material_override = lamp_body_mat
-		housing.position = Vector3(lx, 8.32, lz)
-		housing.rotation.x = 0.32
-		add_child(housing)
-
-		var lens_glow := MeshInstance3D.new()
-		var lsph := SphereMesh.new()
-		lsph.radius = 0.15
-		lsph.height = 0.18
-		lens_glow.mesh = lsph
-		lens_glow.material_override = bulb_mat
-		lens_glow.position = Vector3(lx, 8.18, lz + 0.06)
-		add_child(lens_glow)
+	# Treliça dupla no teto com refletores móveis
+	for spec in [[9.6, 8.9, 0.07], [9.6, 9.35, 0.07], [5.4, 9.5, 0.06]]:
+		StudioFx.part(self, StudioFx.ring(float(spec[0]), float(spec[2])), truss, Vector3(0.0, float(spec[1]), -1.6))
+	for i in range(40):
+		var a := TAU * float(i) / 40.0
+		StudioFx.part(self, StudioFx.cylinder(0.025, 0.025, 0.5, 6), truss, Vector3(sin(a) * 9.6, 9.12, cos(a) * 9.6 - 1.6), Vector3(0.0, -a, 0.5 if i % 2 == 0 else -0.5))
+	var lens_mat := _make_neon_mat(Color("#dfe9ff"), 3.0)
+	for i in range(14):
+		var on_inner := i % 3 == 2
+		var ang: float = lerpf(-2.5, 2.5, float(i) / 13.0)
+		var rad := 5.4 if on_inner else 9.5
+		var head := Node3D.new()
+		head.position = Vector3(sin(ang) * rad, 9.1 if on_inner else 8.7, -cos(ang) * rad - 1.6)
+		add_child(head)
+		StudioFx.part(head, StudioFx.rounded_box(Vector3(0.34, 0.30, 0.46), 0.09), truss, Vector3.ZERO)
+		StudioFx.part(head, StudioFx.cylinder(0.13, 0.13, 0.05, 20), lens_mat, Vector3(0.0, 0.0, -0.25), Vector3(PI * 0.5, 0.0, 0.0))
+		var bm := StudioFx.shader_mat(StudioFx.BEAM)
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.10
+		cone.bottom_radius = 1.25
+		cone.height = 11.0
+		cone.radial_segments = 28
+		cone.cap_top = false
+		cone.cap_bottom = false
+		var beam := StudioFx.part(head, cone, bm, Vector3(0.0, 0.0, -5.7), Vector3(PI * 0.5, 0.0, 0.0))
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_beams.append({"head": head, "mat": bm, "phase": float(i) * 1.37, "gold": i % 4 == 1, "aim": Vector3(sin(ang) * 3.2, 0.0, -cos(ang) * 2.4)})
 
 
 func _build_reflective_floor() -> void:
-	var floor_mesh := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 17.4
-	cyl.bottom_radius = 17.4
-	cyl.height = 0.08
-	cyl.radial_segments = 72
-	floor_mesh.mesh = cyl
-	floor_mesh.position = Vector3(0.0, -0.04, 0.0)
-
-	var floor_mat := StandardMaterial3D.new()
-	floor_mat.albedo_color = Color("#131c44")
-	floor_mat.metallic = 0.62
-	floor_mat.roughness = 0.18
-	floor_mat.clearcoat_enabled = true
-	floor_mat.clearcoat = 0.85
-	floor_mat.clearcoat_roughness = 0.08
-	floor_mesh.material_override = floor_mat
-	add_child(floor_mesh)
-
-	# Anéis suaves no piso (emissão contida para não estourar Bloom!)
-	var ring_specs := [
-		{"r": 4.25, "c": Color("#38bdf8"), "e": 1.15},
-		{"r": 7.60, "c": Color("#818cf8"), "e": 1.05},
-		{"r": 8.65, "c": Color("#eab308"), "e": 0.90},
-	]
-	for spec in ring_specs:
-		var mat := _make_neon_mat(spec["c"], float(spec["e"]))
-		_neon_mats.append(mat)
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = float(spec["r"]) - 0.04
-		torus.outer_radius = float(spec["r"]) + 0.04
-		torus.rings = 72
-		torus.ring_segments = 12
-		ring.mesh = torus
-		ring.material_override = mat
-		ring.position = Vector3(0.0, 0.012, -0.35)
-		add_child(ring)
-
-	# Passarela iluminada central até o palco
-	_runway_mat = StandardMaterial3D.new()
-	_runway_mat.albedo_color = Color("#1c2b63")
-	_runway_mat.metallic = 0.45
-	_runway_mat.roughness = 0.22
-	_runway_mat.emission_enabled = true
-	_runway_mat.emission = Color("#38bdf8")
-	_runway_mat.emission_energy_multiplier = 0.35
-
-	var runway := MeshInstance3D.new()
-	var rbox := BoxMesh.new()
-	rbox.size = Vector3(2.1, 0.022, 4.4)
-	runway.mesh = rbox
-	runway.material_override = _runway_mat
-	runway.position = Vector3(0.15, 0.011, 3.10)
-	add_child(runway)
-
-	for s in range(6):
-		var smat := _make_neon_mat(Color("#facc15"), 0.95)
-		_runway_stripes.append(smat)
-		var stripe := MeshInstance3D.new()
-		var sbox := BoxMesh.new()
-		sbox.size = Vector3(1.75, 0.010, 0.11)
-		stripe.mesh = sbox
-		stripe.material_override = smat
-		stripe.position = Vector3(0.15, 0.024, 4.85 - float(s) * 0.56)
-		add_child(stripe)
+	StudioFx.part(self, StudioFx.cylinder(17.4, 17.4, 0.08, 96), _fx_mat(StudioFx.FLOOR), Vector3(0.0, -0.04, 0.0))
 
 
 func _build_central_stage() -> void:
-	## Palco central circular em 3 degraus concêntricos azul-marinho/roxo + bordas suaves + púlpito dourado!
-	var dais_mat := StandardMaterial3D.new()
-	dais_mat.albedo_color = Color("#18275c")
-	dais_mat.metallic = 0.48
-	dais_mat.roughness = 0.20
-	dais_mat.clearcoat_enabled = true
-	dais_mat.clearcoat = 0.85
+	## Palco em 3 degraus com fio de ouro, púlpito do apresentador e poltrona central
+	var side_mat := _make_studio_mat(Color("#0d1434"), 0.6, 0.24)
+	var top_mat := _fx_mat(StudioFx.DAIS)
+	for st in [[3.62, 0.06], [3.30, 0.18], [3.0, 0.30]]:
+		var r: float = st[0]
+		var y: float = st[1]
+		StudioFx.part(self, StudioFx.cylinder(r, r, 0.12, 96), top_mat if y > 0.25 else side_mat, Vector3(0.0, y, -0.35))
+		var tm := _make_neon_mat(StudioFx.GOLD if y > 0.25 else StudioFx.BLUE, 2.4 if y > 0.25 else 1.7)
+		_neon_mats.append(tm)
+		StudioFx.part(self, StudioFx.ring(r, 0.013), tm, Vector3(0.0, y + 0.052, -0.35))
 
-	var step_specs := [
-		{"r_top": 3.55, "r_bot": 3.72, "h": 0.12, "y": 0.06, "c": Color("#818cf8")},
-		{"r_top": 3.25, "r_bot": 3.40, "h": 0.12, "y": 0.18, "c": Color("#38bdf8")},
-		{"r_top": 2.95, "r_bot": 3.08, "h": 0.12, "y": 0.30, "c": Color("#facc15")},
-	]
-	for st in step_specs:
-		var tier := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = float(st["r_top"])
-		cyl.bottom_radius = float(st["r_bot"])
-		cyl.height = float(st["h"])
-		cyl.radial_segments = 64
-		tier.mesh = cyl
-		tier.material_override = dais_mat
-		tier.position = Vector3(0.0, float(st["y"]), -0.35)
-		add_child(tier)
+	var gold := _make_studio_mat(Color("#d9a441"), 0.95, 0.22)
+	var body := _make_studio_mat(Color("#101a44"), 0.5, 0.25)
+	var pod := Node3D.new()
+	pod.position = Vector3(-1.05, DAIS_HEIGHT, -0.35)
+	pod.rotation.y = PI * 0.16
+	add_child(pod)
+	StudioFx.part(pod, StudioFx.cylinder(0.34, 0.40, 0.05), gold, Vector3(0.0, 0.025, 0.0))
+	StudioFx.part(pod, StudioFx.rounded_box(Vector3(0.50, 0.92, 0.34), 0.13, 6), body, Vector3(0.0, 0.52, 0.0))
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.30, 0.62)
+	StudioFx.part(pod, qm, _fx_mat(StudioFx.SCREEN), Vector3(0.0, 0.52, 0.173))
+	StudioFx.part(pod, StudioFx.rounded_box(Vector3(0.80, 0.055, 0.50), 0.027, 4), gold, Vector3(0.0, 1.02, 0.02), Vector3(0.14, 0.0, 0.0))
+	StudioFx.part(pod, StudioFx.rounded_box(Vector3(0.72, 0.02, 0.42), 0.01, 2), body, Vector3(0.0, 1.052, 0.025), Vector3(0.14, 0.0, 0.0))
+	var mic := _make_studio_mat(Color("#0b0e18"), 0.8, 0.35)
+	StudioFx.part(pod, StudioFx.cylinder(0.008, 0.010, 0.30, 10), mic, Vector3(0.16, 1.18, 0.02), Vector3(-0.35, 0.0, 0.0))
+	var tip := CapsuleMesh.new()
+	tip.radius = 0.022
+	tip.height = 0.085
+	StudioFx.part(pod, tip, mic, Vector3(0.16, 1.33, -0.04), Vector3(-0.55, 0.0, 0.0))
 
-		var trim_mat := _make_neon_mat(st["c"], 1.10)
-		_neon_mats.append(trim_mat)
-		var trim := MeshInstance3D.new()
-		var tor := TorusMesh.new()
-		tor.inner_radius = float(st["r_top"]) - 0.03
-		tor.outer_radius = float(st["r_top"]) + 0.03
-		tor.rings = 72
-		trim.mesh = tor
-		trim.material_override = trim_mat
-		trim.position = Vector3(0.0, float(st["y"]) + float(st["h"]) * 0.5 - 0.005, -0.35)
-		add_child(trim)
-
-	# Púlpito real azul e dourado do apresentador (inspirado direto na imagem de referência!)
-	var royal_blue := _make_studio_mat(Color("#25378a"), 0.32, 0.34)
-	var gold_mat := _make_studio_mat(Color("#e8ba4c"), 0.88, 0.22)
-	var screen_glow := _make_neon_mat(Color("#38bdf8"), 1.05)
-
-	var podium_root := Node3D.new()
-	podium_root.position = Vector3(-1.05, DAIS_HEIGHT, -0.35)
-	podium_root.rotation.y = PI * 0.16
-	add_child(podium_root)
-
-	var pbase := MeshInstance3D.new()
-	var pb_box := BoxMesh.new()
-	pb_box.size = Vector3(0.84, 0.10, 0.62)
-	pbase.mesh = pb_box
-	pbase.material_override = gold_mat
-	pbase.position = Vector3(0.0, 0.05, 0.0)
-	podium_root.add_child(pbase)
-
-	var pbody := MeshInstance3D.new()
-	var pbody_box := BoxMesh.new()
-	pbody_box.size = Vector3(0.68, 0.88, 0.46)
-	pbody.mesh = pbody_box
-	pbody.material_override = royal_blue
-	pbody.position = Vector3(0.0, 0.54, 0.0)
-	podium_root.add_child(pbody)
-
-	var ppanel := MeshInstance3D.new()
-	var pp_box := BoxMesh.new()
-	pp_box.size = Vector3(0.46, 0.58, 0.04)
-	ppanel.mesh = pp_box
-	ppanel.material_override = screen_glow
-	ppanel.position = Vector3(0.0, 0.54, 0.23)
-	podium_root.add_child(ppanel)
-
-	var ptop := MeshInstance3D.new()
-	var pt_box := BoxMesh.new()
-	pt_box.size = Vector3(0.88, 0.09, 0.62)
-	ptop.mesh = pt_box
-	ptop.material_override = gold_mat
-	ptop.position = Vector3(0.0, 1.01, 0.02)
-	ptop.rotation.x = 0.10
-	podium_root.add_child(ptop)
-
-	# 2 microfones gooseneck dourados/pretos no púlpito
-	var mic_dark := _make_studio_mat(Color("#1e293b"), 0.85, 0.25)
-	for mx in [-0.18, 0.18]:
-		var stem := MeshInstance3D.new()
-		var scyl := CylinderMesh.new()
-		scyl.top_radius = 0.010
-		scyl.bottom_radius = 0.013
-		scyl.height = 0.24
-		stem.mesh = scyl
-		stem.material_override = mic_dark
-		stem.position = Vector3(mx, 1.15, 0.08)
-		stem.rotation.x = -0.30
-		podium_root.add_child(stem)
-
-		var tip := MeshInstance3D.new()
-		var tsph := SphereMesh.new()
-		tsph.radius = 0.026
-		tsph.height = 0.052
-		tip.mesh = tsph
-		tip.material_override = gold_mat
-		tip.position = Vector3(mx, 1.26, 0.01)
-		podium_root.add_child(tip)
-
-	# Ponto de destaque (Hot Seat) — poltrona azul-real e dourada (oculta automaticamente para o Essency!)
-	var hot_ring := MeshInstance3D.new()
-	var htor := TorusMesh.new()
-	htor.inner_radius = 0.56
-	htor.outer_radius = 0.62
-	hot_ring.mesh = htor
-	hot_ring.material_override = _make_neon_mat(Color("#facc15"), 1.25)
-	hot_ring.position = hot_seat_anchor + Vector3(0.0, 0.012, 0.0)
-	add_child(hot_ring)
-
-	var hot_chair := _create_studio_chair(Color("#facc15"), HOT_SEAT_HEIGHT, true)
+	StudioFx.part(self, StudioFx.ring(0.62, 0.014), _make_neon_mat(StudioFx.GOLD, 2.6), hot_seat_anchor + Vector3(0.0, 0.01, 0.0))
+	var hot_chair := _create_studio_chair(StudioFx.GOLD, HOT_SEAT_HEIGHT, true)
 	hot_chair.position = hot_seat_anchor
 	hot_chair.rotation.y = hot_seat_facing_rot_y
 	add_child(hot_chair)
@@ -525,105 +271,37 @@ func _build_central_stage() -> void:
 
 
 func _create_studio_chair(accent: Color, seat_height: float, is_hot: bool) -> Node3D:
-	## Poltrona de TV azul-real com detalhes dourados e abas baixas (nunca atravessa os braços dos bonecos!)
+	## Poltrona estofada de cantos arredondados, com encosto envolvente e fio de luz na cor do jogador
 	var group := Node3D.new()
+	var fabric := _make_studio_mat(Color("#16225a") if is_hot else Color("#121a40"), 0.05, 0.62)
+	fabric.rim_enabled = true
+	fabric.rim = 0.5
+	fabric.rim_tint = 0.6
+	var gold := _make_studio_mat(Color("#d9a441"), 0.95, 0.24)
+	var neon := _make_neon_mat(accent, 1.9)
 
-	var velvet := StandardMaterial3D.new()
-	velvet.albedo_color = Color("#203a8f") if is_hot else Color("#182961")
-	velvet.roughness = 0.52
-	velvet.metallic = 0.12
+	StudioFx.part(group, StudioFx.cylinder(0.30, 0.35, 0.035), gold, Vector3(0.0, 0.018, 0.0))
+	StudioFx.part(group, StudioFx.cylinder(0.045, 0.06, maxf(0.15, seat_height - 0.14), 24), gold, Vector3(0.0, 0.03 + (seat_height - 0.14) * 0.5, 0.0))
+	StudioFx.part(group, StudioFx.rounded_box(Vector3(0.66, 0.16, 0.60), 0.07, 5), fabric, Vector3(0.0, seat_height - 0.08, 0.02))
 
-	var gold := _make_studio_mat(Color("#e5b548"), 0.86, 0.24)
-	var neon := _make_neon_mat(accent, 1.35 if is_hot else 1.15)
-
-	var base := MeshInstance3D.new()
-	var bcyl := CylinderMesh.new()
-	bcyl.top_radius = 0.34
-	bcyl.bottom_radius = 0.40
-	bcyl.height = 0.06
-	base.mesh = bcyl
-	base.material_override = gold
-	base.position.y = 0.03
-	group.add_child(base)
-
-	var ring := MeshInstance3D.new()
-	var rtorus := TorusMesh.new()
-	rtorus.inner_radius = 0.36
-	rtorus.outer_radius = 0.40
-	ring.mesh = rtorus
-	ring.material_override = neon
-	ring.position.y = 0.065
-	group.add_child(ring)
-
-	var stem_h: float = maxf(0.18, seat_height - 0.14)
-	var stem := MeshInstance3D.new()
-	var scyl := CylinderMesh.new()
-	scyl.top_radius = 0.065
-	scyl.bottom_radius = 0.085
-	scyl.height = stem_h
-	stem.mesh = scyl
-	stem.material_override = gold
-	stem.position.y = 0.06 + stem_h * 0.5
-	group.add_child(stem)
-
-	var cushion := MeshInstance3D.new()
-	var cbox := BoxMesh.new()
-	cbox.size = Vector3(0.68, 0.11, 0.58)
-	cushion.mesh = cbox
-	cushion.material_override = velvet
-	cushion.position = Vector3(0.0, seat_height - 0.05, 0.02)
-	group.add_child(cushion)
-
-	var back_h: float = 0.90 if is_hot else 0.78
-	var back := MeshInstance3D.new()
-	var bbox := BoxMesh.new()
-	bbox.size = Vector3(0.66, back_h, 0.11)
-	back.mesh = bbox
-	back.material_override = velvet
-	back.position = Vector3(0.0, seat_height + back_h * 0.5 - 0.02, -0.27)
-	back.rotation.x = -0.09
-	group.add_child(back)
-
-	# Moldura dourada no topo do encosto
-	var top_trim := MeshInstance3D.new()
-	var ttbox := BoxMesh.new()
-	ttbox.size = Vector3(0.70, 0.055, 0.13)
-	top_trim.mesh = ttbox
-	top_trim.material_override = gold
-	top_trim.position = Vector3(0.0, seat_height + back_h - 0.02, -0.31)
-	group.add_child(top_trim)
-
-	for sx in [-0.33, 0.33]:
-		var strip := MeshInstance3D.new()
-		var stbox := BoxMesh.new()
-		stbox.size = Vector3(0.036, back_h * 0.84, 0.045)
-		strip.mesh = stbox
-		strip.material_override = neon
-		strip.position = Vector3(sx, seat_height + back_h * 0.5 - 0.02, -0.24)
-		strip.rotation.x = -0.09
-		group.add_child(strip)
-
-		# Aba lateral baixa (zero colisão com braços!)
-		var bolster := MeshInstance3D.new()
-		var abox := BoxMesh.new()
-		abox.size = Vector3(0.055, 0.09, 0.42)
-		bolster.mesh = abox
-		bolster.material_override = velvet
-		bolster.position = Vector3(sx * 1.07, seat_height + 0.02, -0.05)
-		group.add_child(bolster)
-
+	var back_h: float = 0.92 if is_hot else 0.80
+	# Encosto em 3 gomos, abraçando as costas
+	for k in [-1, 0, 1]:
+		var w: float = 0.30 if k == 0 else 0.20
+		var px: float = float(k) * 0.235
+		StudioFx.part(group, StudioFx.rounded_box(Vector3(w, back_h - absf(float(k)) * 0.10, 0.11), 0.05, 5), fabric,
+			Vector3(px, seat_height + back_h * 0.5 - 0.03 - absf(float(k)) * 0.03, -0.29 + absf(float(k)) * 0.035), Vector3(-0.09, float(k) * -0.32, 0.0))
+	StudioFx.part(group, StudioFx.rounded_box(Vector3(0.62, 0.022, 0.03), 0.01, 2), neon, Vector3(0.0, seat_height - 0.165, 0.30))
+	for sx in [-1.0, 1.0]:
+		StudioFx.part(group, StudioFx.rounded_box(Vector3(0.018, back_h * 0.78, 0.018), 0.008, 2), neon, Vector3(sx * 0.345, seat_height + back_h * 0.46, -0.235), Vector3(-0.09, 0.0, 0.0))
+		StudioFx.part(group, StudioFx.rounded_box(Vector3(0.07, 0.10, 0.42), 0.034, 4), fabric, Vector3(sx * 0.36, seat_height + 0.03, -0.05))
 	return group
 
 
 func _create_vip_plaque(chair_idx: int, player_name: String, money: int, accent: Color) -> Dictionary:
 	var root := Node3D.new()
 
-	var housing := MeshInstance3D.new()
-	var hbox := BoxMesh.new()
-	hbox.size = Vector3(1.18, 0.46, 0.09)
-	housing.mesh = hbox
-	housing.material_override = _make_studio_mat(Color("#1b2554"), 0.58, 0.28)
-	root.add_child(housing)
+	StudioFx.part(root, StudioFx.rounded_box(Vector3(1.20, 0.48, 0.10), 0.045, 5), _make_studio_mat(Color("#0d1434"), 0.6, 0.25), Vector3.ZERO)
 
 	var vp := SubViewport.new()
 	vp.size = Vector2i(512, 192)
@@ -633,49 +311,37 @@ func _create_vip_plaque(chair_idx: int, player_name: String, money: int, accent:
 
 	var bg := ColorRect.new()
 	bg.size = Vector2(512, 192)
-	bg.color = Color("#0c1538")
+	bg.color = Color("#0b1230")
 	vp.add_child(bg)
-
 	var border_panel := Panel.new()
 	border_panel.size = Vector2(512, 192)
 	var bstyle := StyleBoxFlat.new()
 	bstyle.bg_color = Color(0, 0, 0, 0)
-	bstyle.border_color = accent
-	bstyle.set_border_width_all(8)
+	bstyle.border_color = Color(1, 1, 1, 0.0)
+	bstyle.set_border_width_all(7)
 	border_panel.add_theme_stylebox_override("panel", bstyle)
 	vp.add_child(border_panel)
-
 	var bar := ColorRect.new()
-	bar.position = Vector2(8, 8)
-	bar.size = Vector2(496, 38)
+	bar.position = Vector2(0, 0)
+	bar.size = Vector2(14, 192)
 	bar.color = accent
 	vp.add_child(bar)
-
-	var tag_lbl := Label.new()
-	tag_lbl.position = Vector2(8, 10)
-	tag_lbl.size = Vector2(496, 34)
-	tag_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tag_lbl.text = "BANCADA VIP #%d" % (chair_idx + 1)
-	tag_lbl.add_theme_font_size_override("font_size", 22)
-	tag_lbl.add_theme_color_override("font_color", Color("#090f24"))
-	vp.add_child(tag_lbl)
-
 	var name_lbl := Label.new()
-	name_lbl.position = Vector2(12, 56)
-	name_lbl.size = Vector2(488, 56)
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.position = Vector2(34, 20)
+	name_lbl.size = Vector2(460, 70)
+	name_lbl.clip_text = true
 	name_lbl.text = player_name.to_upper()
-	name_lbl.add_theme_font_size_override("font_size", 42)
+	name_lbl.add_theme_font_override("font", UiKit.font(800))
+	name_lbl.add_theme_font_size_override("font_size", 54)
 	name_lbl.add_theme_color_override("font_color", Color.WHITE)
 	vp.add_child(name_lbl)
-
 	var money_lbl := Label.new()
-	money_lbl.position = Vector2(12, 118)
-	money_lbl.size = Vector2(488, 56)
-	money_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	money_lbl.position = Vector2(34, 98)
+	money_lbl.size = Vector2(460, 70)
 	money_lbl.text = GameConfig.format_money(money)
-	money_lbl.add_theme_font_size_override("font_size", 40)
-	money_lbl.add_theme_color_override("font_color", Color("#4ade80"))
+	money_lbl.add_theme_font_override("font", UiKit.font(700))
+	money_lbl.add_theme_font_size_override("font_size", 50)
+	money_lbl.add_theme_color_override("font_color", StudioFx.GOLD)
 	vp.add_child(money_lbl)
 
 	var face := MeshInstance3D.new()
@@ -686,7 +352,7 @@ func _create_vip_plaque(chair_idx: int, player_name: String, money: int, accent:
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fmat.albedo_texture = vp.get_texture()
 	face.material_override = fmat
-	face.position.z = 0.048
+	face.position.z = 0.054
 	root.add_child(face)
 
 	return {
@@ -711,7 +377,7 @@ func _build_vip_chairs() -> void:
 		{"x": 5.95, "z": 1.65, "y": VIP_RISER_Y, "rot_y": -0.46},
 	]
 
-	var riser_mat := _make_studio_mat(Color("#152152"), 0.45, 0.28)
+	var riser_mat := _make_studio_mat(Color("#0d1434"), 0.6, 0.24)
 	var gold_mat := _make_studio_mat(Color("#e5b548"), 0.84, 0.26)
 
 	for idx in range(specs.size()):
@@ -732,15 +398,8 @@ func _build_vip_chairs() -> void:
 		pad.position = Vector3(base_pos.x, riser_y * 0.5, base_pos.z)
 		add_child(pad)
 
-		var ring_mat := _make_neon_mat(accent, 1.18)
-		var ring := MeshInstance3D.new()
-		var rtorus := TorusMesh.new()
-		rtorus.inner_radius = 0.95
-		rtorus.outer_radius = 1.00
-		ring.mesh = rtorus
-		ring.material_override = ring_mat
-		ring.position = Vector3(base_pos.x, riser_y + 0.008, base_pos.z)
-		add_child(ring)
+		var ring_mat := _make_neon_mat(accent, 1.9)
+		StudioFx.part(self, StudioFx.ring(0.97, 0.013), ring_mat, Vector3(base_pos.x, riser_y + 0.004, base_pos.z))
 
 		var chair := _create_studio_chair(accent, VIP_CHAIR_HEIGHT, false)
 		chair.position = base_pos
@@ -792,10 +451,10 @@ func _build_vip_chairs() -> void:
 
 func _build_curved_bleachers_and_crowd() -> void:
 	## Arquibancada curva em 5 degraus (esquerda e direita) + 120 bonequinhos 3D estilizados (MultiMeshInstance3D)
-	var step_mat := _make_studio_mat(Color("#192252"), 0.25, 0.65)
-	var riser_wall_mat := _make_studio_mat(Color("#1e2a66"), 0.35, 0.45)
+	var step_mat := _make_studio_mat(Color("#080c1c"), 0.1, 0.85)
+	var riser_wall_mat := _make_studio_mat(Color("#0c1230"), 0.55, 0.3)
 	var gold_rail_mat := _make_studio_mat(Color("#e5b548"), 0.82, 0.28)
-	var balcony_glow := _make_neon_mat(Color("#38bdf8"), 1.05)
+	var balcony_glow := _make_neon_mat(StudioFx.BLUE, 1.8)
 	_balcony_trim_mats.append(balcony_glow)
 
 	var center_z: float = -0.60
@@ -834,20 +493,20 @@ func _build_curved_bleachers_and_crowd() -> void:
 
 			var rail := MeshInstance3D.new()
 			var rbox := BoxMesh.new()
-			rbox.size = Vector3(arc_len + 0.04, 0.11, 0.30)
+			rbox.size = Vector3(arc_len + 0.04, 0.05, 0.26)
 			rail.mesh = rbox
 			rail.material_override = gold_rail_mat
 			rail.position = Vector3(wx, 0.95, wz)
 			rail.rotation.y = -ang
 			add_child(rail)
 
-			if s % 2 == 0:
+			if true:
 				var strip := MeshInstance3D.new()
 				var sbox := BoxMesh.new()
-				sbox.size = Vector3(arc_len * 0.85, 0.28, 0.05)
+				sbox.size = Vector3(arc_len * 0.98, 0.03, 0.03)
 				strip.mesh = sbox
 				strip.material_override = balcony_glow
-				strip.position = Vector3(sin(ang) * (r_wall - 0.12), 0.48, -cos(ang) * (r_wall - 0.12) + center_z)
+				strip.position = Vector3(sin(ang) * (r_wall - 0.13), 0.74, -cos(ang) * (r_wall - 0.12) + center_z)
 				strip.rotation.y = -ang
 				add_child(strip)
 
@@ -871,81 +530,11 @@ func _build_curved_bleachers_and_crowd() -> void:
 				tread.rotation.y = -ang
 				add_child(tread)
 
-	# =========================================================================
-	# 120 BONEQUINHOS 3D ESTILIZADOS DA PLATEIA (MultiMeshInstance3D + set_instance_color!)
-	# =========================================================================
-	var shirt_palette := [
-		Color("#ef4444"), Color("#f97316"), Color("#eab308"), Color("#22c55e"),
-		Color("#06b6d4"), Color("#3b82f6"), Color("#8b5cf6"), Color("#ec4899"),
-		Color("#14b8a6"), Color("#f43f5e"), Color("#a855f7"), Color("#38bdf8"),
-	]
-	var skin_palette := [
-		Color("#f5cfa8"), Color("#e8b88d"), Color("#d69c72"),
-		Color("#b77b52"), Color("#8a5436"), Color("#f2d5ba"),
-	]
-	var hair_palette := [
-		Color("#1f1a17"), Color("#3b281c"), Color("#6b4423"),
-		Color("#c48b3b"), Color("#a93f1f"), Color("#2c252b"),
-	]
-
-	var torso_mesh := CapsuleMesh.new()
-	torso_mesh.radius = 0.19
-	torso_mesh.height = 0.62
-	torso_mesh.radial_segments = 12
-	torso_mesh.rings = 4
-
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.185
-	head_mesh.height = 0.37
-	head_mesh.radial_segments = 14
-	head_mesh.rings = 8
-
-	var hair_mesh := SphereMesh.new()
-	hair_mesh.radius = 0.192
-	hair_mesh.height = 0.25
-	hair_mesh.radial_segments = 12
-	hair_mesh.rings = 6
-
-	var arm_mesh := CapsuleMesh.new()
-	arm_mesh.radius = 0.062
-	arm_mesh.height = 0.38
-	arm_mesh.radial_segments = 8
-	arm_mesh.rings = 3
-
-	var crowd_mat := StandardMaterial3D.new()
-	crowd_mat.vertex_color_use_as_albedo = true
-	crowd_mat.roughness = 0.72
-	crowd_mat.metallic = 0.04
-
-	var mm_torso := MultiMesh.new()
-	mm_torso.transform_format = MultiMesh.TRANSFORM_3D
-	mm_torso.use_colors = true
-	mm_torso.mesh = torso_mesh
-	mm_torso.instance_count = CROWD_TOTAL
-
-	var mm_head := MultiMesh.new()
-	mm_head.transform_format = MultiMesh.TRANSFORM_3D
-	mm_head.use_colors = true
-	mm_head.mesh = head_mesh
-	mm_head.instance_count = CROWD_TOTAL
-
-	var mm_hair := MultiMesh.new()
-	mm_hair.transform_format = MultiMesh.TRANSFORM_3D
-	mm_hair.use_colors = true
-	mm_hair.mesh = hair_mesh
-	mm_hair.instance_count = CROWD_TOTAL
-
-	var mm_arms := MultiMesh.new()
-	mm_arms.transform_format = MultiMesh.TRANSFORM_3D
-	mm_arms.use_colors = true
-	mm_arms.mesh = arm_mesh
-	mm_arms.instance_count = CROWD_TOTAL * 2
-
+	# 120 pessoas: 6 corpos x 3 poses (parado, comemorando, batendo palma), com roupa variada e na penumbra
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202607
 	_crowd_specs.clear()
-
-	var idx := 0
+	var counts := {}
 	for w_i in range(2):
 		var wing: Dictionary = wing_angles[w_i]
 		var a0: float = float(wing["start"]) + 0.06
@@ -955,116 +544,96 @@ func _build_curved_bleachers_and_crowd() -> void:
 			var yt: float = 0.68 + float(t) * tier_dh
 			for k in range(CROWD_PER_TIER_SIDE):
 				var frac: float = (float(k) + 0.5) / float(CROWD_PER_TIER_SIDE)
-				# Leve intercalação entre degraus para todos os rostinhos ficarem visíveis!
-				var stagger: float = (0.025 if t % 2 == 1 else -0.025)
-				var ang: float = lerpf(a0, a1, clampf(frac + stagger, 0.03, 0.97))
-				var px: float = sin(ang) * (rt + rng.randf_range(-0.08, 0.08))
-				var pz: float = -cos(ang) * (rt + rng.randf_range(-0.08, 0.08)) + center_z
-				var base_pos := Vector3(px, yt, pz)
-				# Vira de frente para o palco central (0, y, -0.35)
-				var yaw: float = atan2(0.0 - px, -0.35 - pz) + rng.randf_range(-0.12, 0.12)
-				var sc: float = rng.randf_range(0.90, 1.12)
-
-				var shirt_c: Color = shirt_palette[rng.randi() % shirt_palette.size()]
-				var skin_c: Color = skin_palette[rng.randi() % skin_palette.size()]
-				var hair_c: Color = hair_palette[rng.randi() % hair_palette.size()]
-
-				mm_torso.set_instance_color(idx, shirt_c)
-				mm_head.set_instance_color(idx, skin_c)
-				mm_hair.set_instance_color(idx, hair_c)
-				mm_arms.set_instance_color(idx * 2, shirt_c.lerp(skin_c, 0.35))
-				mm_arms.set_instance_color(idx * 2 + 1, shirt_c.lerp(skin_c, 0.35))
-
+				var ang: float = lerpf(a0, a1, clampf(frac + (0.025 if t % 2 == 1 else -0.025) + rng.randf_range(-0.012, 0.012), 0.03, 0.97))
+				var px: float = sin(ang) * (rt + rng.randf_range(-0.10, 0.10))
+				var pz: float = -cos(ang) * (rt + rng.randf_range(-0.10, 0.10)) + center_z
+				var body: int = rng.randi() % CROWD_BODIES.size()
+				counts[body] = int(counts.get(body, 0)) + 1
 				_crowd_specs.append({
-					"pos": base_pos,
-					"yaw": yaw,
-					"scale": sc,
+					"pos": Vector3(px, yt - 0.10, pz),
+					"yaw": atan2(-px, -0.35 - pz) + rng.randf_range(-0.18, 0.18),
+					"scale": rng.randf_range(0.93, 1.07),
 					"phase": rng.randf_range(0.0, TAU),
-					"speed": rng.randf_range(1.9, 3.1),
+					"speed": rng.randf_range(1.5, 2.6),
 					"tier": t,
+					"body": body,
+					"slot": int(counts[body]) - 1,
+					"clapper": rng.randf() < 0.45,
+					"tint": Color.from_hsv(rng.randf(), rng.randf_range(0.0, 0.45), rng.randf_range(0.55, 1.0)),
 				})
-				idx += 1
 
-	crowd_torso_mmi = MultiMeshInstance3D.new()
-	crowd_torso_mmi.name = "CrowdTorsoMMI"
-	crowd_torso_mmi.multimesh = mm_torso
-	crowd_torso_mmi.material_override = crowd_mat
-	add_child(crowd_torso_mmi)
+	var crowd_mat := StandardMaterial3D.new()
+	crowd_mat.vertex_color_use_as_albedo = true
+	crowd_mat.vertex_color_is_srgb = true
+	crowd_mat.albedo_color = Color(0.34, 0.38, 0.58)
+	crowd_mat.roughness = 0.8
+	crowd_mat.rim_enabled = true
+	crowd_mat.rim = 0.6
+	crowd_mat.rim_tint = 0.3
+	_crowd_mms.clear()
+	for b in range(CROWD_BODIES.size()):
+		var row: Array = []
+		for pose in CROWD_POSES:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = load("res://assets/crowd/%s_%s.res" % [CROWD_BODIES[b], pose])
+			mm.instance_count = int(counts.get(b, 0))
+			var mmi := MultiMeshInstance3D.new()
+			mmi.name = "Plateia_%s_%s" % [CROWD_BODIES[b], pose]
+			mmi.multimesh = mm
+			mmi.material_override = crowd_mat
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi)
+			row.append(mm)
+		_crowd_mms.append(row)
+	for sp in _crowd_specs:
+		for mm in _crowd_mms[int(sp["body"])]:
+			(mm as MultiMesh).set_instance_color(int(sp["slot"]), sp["tint"])
 
-	crowd_head_mmi = MultiMeshInstance3D.new()
-	crowd_head_mmi.name = "CrowdHeadMMI"
-	crowd_head_mmi.multimesh = mm_head
-	crowd_head_mmi.material_override = crowd_mat
-	add_child(crowd_head_mmi)
-
-	crowd_hair_mmi = MultiMeshInstance3D.new()
-	crowd_hair_mmi.name = "CrowdHairMMI"
-	crowd_hair_mmi.multimesh = mm_hair
-	crowd_hair_mmi.material_override = crowd_mat
-	add_child(crowd_hair_mmi)
-
-	crowd_arms_mmi = MultiMeshInstance3D.new()
-	crowd_arms_mmi.name = "CrowdArmsMMI"
-	crowd_arms_mmi.multimesh = mm_arms
-	crowd_arms_mmi.material_override = crowd_mat
-	add_child(crowd_arms_mmi)
+	var phone := QuadMesh.new()
+	phone.size = Vector2(0.20, 0.20)
+	var mm_ph := MultiMesh.new()
+	mm_ph.transform_format = MultiMesh.TRANSFORM_3D
+	mm_ph.mesh = phone
+	mm_ph.instance_count = 34
+	for i in range(mm_ph.instance_count):
+		var sp: Dictionary = _crowd_specs[(i * 37) % _crowd_specs.size()]
+		mm_ph.set_instance_transform(i, Transform3D(Basis(), (sp["pos"] as Vector3) + Vector3(0.0, 0.55, 0.0) + Basis(Vector3.UP, float(sp["yaw"])) * Vector3(0.16, 0.0, 0.30)))
+	var phones := MultiMeshInstance3D.new()
+	phones.multimesh = mm_ph
+	phones.material_override = StudioFx.shader_mat(StudioFx.PHONES)
+	phones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(phones)
 
 	_update_crowd_transforms(0.0)
 
 
-func _update_crowd_transforms(t_sec: float) -> void:
-	if crowd_torso_mmi == null or _crowd_specs.is_empty():
-		return
-	var mm_t := crowd_torso_mmi.multimesh
-	var mm_h := crowd_head_mmi.multimesh
-	var mm_hr := crowd_hair_mmi.multimesh
-	var mm_a := crowd_arms_mmi.multimesh
+func crowd_count() -> int:
+	return _crowd_specs.size()
 
+
+func _update_crowd_transforms(t_sec: float) -> void:
+	if _crowd_mms.is_empty():
+		return
 	var cheer_w: float = clampf(_crowd_cheer_timer / 0.65, 0.0, 1.0)
 	var gasp_w: float = clampf(_crowd_gasp_timer / 0.55, 0.0, 1.0)
-
-	for i in range(_crowd_specs.size()):
-		var sp: Dictionary = _crowd_specs[i]
-		var base_pos: Vector3 = sp["pos"]
-		var yaw: float = float(sp["yaw"])
-		var sc: float = float(sp["scale"])
+	var hidden := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0.0, -50.0, 0.0))
+	for sp in _crowd_specs:
 		var ph: float = float(sp["phase"])
 		var spd: float = float(sp["speed"])
-		var tier: int = int(sp["tier"])
-
-		# Balanço leve constante (idle) + pulinhos sincronizados no cheer + susto no gasp!
-		var idle_sway: float = sin(t_sec * spd + ph) * 0.075
-		var idle_bob: float = absf(sin(t_sec * spd * 0.7 + ph)) * 0.025
-		var cheer_jump: float = absf(sin(t_sec * 8.2 + float(tier) * 0.45 + ph * 0.35)) * 0.30 * cheer_w
-		var gasp_drop: float = -0.07 * gasp_w
-		var pitch: float = (-0.24 * gasp_w) + (0.06 * sin(t_sec * 8.2 + ph) * cheer_w)
-
-		var root_pos := base_pos + Vector3(0.0, (0.30 + idle_bob + cheer_jump + gasp_drop) * sc, 0.0)
-		var root_basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, idle_sway)
-		var sc_basis := root_basis.scaled(Vector3.ONE * sc)
-
-		mm_t.set_instance_transform(i, Transform3D(sc_basis, root_pos))
-
-		var head_pos := root_pos + root_basis * Vector3(0.0, 0.49 * sc, 0.0)
-		var head_nod := root_basis * Basis(Vector3.RIGHT, sin(t_sec * spd * 1.1 + ph) * 0.06)
-		mm_h.set_instance_transform(i, Transform3D(head_nod.scaled(Vector3.ONE * sc), head_pos))
-
-		var hair_pos := head_pos + head_nod * Vector3(0.0, 0.095 * sc, -0.03 * sc)
-		mm_hr.set_instance_transform(i, Transform3D(head_nod.scaled(Vector3.ONE * sc), hair_pos))
-
-		# Braços esquerdo e direito: relaxados no idle, levantados alto agitando no cheer, erguidos no susto no gasp!
-		for side_i in range(2):
-			var sign_x: float = -1.0 if side_i == 0 else 1.0
-			var shoulder := root_pos + root_basis * Vector3(sign_x * 0.235 * sc, 0.17 * sc, 0.02 * sc)
-			var idle_ang: float = sign_x * (0.28 + sin(t_sec * spd + ph + float(side_i)) * 0.10)
-			var cheer_ang: float = sign_x * (2.52 + sin(t_sec * 12.5 + ph + float(side_i) * 1.4) * 0.28)
-			var gasp_ang: float = sign_x * 1.45
-			var arm_z: float = lerpf(idle_ang, cheer_ang, cheer_w)
-			arm_z = lerpf(arm_z, gasp_ang, gasp_w)
-			var arm_x: float = lerpf(-0.18, -0.85, gasp_w)
-			var arm_basis := root_basis * Basis(Vector3.RIGHT, arm_x) * Basis(Vector3.FORWARD, arm_z)
-			var arm_center := shoulder + arm_basis * Vector3(0.0, -0.14 * sc, 0.0)
-			mm_a.set_instance_transform(i * 2 + side_i, Transform3D(arm_basis.scaled(Vector3.ONE * sc), arm_center))
+		var sway: float = sin(t_sec * spd + ph) * 0.03
+		var jump: float = absf(sin(t_sec * 7.4 + ph)) * 0.16 * cheer_w
+		var pitch: float = -0.16 * gasp_w
+		var pose := 0
+		if cheer_w > 0.05:
+			# quem bate palma alterna rápido entre parado e palma; os outros levantam os braços
+			pose = (2 if fmod(t_sec * 5.0 + ph, 1.0) < 0.55 else 0) if bool(sp["clapper"]) else 1
+		var basis := Basis(Vector3.UP, float(sp["yaw"]) + sway) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, sway * (1.0 + cheer_w * 2.0))
+		var xf := Transform3D(basis.scaled(Vector3.ONE * float(sp["scale"])), (sp["pos"] as Vector3) + Vector3(0.0, jump, 0.0))
+		var row: Array = _crowd_mms[int(sp["body"])]
+		for k in range(3):
+			(row[k] as MultiMesh).set_instance_transform(int(sp["slot"]), xf if k == pose else hidden)
 
 
 func trigger_crowd_cheer(duration: float = 3.2) -> void:
@@ -1087,7 +656,7 @@ func _build_three_point_lighting() -> void:
 	var key := DirectionalLight3D.new()
 	key.name = "StageKeyDir"
 	key.light_color = Color("#fff5e8")
-	key.light_energy = 1.05
+	key.light_energy = 0.95
 	key.shadow_enabled = true
 	key.shadow_bias = 0.14
 	key.shadow_normal_bias = 1.6
@@ -1101,7 +670,7 @@ func _build_three_point_lighting() -> void:
 	var fill := DirectionalLight3D.new()
 	fill.name = "StageFillDir"
 	fill.light_color = Color("#c4ddff")
-	fill.light_energy = 0.42
+	fill.light_energy = 0.30
 	fill.shadow_enabled = false
 	fill.position = Vector3(-6.0, 4.5, 5.5)
 	add_child(fill)
@@ -1111,13 +680,27 @@ func _build_three_point_lighting() -> void:
 	# 3. RIM LIGHT traseira discreta (recorta silhueta dos 7 amigos e da plateia!)
 	var rim := DirectionalLight3D.new()
 	rim.name = "StageRimDir"
-	rim.light_color = Color("#a5b4fc")
-	rim.light_energy = 0.48
+	rim.light_color = Color("#7ea2ff")
+	rim.light_energy = 0.95
 	rim.shadow_enabled = false
 	rim.position = Vector3(0.0, 7.8, -10.5)
 	add_child(rim)
 	rim.look_at(Vector3(0.0, 1.4, 0.0), Vector3.UP)
 	_stage_static_lights.append(rim)
+
+	# Luz de palco concentrada no centro + contraluz dourada lateral
+	for sp in [[Vector3(1.5, 8.6, 6.0), Vector3(0.0, 1.0, -0.3), Color("#fff1dc"), 7.0, 24.0], [Vector3(-8.0, 6.5, -6.5), Vector3(0.0, 1.0, 0.0), Color("#ffb84a"), 9.0, 32.0], [Vector3(8.0, 6.5, -6.5), Vector3(0.0, 1.0, 0.0), Color("#5f8dff"), 9.0, 32.0]]:
+		var sl := SpotLight3D.new()
+		sl.light_color = sp[2]
+		sl.light_energy = sp[3]
+		sl.spot_range = 24.0
+		sl.spot_attenuation = 0.8
+		sl.spot_angle = sp[4]
+		sl.light_specular = 0.12
+		sl.position = sp[0]
+		add_child(sl)
+		sl.look_at(sp[1], Vector3.UP)
+		_stage_static_lights.append(sl)
 
 	# Refletor seguidor contido (apenas destaque sutil no jogador da vez, desligado no Vestiário!)
 	_follow_spot_pivot = Node3D.new()
@@ -1138,7 +721,7 @@ func _build_three_point_lighting() -> void:
 	var l_key := DirectionalLight3D.new()
 	l_key.name = "LockerKeyDir"
 	l_key.light_color = Color("#fff6eb")
-	l_key.light_energy = 0.88
+	l_key.light_energy = 1.0
 	l_key.shadow_enabled = true
 	l_key.shadow_bias = 0.12
 	l_key.shadow_normal_bias = 1.4
@@ -1162,7 +745,7 @@ func _build_three_point_lighting() -> void:
 	var l_rim := SpotLight3D.new()
 	l_rim.name = "LockerRimSpot"
 	l_rim.light_color = Color("#c7d2fe")
-	l_rim.light_energy = 0.55
+	l_rim.light_energy = 4.0
 	l_rim.spot_range = 12.0
 	l_rim.spot_angle = 42.0
 	l_rim.shadow_enabled = false
@@ -1191,8 +774,8 @@ func update_vip_plaque(index: int, player_name: String, balance: int, color: Col
 		return
 	var chair: Dictionary = vip_chairs[index]
 	var p: Dictionary = chair["plaque"]
-	(p["bg"] as ColorRect).color = Color("#182b66") if highlight else Color("#0c1538")
-	(p["border_style"] as StyleBoxFlat).border_color = Color("#facc15") if highlight else color
+	(p["bg"] as ColorRect).color = Color("#1c2c6e") if highlight else Color("#0b1230")
+	(p["border_style"] as StyleBoxFlat).border_color = StudioFx.GOLD if highlight else Color(1, 1, 1, 0.0)
 	(p["bar"] as ColorRect).color = color
 	(p["name_lbl"] as Label).text = player_name.to_upper().substr(0, 14)
 	(p["money_lbl"] as Label).text = GameConfig.format_money(balance)
@@ -1201,7 +784,7 @@ func update_vip_plaque(index: int, player_name: String, balance: int, color: Col
 func highlight_vip_chair(active_idx: int) -> void:
 	for i in range(vip_chairs.size()):
 		var mat: StandardMaterial3D = vip_chairs[i]["ring_mat"]
-		mat.emission_energy_multiplier = 1.45 if i == active_idx else 1.15
+		mat.emission_energy_multiplier = 3.4 if i == active_idx else 1.7
 
 
 func set_follow_spotlight_node(target_node: Node3D) -> void:
@@ -1341,17 +924,11 @@ func set_mood(mood_name: String) -> void:
 		env.fog_enabled = false
 		env.volumetric_fog_enabled = false
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 1.0
+		env.tonemap_exposure = 1.08
 		if _is_locker_lighting:
-			env.ambient_light_energy = 0.34
-			env.glow_hdr_threshold = 1.85
-			env.glow_intensity = 0.18
-			env.glow_bloom = 0.04
+			env.ambient_light_energy = 0.38
 		else:
-			env.ambient_light_energy = 0.44
-			env.glow_hdr_threshold = 1.45
-			env.glow_intensity = 0.22
-			env.glow_bloom = 0.06
+			env.ambient_light_energy = 0.34
 
 
 func audit_scene_lights(context_label: String = "") -> void:
@@ -1389,7 +966,7 @@ func _process(delta: float) -> void:
 
 	# Coroa dourada 3D flutuando acima da cabeça do líder
 	if _leader_crown != null and _crown_target_node != null and is_instance_valid(_crown_target_node):
-		var crown_goal := _crown_target_node.global_position + Vector3(0.0, 1.82 + sin(_elapsed * 3.2) * 0.09, 0.0)
+		var crown_goal := _crown_target_node.global_position + Vector3(0.0, 2.02 + sin(_elapsed * 3.2) * 0.09, 0.0)
 		_leader_crown.global_position = _leader_crown.global_position.lerp(crown_goal, 1.0 - exp(-6.0 * delta))
 		_leader_crown.rotation.y += delta * 1.45
 
@@ -1400,20 +977,19 @@ func _process(delta: float) -> void:
 			aim_pt = _follow_target_node.global_position + Vector3(0.0, 1.0, 0.0)
 		_follow_spot_pivot.look_at(aim_pt, Vector3.UP)
 
-	# Painéis laterais e passarela acompanhando o clima do estúdio com brilho suave
-	var pulse := 0.92 + 0.14 * sin(_elapsed * 2.4)
-	for fm in _frieze_mats:
-		fm.emission = Color("#7c3aed").lerp(_current_accent, 0.35)
-		fm.emission_energy_multiplier = 1.05 * pulse
+	# Piso, paredes, telões e feixes acompanham o clima da cena
+	for fm in _fx_mats:
+		fm.set_shader_parameter("accent", Vector3(_current_accent.r, _current_accent.g, _current_accent.b))
 	for bm in _balcony_trim_mats:
-		bm.emission = Color("#38bdf8").lerp(_current_accent, 0.40)
-		bm.emission_energy_multiplier = 1.05 * pulse
-
-	if _runway_mat:
-		_runway_mat.emission = _current_accent
-		_runway_mat.emission_energy_multiplier = 0.32 + 0.12 * sin(_elapsed * 2.2)
-
-	for s in range(_runway_stripes.size()):
-		var wave := 0.5 + 0.5 * sin(_elapsed * 4.5 - float(s) * 0.85)
-		_runway_stripes[s].emission = _current_accent
-		_runway_stripes[s].emission_energy_multiplier = 0.45 + wave * 0.85
+		bm.emission = _current_accent
+	var party: float = clampf(_crowd_cheer_timer, 0.0, 1.0)
+	var calm: float = 0.35 if _mood_name in ["tension", "million"] else 1.0
+	for b in _beams:
+		var ph: float = float(b["phase"])
+		var spd: float = (0.45 + party * 1.9) * calm
+		var t: float = _elapsed * spd + ph
+		var aim: Vector3 = (b["aim"] as Vector3) + Vector3(sin(t) * 3.4, 0.0, cos(t * 0.8 + ph) * 2.6)
+		(b["head"] as Node3D).look_at(aim, Vector3.UP)
+		var c: Color = StudioFx.GOLD if bool(b["gold"]) else _current_accent
+		(b["mat"] as ShaderMaterial).set_shader_parameter("tint", Vector3(c.r, c.g, c.b))
+		(b["mat"] as ShaderMaterial).set_shader_parameter("strength", (0.05 if _is_locker_lighting else 0.13) + party * 0.14)

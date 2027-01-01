@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/windust.jpg-933b2b6bb943fec67957eac0e6d50a33.
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0

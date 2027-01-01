@@ -17,7 +17,7 @@ dest_files=["res://.godot/imported/nynxy.jpg-9c2086126d9d8253f8cc4b01ad93b228.bp
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0
