@@ -626,7 +626,9 @@ func _update_crowd_transforms(t_sec: float) -> void:
 		var jump: float = absf(sin(t_sec * 7.4 + ph)) * 0.16 * cheer_w
 		var pitch: float = -0.16 * gasp_w
 		var pose := 0
-		if cheer_w > 0.05:
+		if _placas_alvo > 0.5:
+			pose = 1
+		elif cheer_w > 0.05:
 			# quem bate palma alterna rápido entre parado e palma; os outros levantam os braços
 			pose = (2 if fmod(t_sec * 5.0 + ph, 1.0) < 0.55 else 0) if bool(sp["clapper"]) else 1
 		var basis := Basis(Vector3.UP, float(sp["yaw"]) + sway) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.FORWARD, sway * (1.0 + cheer_w * 2.0))
@@ -634,6 +636,92 @@ func _update_crowd_transforms(t_sec: float) -> void:
 		var row: Array = _crowd_mms[int(sp["body"])]
 		for k in range(3):
 			(row[k] as MultiMesh).set_instance_transform(int(sp["slot"]), xf if k == pose else hidden)
+
+
+# --- Placas da plateia: A, B, C e D erguidas acima das cabeças ---
+const PLACA_CORES := [Color("#3d7bff"), Color("#f43f5e"), Color("#22c55e"), Color("#f59e0b")]
+var _placas: Array = []
+var _placas_dono: Array[int] = []
+var _placas_alt: float = 0.0
+var _placas_alvo: float = 0.0
+
+
+func _montar_placas() -> void:
+	for k in range(4):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = PLACA_CORES[k]
+		mat.emission_enabled = true
+		mat.emission = PLACA_CORES[k]
+		mat.emission_energy_multiplier = 0.55
+		var letra := TextMesh.new()
+		letra.text = GameConfig.LETTERS[k]
+		# a fonte do jogo tem contornos sobrepostos, que viram buracos em malha 3D
+		letra.font = ThemeDB.fallback_font
+		letra.font_size = 44
+		letra.pixel_size = 0.0098
+		letra.depth = 0.02
+		var branco := StandardMaterial3D.new()
+		branco.albedo_color = Color.WHITE
+		branco.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var par: Array = []
+		for m in [[StudioFx.rounded_box(Vector3(0.46, 0.46, 0.04), 0.02, 3), mat], [letra, branco]]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = m[0]
+			mm.instance_count = _crowd_specs.size()
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.material_override = m[1]
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.visible = false
+			add_child(node)
+			par.append(node)
+		_placas.append(par)
+
+
+## Ergue as placas; pct = quanto da plateia (0..1) votou em cada letra.
+func erguer_placas(pct: Array) -> void:
+	if _placas.is_empty():
+		_montar_placas()
+	_placas_dono.clear()
+	for i in range(_crowd_specs.size()):
+		var r := randf()
+		var k := 0
+		while k < 3 and r > float(pct[k]):
+			r -= float(pct[k])
+			k += 1
+		_placas_dono.append(k)
+	_placas_alvo = 1.0
+	_crowd_gasp_timer = 0.0
+
+
+func baixar_placas() -> void:
+	_placas_alvo = 0.0
+
+
+func placas_erguidas() -> bool:
+	return _placas_alvo > 0.5
+
+
+func _atualizar_placas(delta: float) -> void:
+	if _placas.is_empty() or (_placas_alvo == 0.0 and _placas_alt == 0.0):
+		return
+	_placas_alt = move_toward(_placas_alt, _placas_alvo, delta * 2.2)
+	var some := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0.0, -50.0, 0.0))
+	for k in range(4):
+		for node in _placas[k]:
+			node.visible = _placas_alt > 0.0
+	for i in range(_placas_dono.size()):
+		var sp: Dictionary = _crowd_specs[i]
+		var ph: float = float(sp["phase"])
+		var sobe := clampf(_placas_alt * 1.6 - fmod(ph, 0.6), 0.0, 1.0)
+		sobe = 1.0 - pow(1.0 - sobe, 3.0)
+		var b := Basis(Vector3.UP, float(sp["yaw"]) + sin(_elapsed * 2.6 + ph) * 0.10) * Basis(Vector3.BACK, sin(_elapsed * 3.1 + ph) * 0.07)
+		var pos: Vector3 = (sp["pos"] as Vector3) + Vector3(0.0, lerpf(0.25, 1.52, sobe) * float(sp["scale"]), 0.0) + b.z * 0.16
+		for k in range(4):
+			var meu: bool = k == _placas_dono[i] and sobe > 0.01
+			(_placas[k][0].multimesh as MultiMesh).set_instance_transform(i, Transform3D(b, pos) if meu else some)
+			(_placas[k][1].multimesh as MultiMesh).set_instance_transform(i, Transform3D(b, pos + b.z * 0.028) if meu else some)
 
 
 func trigger_crowd_cheer(duration: float = 3.2) -> void:
@@ -963,6 +1051,7 @@ func _process(delta: float) -> void:
 
 	# Anima os 120 bonequinhos da arquibancada (balanço idle + pulinhos/braços no cheer + susto no gasp!)
 	_update_crowd_transforms(_elapsed)
+	_atualizar_placas(delta)
 
 	# Coroa dourada 3D flutuando acima da cabeça do líder
 	if _leader_crown != null and _crown_target_node != null and is_instance_valid(_crown_target_node):

@@ -13,6 +13,8 @@ const TTS_PORT := 18765
 const TTS_BASE := "http://127.0.0.1:18765"
 
 var voice_id: String = "pt-BR-ThalitaMultilingualNeural"
+## Voz usada quando voice_id == "auto" (definida por quem apresenta)
+var auto_voice: String = "pt-BR-AntonioNeural"
 var muted: bool = false
 var bgm_enabled: bool = true
 var is_speaking: bool = false
@@ -25,6 +27,9 @@ var _sfx_player: AudioStreamPlayer
 var _bgm_player: AudioStreamPlayer
 var _http_tts: HTTPRequest
 var _http_health: HTTPRequest
+var _http_pre: HTTPRequest
+var _pre_fila: Array[String] = []
+var _sfx_pool: Array[AudioStreamPlayer] = []
 var _speak_seq: int = 0
 var _active_seq: int = 0
 var _sfx_bank: Dictionary = {}
@@ -64,6 +69,17 @@ func _ready() -> void:
 	_http_health.request_completed.connect(_on_health_completed)
 	add_child(_http_health)
 
+	# Grava em segundo plano as próximas falas, para entrarem sem atraso
+	_http_pre = HTTPRequest.new()
+	_http_pre.timeout = 22.0
+	_http_pre.request_completed.connect(func(_r: int, _c: int, _h: PackedStringArray, _b: PackedByteArray): _proxima_gravacao())
+	add_child(_http_pre)
+	for i in range(4):
+		var sp := AudioStreamPlayer.new()
+		sp.volume_db = -4.0
+		add_child(sp)
+		_sfx_pool.append(sp)
+
 	_build_sfx_and_bgm_banks()
 	_launch_native_tts_helper()
 
@@ -93,6 +109,17 @@ func _setup_studio_audio_buses() -> void:
 		eq.set_band_gain_db(4, 2.5)   # 3.2 kHz: presença de apresentador de TV
 		eq.set_band_gain_db(5, 1.5)   # 10 kHz: brilho natural
 		AudioServer.add_bus_effect(v_idx, eq)
+
+		# Um pouco da sala do estúdio, para a voz soar no palco e não num fone
+		var sala := AudioEffectReverb.new()
+		sala.room_size = 0.42
+		sala.damping = 0.72
+		sala.spread = 0.8
+		sala.predelay_msec = 28.0
+		sala.hipass = 0.25
+		sala.dry = 1.0
+		sala.wet = 0.085
+		AudioServer.add_bus_effect(v_idx, sala)
 
 	# Bus "BGM" dedicado para ducking automático suave (-8 dB enquanto o apresentador fala)
 	if AudioServer.get_bus_index("BGM") == -1:
@@ -249,7 +276,7 @@ func speak(text: String, speaker: String = "BUIU", mood: String = "normal") -> v
 		speech_finished.emit(true, "empty", 0.0, "")
 		return
 
-	subtitle_changed.emit(speaker, clean)
+	subtitle_changed.emit(speaker, HostLines.legenda(clean))
 
 	if muted:
 		speech_finished.emit(true, "muted", 0.0, "")
@@ -262,16 +289,39 @@ func speak(text: String, speaker: String = "BUIU", mood: String = "normal") -> v
 		_voice_player.stop()
 	_set_speaking(false)
 
-	var url := "%s/tts?text=%s&voice=%s&emocao=%s&mood=%s" % [
-		TTS_BASE,
-		clean.uri_encode(),
-		voice_id.uri_encode(),
-		mood.uri_encode(),
-		mood.uri_encode(),
-	]
-	var err := _http_tts.request(url)
+	var err := _http_tts.request(_url_fala(clean, mood))
 	if err != OK:
 		speech_finished.emit(false, "none", 0.0, "Erro ao requisitar TTS local (%d)" % err)
+
+
+func ocupado() -> bool:
+	return is_speaking or (_http_tts != null and _http_tts.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED)
+
+
+func voz_atual() -> String:
+	return auto_voice if voice_id == "auto" else voice_id
+
+
+func _url_fala(texto: String, mood: String) -> String:
+	return "%s/tts?text=%s&voice=%s&emocao=%s" % [TTS_BASE, texto.uri_encode(), voz_atual().uri_encode(), mood.uri_encode()]
+
+
+## Deixa a fala pronta no cache do motor de voz. Não toca nada.
+func preparar(texto: String, mood: String = "normal") -> void:
+	if muted or not backend_ready or texto.strip_edges().is_empty():
+		return
+	_pre_fila.append(_url_fala(texto.strip_edges(), mood))
+	if _pre_fila.size() > 6:
+		_pre_fila.pop_front()
+	if _http_pre.get_http_client_status() == HTTPClient.STATUS_DISCONNECTED:
+		_proxima_gravacao()
+
+
+func _proxima_gravacao() -> void:
+	if _pre_fila.is_empty() or _http_pre == null:
+		return
+	if _http_pre.request(_pre_fila.pop_front()) != OK:
+		_pre_fila.clear()
 
 
 func _on_tts_http_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -376,7 +426,12 @@ func _build_sfx_and_bgm_banks() -> void:
 	_sfx_bank["million"] = _synth_sequence([523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5, 1318.5], 0.09, 0.35, 0.28)
 	_sfx_bank["wrong"] = _synth_sequence([220.0, 185.0, 138.59], 0.18, 0.32, 0.24)
 	_sfx_bank["stop"] = _synth_sequence([392.0, 523.25], 0.12, 0.28, 0.20)
-	_sfx_bank["applause"] = _synth_applause(1.8)
+	_sfx_bank["applause"] = _synth_palmas(3.2, 46.0)
+	_sfx_bank["ovation"] = _synth_palmas(5.5, 95.0)
+	_sfx_bank["drumroll"] = _synth_rufo(2.6)
+	_sfx_bank["gasp"] = _synth_ohh(1.7)
+	_sfx_bank["tick"] = _synth_sequence([1760.0], 0.02, 0.05, 0.16)
+	_sfx_bank["vinheta"] = _synth_sequence([196.0, 261.63, 329.63, 392.0, 523.25, 392.0, 523.25, 659.25], 0.12, 0.7, 0.24)
 	_sfx_bank["heist_steal"] = _synth_sequence([392.0, 493.88, 587.33, 783.99, 987.77], 0.07, 0.26, 0.26)
 	_sfx_bank["wager_lock"] = _synth_chord([130.81, 196.0, 261.63], 0.65, 0.25)
 	_sfx_bank["minigame_fanfare"] = _synth_sequence([293.66, 369.99, 440.0, 587.33, 739.99, 880.0], 0.08, 0.35, 0.27)
@@ -393,8 +448,14 @@ func _build_sfx_and_bgm_banks() -> void:
 func play_sfx(name_key: String) -> void:
 	if muted or not _sfx_bank.has(name_key):
 		return
-	_sfx_player.stream = _sfx_bank[name_key]
-	_sfx_player.play()
+	# Vários sons ao mesmo tempo (aplauso não corta a vinheta)
+	var livre := _sfx_player
+	for sp in _sfx_pool:
+		if not sp.playing:
+			livre = sp
+			break
+	livre.stream = _sfx_bank[name_key]
+	livre.play()
 
 
 func _synth_sequence(freqs: Array, step_sec: float, tail_sec: float, amp: float) -> AudioStreamWAV:
@@ -439,27 +500,84 @@ func _synth_chord(freqs: Array, dur_sec: float, amp: float) -> AudioStreamWAV:
 	return wav
 
 
-func _synth_applause(dur_sec: float) -> AudioStreamWAV:
-	var rate := 22050
-	var count := int(dur_sec * rate)
+func _wav_de(am: PackedFloat32Array, rate: int = 22050) -> AudioStreamWAV:
+	var pico := 0.001
+	for v in am:
+		pico = maxf(pico, absf(v))
+	var g := minf(1.0, 0.8 / pico)
 	var pcm := PackedByteArray()
-	pcm.resize(count * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9001
-	var lp := 0.0
-	for i in range(count):
-		var t := float(i) / float(rate)
-		var env := minf(1.0, t / 0.12) * maxf(0.0, 1.0 - t / dur_sec)
-		var flutter := 0.65 + 0.35 * sin(TAU * 13.0 * t) * sin(TAU * 7.3 * t)
-		var n := rng.randf_range(-1.0, 1.0)
-		lp = lp * 0.72 + n * 0.28
-		var sample := lp * env * flutter * 0.26
-		pcm.encode_s16(i * 2, int(clampf(sample, -0.95, 0.95) * 32767.0))
+	pcm.resize(am.size() * 2)
+	for i in range(am.size()):
+		pcm.encode_s16(i * 2, int(am[i] * g * 32767.0))
 	var wav := AudioStreamWAV.new()
 	wav.mix_rate = rate
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.data = pcm
 	return wav
+
+
+## Aplauso feito de palmas soltas (estalos curtos em horas aleatórias), não de chiado.
+func _synth_palmas(dur: float, por_seg: float) -> AudioStreamWAV:
+	var rate := 22050
+	var am := PackedFloat32Array()
+	am.resize(int(dur * rate))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	for k in range(int(dur * por_seg)):
+		var t0 := rng.randf() * (dur - 0.08)
+		var env_g := minf(1.0, t0 / 0.35) * clampf((dur - t0) / (dur * 0.45), 0.0, 1.0)
+		var amp := rng.randf_range(0.05, 0.20) * env_g
+		var tom := rng.randf_range(750.0, 1900.0)
+		var ini := int(t0 * rate)
+		var lp := 0.0
+		for i in range(int(0.035 * rate)):
+			var t := float(i) / rate
+			lp = lp * 0.45 + rng.randf_range(-1.0, 1.0) * 0.55
+			am[ini + i] += (lp * 0.8 + sin(TAU * tom * t) * 0.35) * exp(-t * 150.0) * amp
+	return _wav_de(am)
+
+
+## Rufar de tambor crescendo até a batida final.
+func _synth_rufo(dur: float) -> AudioStreamWAV:
+	var rate := 22050
+	var am := PackedFloat32Array()
+	am.resize(int((dur + 0.5) * rate))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var t0 := 0.0
+	while t0 < dur:
+		var forca := 0.10 + 0.30 * pow(t0 / dur, 1.6)
+		var ini := int(t0 * rate)
+		for i in range(int(0.07 * rate)):
+			if ini + i >= am.size():
+				break
+			var t := float(i) / rate
+			am[ini + i] += (sin(TAU * 185.0 * t) * 0.5 + rng.randf_range(-1.0, 1.0) * 0.5) * exp(-t * 55.0) * forca
+		t0 += rng.randf_range(0.036, 0.046)
+	var fim := int(dur * rate)
+	for i in range(int(0.48 * rate)):
+		var t := float(i) / rate
+		am[fim + i] += (sin(TAU * (78.0 - 40.0 * t) * t) * 0.9 + rng.randf_range(-1.0, 1.0) * 0.35 * exp(-t * 30.0)) * exp(-t * 8.0) * 0.8
+	return _wav_de(am)
+
+
+## "Ohhh" da plateia: muitas vozes desafinadas descendo juntas.
+func _synth_ohh(dur: float) -> AudioStreamWAV:
+	var rate := 22050
+	var am := PackedFloat32Array()
+	am.resize(int(dur * rate))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for v in range(16):
+		var f0 := rng.randf_range(120.0, 290.0)
+		var atraso := rng.randf() * 0.18
+		var fase := rng.randf() * TAU
+		for i in range(int(atraso * rate), am.size()):
+			var t := float(i) / rate - atraso
+			var env := minf(1.0, t / 0.15) * pow(maxf(0.0, 1.0 - t / (dur - atraso)), 1.3)
+			fase += TAU * f0 * (1.08 - 0.22 * t / dur) / rate
+			am[i] += (sin(fase) + 0.55 * sin(fase * 2.0) + 0.28 * sin(fase * 3.0)) * env * 0.03
+	return _wav_de(am)
 
 
 func _synth_studio_loop(dur_sec: float) -> AudioStreamWAV:

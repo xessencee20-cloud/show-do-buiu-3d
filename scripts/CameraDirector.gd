@@ -90,6 +90,12 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 			target_pos = Vector3(0.0, 3.7, 9.6)
 			target_look = Vector3(0.0, 1.4, -1.5)
 			speed = 3.2
+		"plateia":
+			target_pos = Vector3(0.0, 2.9, 7.4)
+			target_look = Vector3(0.0, 2.75, -3.0)
+			speed = 2.6
+			drift_amp = 0.16
+			target_fov = 60.0
 		"walk_track":
 			follow_node = ctx.get("actor_node", null)
 			speed = 4.0
@@ -154,9 +160,9 @@ func punch_in() -> void:
 	follow_node = null
 	preset_name = "suspense"
 	var dir := current_pos - current_look
-	target_look = current_look + Vector3(0.0, 0.34, 0.0)
-	target_pos = target_look + dir * 0.60
-	target_fov = 32.0
+	target_look = current_look + Vector3(0.0, 0.16, 0.0)
+	target_pos = target_look + dir * 0.86
+	target_fov = 37.0
 	speed = 1.5
 	drift_amp = 0.01
 

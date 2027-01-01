@@ -309,7 +309,10 @@ func show_question(player_name: String, category: String, prize_label: String, q
 
 	if current_step_idx >= 0:
 		ladder_strip.visible = true
-		for i in range(GameConfig.PRIZE_LADDER.size()):
+		# Mostra até 7 degraus em volta do atual
+		var total := GameConfig.PRIZE_LADDER.size()
+		var ini := clampi(current_step_idx - 3, 0, maxi(0, total - 7))
+		for i in range(ini, mini(total, ini + 7)):
 			var rung: Dictionary = GameConfig.PRIZE_LADDER[i]
 			var pill := PanelContainer.new()
 			pill.custom_minimum_size = Vector2(215, 48)

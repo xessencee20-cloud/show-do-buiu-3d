@@ -209,6 +209,45 @@ func _init() -> void:
 	# -------------------------------------------------------------------------
 	main.title_screen.visible = false
 	main.active_idx = 0
+	# Programa completo: 16 degraus, 3 rodadas + milhão, parar = prêmio anterior, errar = metade
+	var full: Array = GameConfig.LADDER_COMPLETA
+	var full_ok := full.size() == 16 and int(full[15]["hit"]) == 1000000 and int(full[15]["err"]) == 0 and int(full[15]["stop"]) == 500000
+	for rung_i in range(1, 16):
+		full_ok = full_ok and int(full[rung_i]["stop"]) == int(full[rung_i - 1]["hit"])
+		if rung_i < 15:
+			full_ok = full_ok and int(full[rung_i]["err"]) * 2 == int(full[rung_i]["stop"])
+	GameConfig.set_programa_completo(true)
+	full_ok = full_ok and GameConfig.rodada_que_comeca(5) == 2 and GameConfig.rodada_que_comeca(10) == 3 and GameConfig.rodada_que_comeca(15) == 4 and GameConfig.pulos_iniciais() == 3
+	_assert(full_ok, "Programa completo: 16 perguntas até o milhão, com 3 rodadas, 3 pulos e a pergunta do milhão")
+
+	# Placas: a plateia vota, a soma dá 100% e a ajuda só vale uma vez
+	main.ladder_idx = 7
+	main.players[0]["used_placas"] = false
+	main._present_current_question(main._session_token)
+	await process_frame
+	main._open_placas()
+	_assert(main.phase == "placas" and bool(main.players[0]["used_placas"]), "Placas: plateia chamada e ajuda gasta")
+	while main.phase == "placas":
+		await process_frame
+	var soma_pct := 0
+	for num in RegEx.create_from_string("(\\d+)%").search_all(main.lbl_univ_banner.text):
+		soma_pct += int(num.get_string(1))
+	main._open_placas()
+	_assert(soma_pct == 100 and main.phase == "question" and main.btn_placas.disabled and not main.stage.placas_erguidas(), "Placas: votos somam 100% e não dá para usar de novo")
+
+	# Roteiro: marcas de interpretação não vazam para a legenda e as frases preenchem
+	var limpo := true
+	for lista in [HostLines.ABERTURA, HostLines.ACERTO, HostLines.ERRO, HostLines.CERTEZA, HostLines.PAROU, HostLines.CHAMADA, HostLines.CHAMADA_MOTOR, HostLines.RODADAS, HostLines.PLACAS, HostLines.PULO, HostLines.REVELAR, HostLines.VALENDO["Fácil"], HostLines.VALENDO["Média"], HostLines.VALENDO["Difícil"], HostLines.VALENDO["Milhão"]]:
+		for f in lista:
+			limpo = limpo and not HostLines.legenda(f).contains("{")
+	for f in HostLines.CERTEZA + HostLines.PAROU + HostLines.VALENDO["Fácil"] + HostLines.VALENDO["Média"] + HostLines.VALENDO["Difícil"] + HostLines.VALENDO["Milhão"]:
+		limpo = limpo and f.count("%s") == 2
+	_assert(limpo, "Roteiro do apresentador: legendas limpas e frases completas")
+	main._show_title_screen()
+	await process_frame
+	main.title_screen.visible = false
+	main.active_idx = 0
+	GameConfig.set_programa_completo(false)
 	var ladder_tiers_ok := true
 	for rung_i in range(GameConfig.PRIZE_LADDER.size()):
 		var expected_diff: String = GameConfig.PRIZE_LADDER[rung_i]["difficulty"]

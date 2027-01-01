@@ -172,7 +172,7 @@ func edgeTimestamp() string {
 	return time.Now().UTC().Format("Mon Jan 02 2006 15:04:05 GMT+0000 (Coordinated Universal Time)")
 }
 
-func synthesizeEdgeTTS(text, voice, rate, pitch string) ([]byte, error) {
+func synthesizeEdgeTTS(text, voice, rate, pitch, volume string) ([]byte, error) {
 	var skew float64
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -183,7 +183,7 @@ func synthesizeEdgeTTS(text, voice, rate, pitch string) ([]byte, error) {
 			time.Sleep(220 * time.Millisecond)
 			continue
 		}
-		audio, err := runEdgeSession(ws, text, voice, rate, pitch)
+		audio, err := runEdgeSession(ws, text, voice, rate, pitch, volume)
 		ws.close()
 		if err == nil && len(audio) >= 256 {
 			return audio, nil
@@ -197,7 +197,7 @@ func synthesizeEdgeTTS(text, voice, rate, pitch string) ([]byte, error) {
 	return nil, lastErr
 }
 
-func runEdgeSession(ws *wsClient, text, voice, rate, pitch string) ([]byte, error) {
+func runEdgeSession(ws *wsClient, text, voice, rate, pitch, volume string) ([]byte, error) {
 	ts := edgeTimestamp()
 	cfgMsg := fmt.Sprintf(
 		"X-Timestamp:%s\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"+
@@ -212,8 +212,8 @@ func runEdgeSession(ws *wsClient, text, voice, rate, pitch string) ([]byte, erro
 	escaped := html.EscapeString(text)
 	ssml := fmt.Sprintf(
 		"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='pt-BR'>"+
-			"<voice name='%s'><prosody pitch='%s' rate='%s' volume='+0%%'>%s</prosody></voice></speak>",
-		voice, pitch, rate, escaped,
+			"<voice name='%s'><prosody pitch='%s' rate='%s' volume='%s'>%s</prosody></voice></speak>",
+		voice, pitch, rate, volume, escaped,
 	)
 	ssmlMsg := fmt.Sprintf(
 		"X-RequestId:%s\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:%sZ\r\nPath:ssml\r\n\r\n%s",

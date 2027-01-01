@@ -170,6 +170,7 @@ const ANIMATIONS := {
 
 # Somente vozes Edge-TTS HD verificadas ao vivo (zero fallback silencioso para robô!)
 const VOICES := [
+	{"id": "auto", "label": "Automática: combina com quem apresenta"},
 	{"id": "pt-BR-AntonioNeural", "label": "Antônio — Apresentador Masculino PT-BR (Nativo)"},
 	{"id": "fr-FR-RemyMultilingualNeural", "label": "Remy HD — Voz Grave de Auditório (Multilíngue PT-BR)"},
 	{"id": "it-IT-GiuseppeMultilingualNeural", "label": "Giuseppe HD — Empolgado de Palco (Multilíngue PT-BR)"},
@@ -182,8 +183,29 @@ const VOICES := [
 	{"id": "piper-offline", "label": "Faber — Modo 100% Offline (Piper)"},
 ]
 
-# Escada progressiva de 7 degraus: Fácil -> Fácil -> Média -> Média -> Difícil -> Difícil -> Milhão!
-const PRIZE_LADDER := [
+# Programa completo: 16 perguntas em 3 rodadas + a pergunta do milhão.
+# Parar leva o que já ganhou; errar leva metade; na última, errar perde tudo.
+const LADDER_COMPLETA := [
+	{"step": 1, "label": "R$ 1 mil", "hit": 1000, "stop": 0, "err": 0, "difficulty": "Fácil", "is_million": false},
+	{"step": 2, "label": "R$ 2 mil", "hit": 2000, "stop": 1000, "err": 500, "difficulty": "Fácil", "is_million": false},
+	{"step": 3, "label": "R$ 3 mil", "hit": 3000, "stop": 2000, "err": 1000, "difficulty": "Fácil", "is_million": false},
+	{"step": 4, "label": "R$ 4 mil", "hit": 4000, "stop": 3000, "err": 1500, "difficulty": "Fácil", "is_million": false},
+	{"step": 5, "label": "R$ 5 mil", "hit": 5000, "stop": 4000, "err": 2000, "difficulty": "Fácil", "is_million": false},
+	{"step": 6, "label": "R$ 10 mil", "hit": 10000, "stop": 5000, "err": 2500, "difficulty": "Média", "is_million": false},
+	{"step": 7, "label": "R$ 20 mil", "hit": 20000, "stop": 10000, "err": 5000, "difficulty": "Média", "is_million": false},
+	{"step": 8, "label": "R$ 30 mil", "hit": 30000, "stop": 20000, "err": 10000, "difficulty": "Média", "is_million": false},
+	{"step": 9, "label": "R$ 40 mil", "hit": 40000, "stop": 30000, "err": 15000, "difficulty": "Média", "is_million": false},
+	{"step": 10, "label": "R$ 50 mil", "hit": 50000, "stop": 40000, "err": 20000, "difficulty": "Média", "is_million": false},
+	{"step": 11, "label": "R$ 100 mil", "hit": 100000, "stop": 50000, "err": 25000, "difficulty": "Difícil", "is_million": false},
+	{"step": 12, "label": "R$ 200 mil", "hit": 200000, "stop": 100000, "err": 50000, "difficulty": "Difícil", "is_million": false},
+	{"step": 13, "label": "R$ 300 mil", "hit": 300000, "stop": 200000, "err": 100000, "difficulty": "Difícil", "is_million": false},
+	{"step": 14, "label": "R$ 400 mil", "hit": 400000, "stop": 300000, "err": 150000, "difficulty": "Difícil", "is_million": false},
+	{"step": 15, "label": "R$ 500 mil", "hit": 500000, "stop": 400000, "err": 200000, "difficulty": "Difícil", "is_million": false},
+	{"step": 16, "label": "R$ 1 MILHÃO", "hit": 1000000, "stop": 500000, "err": 0, "difficulty": "Milhão", "is_million": true},
+]
+
+# Modo rápido: 7 perguntas
+const LADDER_RAPIDA := [
 	{"step": 1, "label": "R$ 1 mil", "hit": 1000, "stop": 0, "err": 0, "difficulty": "Fácil", "is_million": false},
 	{"step": 2, "label": "R$ 5 mil", "hit": 5000, "stop": 1000, "err": 500, "difficulty": "Fácil", "is_million": false},
 	{"step": 3, "label": "R$ 20 mil", "hit": 20000, "stop": 5000, "err": 2500, "difficulty": "Média", "is_million": false},
@@ -193,13 +215,39 @@ const PRIZE_LADDER := [
 	{"step": 7, "label": "R$ 1 MILHÃO", "hit": 1000000, "stop": 500000, "err": 0, "difficulty": "Milhão", "is_million": true},
 ]
 
+static var PRIZE_LADDER: Array = LADDER_COMPLETA
+
+
+static func set_programa_completo(ligado: bool) -> void:
+	PRIZE_LADDER = LADDER_COMPLETA if ligado else LADDER_RAPIDA
+
+
+static func programa_completo() -> bool:
+	return PRIZE_LADDER.size() == LADDER_COMPLETA.size()
+
+
+static func pulos_iniciais() -> int:
+	return 3 if programa_completo() else 2
+
+
+## Número da rodada que começa neste degrau (2, 3 ou 4 = milhão), ou 0 se não começa nenhuma.
+static func rodada_que_comeca(idx: int) -> int:
+	if not programa_completo():
+		return 0
+	return {5: 2, 10: 3, 15: 4}.get(idx, 0)
+
+
+static func degrau_tenso(step: Dictionary) -> bool:
+	return str(step.get("difficulty", "")) in ["Difícil", "Milhão"]
+
+
 # Foco oficial nos 2 Minigames principais: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata
 const MINIGAMES := [
 	{
 		"id": "show_do_buiu",
 		"index": 1,
 		"name": "Show do Buiu",
-		"subtitle": "Sete perguntas até R$ 1.000.000, com universitários, cartas e pulos",
+		"subtitle": "Perguntas até R$ 1.000.000, com universitários, placas, cartas e pulos",
 		"accent": Color("#21c25e"),
 	},
 	{
@@ -311,6 +359,11 @@ static func get_difficulty_color(diff: String) -> Color:
 			return Color("#f43f5e")
 		_:
 			return Color("#38bdf8")
+
+
+## Voz que combina com o boneco que apresenta
+static func voz_do_boneco(avatar_id: String) -> String:
+	return "pt-BR-ThalitaMultilingualNeural" if avatar_id.begins_with("juju") or avatar_id.begins_with("nynxy") else "pt-BR-AntonioNeural"
 
 
 static func get_universitarios_bonus(step_data: Dictionary) -> int:
