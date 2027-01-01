@@ -1,11 +1,11 @@
 {
-  "version": "4.1.0",
-  "notes": "SHOW DO BUIU 3D v4.1.0: bonecos fofinhos novos! Cabeca grande, olhos que piscam, apresentador que mexe a boca e cadeira motorizada nova do Essency.",
+  "version": "4.2.0",
+  "notes": "SHOW DO BUIU 3D v4.2.0: agora sao 16 perguntas ate o milhao! Rodadas, placas da plateia, apresentador que revela a resposta e dublagem de auditorio.",
   "files": [
     {
       "asset_name": "ShowDoBuiu_Patch.pck",
       "target_path": "patches/update.pck",
-      "sha256": "cf79b3e108bd9a546bb8bd429d9520031e709d35191cbd5e2c6f75376202b42c"
+      "sha256": "a62882191424b3ec08e0f59e96e0b553988914ece8e72dd7aeefb98cd5f58dfb"
     },
     {
       "asset_name": "buiu_relay.exe",
@@ -15,7 +15,7 @@
     {
       "asset_name": "buiu_tts.exe",
       "target_path": "buiu_tts.exe",
-      "sha256": "584068e45c134fadf2bc37e101bb970ef1eea5d812462ae240c736969680310d"
+      "sha256": "1a23579654bfe60b77636ab1839d21426d86b92e815af076096287cd9c625637"
     }
   ]
 }
