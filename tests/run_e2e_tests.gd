@@ -80,18 +80,17 @@ func _init() -> void:
 	)
 	_assert(bios_ok, "Anúncios personalizados carregados para Buiu, Windust, Essency, Nynxy e Fainho")
 
-	# Auditoria dos 6 bonecos 3D em pé (1,75 m, 20 ossos Mixamo + 10 animações)
+	# Auditoria dos 6 bonecos 3D em pé (1,75 m, 20 ossos + gestos calculados)
 	var standing_custom_indices := [0, 1, 3, 4, 5, 6]
 	var standing_rig_ok := true
 	for c_idx in standing_custom_indices:
 		var rig: Dictionary = main.chars.contestants[c_idx]
 		var skel: Skeleton3D = rig.get("skeleton", null)
-		var ap: AnimationPlayer = rig.get("anim_player", null)
 		var dims: Vector2 = main.chars._measure_true_height_and_min_y(rig["model"])
 		var target_h: float = GameConfig.get_avatar_target_height(str(rig.get("avatar_id", "")))
-		if skel == null or skel.get_bone_count() != 20 or ap == null or ap.get_animation_list().size() != 10 or absf(dims.x - target_h) > 0.08:
+		if skel == null or skel.get_bone_count() != 20 or (rig["g"] as Dictionary).is_empty() or absf(dims.x - target_h) > 0.08:
 			standing_rig_ok = false
-	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (~1.62m) têm altura calibrada, 20 ossos Mixamo e 10 animações")
+	_assert(standing_rig_ok, "Todos os 6 bonecos 3D em pé (~1.62m) têm altura calibrada, 20 ossos e gestos prontos")
 
 	# Auditoria completa do Essency (cadeira motorizada 1,52 m, rodas em Y=0, sem duplicar cadeira VIP!)
 	var ess_rig: Dictionary = main.chars.contestants[2]
@@ -460,9 +459,9 @@ func _init() -> void:
 	_assert(
 		GameConfig.HATS_CATALOG.size() == 8
 		and GameConfig.AURAS_CATALOG.size() == 5
-		and GameConfig.EMOTES_CATALOG.size() == 5
+		and GameConfig.EMOTES_CATALOG.size() == 8
 		and GameConfig.COLOR_THEMES_CATALOG.size() == 8,
-		"Catálogo modular de skins completo: 8 chapéus, 5 auras, 5 emotes e 8 cores neon"
+		"Catálogo modular de skins completo: 8 chapéus, 5 auras, 8 emotes e 8 cores neon"
 	)
 
 	main._open_lobby_editor()
@@ -814,6 +813,58 @@ func _init() -> void:
 	cv._cena(["voz", "queue_free", []])
 	cv._cena(["jogo", "sair", []])
 	_assert(is_instance_valid(main.narrator) and not main.narrator.is_queued_for_deletion(), "Convidado recusa comandos fora da lista")
+
+	# 37. Histórico: soma, não repete, sobrevive a arquivo estragado e a dados de fora
+	var arq := "user://teste_historico.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(arq))
+	var hi := Historico.new(arq)
+	hi.iniciar("temporada")
+	for k in 6:
+		hi.respondeu(0, true, 1000)
+	hi.respondeu(1, false, 500000)
+	hi.respondeu(2, false, 5000)
+	hi.somar(3, "bonus", 20000)
+	hi.somar(0, "x1_vitorias")
+	var gente: Array = []
+	for k in 5:
+		gente.append({"id": k, "name": ["Ana", "Beto", "Caio", "Duda", "Robô"][k], "avatar_id": "buiu-brainshow", "balance": [90000, 1500, 0, 20000, 800000][k], "is_bot": k == 4})
+	var res := hi.fechar(gente, "Edu")
+	var nomes_t := {}
+	for t in res["titulos"]:
+		nomes_t[t["id"]] = t["nome"]
+	_assert(nomes_t.get("pefrio") == "Beto" and nomes_t.get("univ") == "Duda" and nomes_t.get("embalo") == "Ana" and nomes_t.get("x1") == "Ana", "Títulos da noite vão para as pessoas certas")
+	_assert(hi.fechar(gente, "Edu").is_empty() and hi.registrar(res).is_empty() and hi.dados["partidas"].size() == 1, "A mesma partida nunca entra duas vezes no histórico")
+	var hi2 := Historico.new(arq)
+	_assert(hi2.ranking().size() == 4 and hi2.ranking()[0]["nome"] == "Ana" and int(hi2.recordes()["melhor"]["valor"]) == 90000, "Ranking e recordes continuam depois de fechar o jogo, sem contar robô")
+	_assert(hi2.registrar({"id": "x", "jogadores": [{"nome": "Z".repeat(500), "premio": -5, "acertos": "abc"}, 7, {"nome": ""}]})["jogadores"].size() == 1 and hi2.registrar({"id": "y"}).is_empty(), "Resumo recebido pela internet é conferido antes de entrar")
+	hi2.iniciar("temporada")
+	hi2.respondeu(1, true, 1000)
+	var gente2: Array = [{"id": 1, "name": "Beto", "avatar_id": "", "balance": 400000}]
+	_assert(hi2.fechar(gente2, "Edu")["recordes"][0]["nome"] == "Beto", "Recorde batido é anunciado")
+	var fe := FileAccess.open(arq, FileAccess.WRITE)
+	fe.store_string("{quebrado")
+	fe.close()
+	_assert(Historico.new(arq).ranking().is_empty() and FileAccess.file_exists(arq + ".defeito"), "Histórico estragado não trava o jogo e fica com cópia")
+
+	# 38. Gestos: todos calculam uma pose válida em todos os bonecos
+	var poses_ok := true
+	for a in main.chars.contestants:
+		for g in Gestos.TODOS:
+			main.chars._reagir(a, g, 2.0)
+			for k in 20:
+				Gestos.aplicar(a, 0.1)
+			for b in (a["skeleton"] as Skeleton3D).get_bone_count():
+				if not (a["skeleton"] as Skeleton3D).get_bone_global_pose(b).is_finite():
+					poses_ok = false
+	_assert(poses_ok, "Os %d gestos funcionam nos 7 bonecos, inclusive na cadeira motorizada" % Gestos.TODOS.size())
+	main.chars.reset_all_to_vip()
+	main.chars.trigger_contestant_reaction(4, "cheering", 1.0)
+	for k in 12:
+		main.chars._process(0.05)
+	var levantou: bool = float(main.chars.contestants[4]["sit_blend"]) < 0.1
+	for k in 40:
+		main.chars._process(0.05)
+	_assert(levantou and float(main.chars.contestants[4]["sit_blend"]) > 0.95, "Quem comemora levanta da cadeira e senta de novo")
 
 	main.queue_free()
 	await process_frame

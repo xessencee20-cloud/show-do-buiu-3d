@@ -155,19 +155,6 @@ static func get_avatar_target_height(avatar_id: String) -> float:
 			return float(a.get("height", 1.62))
 	return 1.62
 
-const ANIMATIONS := {
-	"breathing_idle": "res://assets/animations/breathing_idle.glb",
-	"happy_walk": "res://assets/animations/happy_walk.glb",
-	"sad_walk": "res://assets/animations/sad_walk.glb",
-	"two_hand_wave": "res://assets/animations/two_hand_wave.glb",
-	"pointing_forward": "res://assets/animations/pointing_forward.glb",
-	"clapping": "res://assets/animations/clapping.glb",
-	"cheering": "res://assets/animations/cheering.glb",
-	"victory": "res://assets/animations/victory.glb",
-	"defeated": "res://assets/animations/defeated.glb",
-	"formal_bow": "res://assets/animations/formal_bow.glb",
-}
-
 # Somente vozes Edge-TTS HD verificadas ao vivo (zero fallback silencioso para robô!)
 const VOICES := [
 	{"id": "auto", "label": "Automática: combina com quem apresenta"},
@@ -297,6 +284,9 @@ const EMOTES_CATALOG := [
 	{"id": "two_hand_wave", "name": "Aceno VIP", "rarity": "COMUM", "price_coins": 150, "icon": "👋"},
 	{"id": "formal_bow", "name": "Reverência Gala", "rarity": "ÉPICO", "price_coins": 750, "icon": "🎩"},
 	{"id": "clapping", "name": "Aplauso Deboche", "rarity": "RARO", "price_coins": 450, "icon": "👏"},
+	{"id": "danca", "name": "Dancinha", "rarity": "RARO", "price_coins": 400, "icon": "💃"},
+	{"id": "mao_cabeca", "name": "Mão na Cabeça", "rarity": "COMUM", "price_coins": 150, "icon": "🤯"},
+	{"id": "roer_unha", "name": "Roendo a Unha", "rarity": "COMUM", "price_coins": 150, "icon": "😬"},
 ]
 
 const COLOR_THEMES_CATALOG := [

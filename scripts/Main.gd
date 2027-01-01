@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "4.4.0"
+const APP_VERSION := "4.5.0"
 ## Servidor de salas na internet (plano grátis do Render; receita em render.yaml)
 const SERVIDOR_PADRAO := "https://show-do-buiu.onrender.com"
 const CONFIG_SCHEMA_VERSION := 420
@@ -194,6 +194,9 @@ const CAM_PRESETS := [
 
 signal manual_advance_pressed
 signal host_question_picked(q: Dictionary)
+
+var historico := Historico.new()
+var _resumo_partida: Dictionary = {} # última partida encerrada, enviada aos amigos da sala
 
 
 func _ready() -> void:
@@ -915,9 +918,15 @@ func _build_title_screen(parent: Control) -> void:
 		b.pressed.connect(func(): _start_single_minigame(num))
 		duo.add_child(b)
 
-	var btn_cfg := UiKit.menu_item("Vestiário e ajustes", "")
-	btn_cfg.pressed.connect(_open_lobby_editor)
-	col.add_child(btn_cfg)
+	var trio := HBoxContainer.new()
+	trio.add_theme_constant_override("separation", 9)
+	col.add_child(trio)
+	for spec in [["Vestiário e ajustes", _open_lobby_editor], ["Histórico", _abrir_historico]]:
+		var b := UiKit.menu_item(str(spec[0]), "")
+		b.custom_minimum_size.x = 0
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(spec[1])
+		trio.add_child(b)
 
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 9)
@@ -1993,7 +2002,8 @@ func _show_money_toast(msg: String, accent: Color = Color("#4ade80")) -> void:
 	toast_layer.add_child(panel)
 
 	var vp_sz := get_viewport().get_visible_rect().size
-	panel.position = Vector2(vp_sz.x * 0.5 - 240.0, vp_sz.y * 0.28)
+	# No alto, para não tapar o rosto de quem está comemorando
+	panel.position = Vector2((vp_sz.x - panel.get_combined_minimum_size().x) * 0.5, vp_sz.y * 0.13)
 	panel.modulate.a = 0.0
 	var tw := create_tween()
 	tw.set_parallel(true)
@@ -2104,7 +2114,7 @@ func _on_subtitle_changed(speaker: String, text: String) -> void:
 
 
 func _on_speaking_changed(flag: bool) -> void:
-	chars.set_host_talking(flag)
+	chars.set_host_talking(flag, narrator.tom_da_fala())
 	if btn_skip_speech != null:
 		btn_skip_speech.visible = flag
 	if flag and btn_test_voice != null and btn_test_voice.disabled:
@@ -2166,6 +2176,7 @@ func _start_season(skip_intro: bool) -> void:
 	current_minigame = 1
 	_save_settings()
 	_reset_match()
+	historico.iniciar("temporada")
 	_eco("stage", "clear_follow_spotlight", [])
 	chars.exit_locker_preview()
 	_eco("chars", "reset_all_to_vip", [])
@@ -2198,6 +2209,7 @@ func _start_single_minigame(mg_num: int) -> void:
 	current_minigame = clampi(mg_num, 1, GameConfig.MINIGAMES.size())
 	_save_settings()
 	_reset_match()
+	historico.iniciar({1: "milhao", 2: "x1"}.get(current_minigame, "outro"))
 	# Em modo avulso para o Duelo X1 (Minigame 2), dá R$ 150.000 iniciais para valer pontos no cofre!
 	if current_minigame == 2:
 		for p in players:
@@ -2895,6 +2907,7 @@ func _present_current_question(tok: int = -1) -> void:
 		lbl_timer.visible = false
 
 	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.0])
+	_eco("chars", "trigger_contestant_reaction", [active_idx, "pensar", 9.0])
 	var tenso := GameConfig.degrau_tenso(step)
 	var fala: String = _adiantada["fala"] if _adiantada.get("chave", "") == _chave_pergunta(active_idx, ladder_idx) else _fala_da_pergunta(step, p, current_q)
 	_adiantada = {}
@@ -3075,6 +3088,9 @@ func _suspense_before_reveal() -> void:
 	timer_active = false
 	for b in opt_buttons:
 		b.disabled = true
+	# Ninguém relaxa até o resultado sair (a reação ao resultado encerra estas)
+	_eco("chars", "trigger_contestant_reaction", [active_idx, "roer_unha", 60.0])
+	_eco("chars", "trigger_all_vip_reaction", [active_idx, "tensao", 60.0])
 	_eco("stage", "set_mood", ["tension"])
 	_eco("cam", "punch_in", [])
 	_broadcast_mp_state()
@@ -3265,6 +3281,11 @@ func _resolve_answer(chosen_idx: int) -> void:
 	var ans: int = int(current_q["answer"])
 	var is_correct := (chosen_idx == ans)
 	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
+	historico.respondeu(active_idx, is_correct, int(step["hit"]))
+	if is_correct and bool(step["is_million"]):
+		historico.somar(active_idx, "milhoes")
+	for v in univ_votes:
+		historico.somar(int(v["player_idx"]), "palpites_bons" if int(v["opt_idx"]) == ans else "palpites_ruins")
 	mp_reveal_answer = ans
 	mp_status_banner = ("Acertou! " + exp_txt) if is_correct else ("Errou. A certa era a letra %s. %s" % [GameConfig.LETTERS[ans], exp_txt])
 	_broadcast_mp_state()
@@ -3286,6 +3307,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 				var fidx: int = int(v["player_idx"])
 				players[fidx]["balance"] = int(players[fidx]["balance"]) + bonus_each
 				players[fidx]["bonus"] = int(players[fidx]["bonus"]) + bonus_each
+				historico.somar(fidx, "bonus", bonus_each)
 				bonus_names.append(str(players[fidx]["name"]))
 				_eco("chars", "trigger_contestant_reaction", [fidx, "cheering", 3.0])
 		if not bonus_names.is_empty():
@@ -3315,7 +3337,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 			_eco("voz", "play_sfx", ["million"])
 			_eco("chars", "trigger_host_gesture", ["cheering", 3.5])
 			_eco("chars", "trigger_contestant_reaction", [active_idx, str(p.get("emote_id", "victory")), 3.8])
-			_eco("chars", "trigger_all_vip_reaction", [active_idx, "victory", 3.5])
+			_eco("chars", "trigger_all_vip_reaction", [active_idx, "festa", 3.5])
 			_eco("voz", "play_sfx", ["ovation"])
 			_eco("voz", "speak", [_fala_do_resultado(_fala_certa, bonus_speech), _get_host_name().to_upper(), "acerto"])
 			await _wait_manual_advance("Voltar para Cadeira VIP com R$ 1.000.000")
@@ -3370,7 +3392,8 @@ func _resolve_answer(chosen_idx: int) -> void:
 		explanation_banner.visible = true
 		_eco("voz", "play_sfx", ["wrong"])
 		_eco("chars", "trigger_contestant_reaction", [active_idx, "defeated", 3.0])
-		_eco("chars", "trigger_all_vip_reaction", [active_idx, "clapping", 2.2])
+		_eco("chars", "trigger_all_vip_reaction", [active_idx, "lamento", 2.6])
+		_eco("chars", "trigger_host_gesture", ["ombros", 1.6])
 		_eco("voz", "play_sfx", ["gasp"])
 		if chosen_idx == -1:
 			_fala_errada = "{grito}Acabou o tempo! {700}{erro}O relógio não perdoa. {400}A certa era letra %s, {150}%s." % [GameConfig.LETTERS[ans], str(current_q["options"][ans])]
@@ -3442,6 +3465,7 @@ func _execute_stop(amount: int) -> void:
 	p["balance"] = int(p["balance"]) + amount
 	p["round_earned"] = int(p["round_earned"]) + amount
 	p["finished"] = true
+	historico.somar(active_idx, "paradas")
 	_sync_all_vip_plaques(active_idx)
 	_show_money_toast("%s guardou +%s no cofre!" % [p["name"], GameConfig.format_money(amount)], Color("#facc15"))
 	phase = "result"
@@ -4085,6 +4109,9 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 	var is_correct := (chosen_idx == ans)
 	var exp_txt: String = str(current_q.get("explanation", "")).strip_edges()
 
+	historico.respondeu(active_idx, is_correct, 0, false)
+	if is_correct and heist_target_idx >= 0:
+		historico.somar(active_idx, "roubos")
 	for i in range(4):
 		var b := opt_buttons[i]
 		b.disabled = true
@@ -4495,6 +4522,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 
 	selected_opt = chosen_idx
 	var fala_res := _fala_resultado_x1(is_correct)
+	historico.respondeu(cur_player_idx, is_correct, 0, false)
 	x1_answered[x1_active_slot] += 1
 	if is_correct:
 		x1_scores[x1_active_slot] += 1
@@ -4574,6 +4602,8 @@ func _finish_x1_duel(tok: int) -> void:
 	var reward: int = max(lost_points, 100000)
 	winner["balance"] = int(winner["balance"]) + reward
 	winner["x1_wins"] = int(winner["x1_wins"]) + 1
+	historico.somar(winner_idx, "x1_vitorias")
+	historico.somar(loser_idx, "x1_derrotas")
 
 	_sync_all_vip_plaques(winner_idx)
 	_eco("stage", "set_mood", ["million"])
@@ -4924,21 +4954,8 @@ func _show_final_podium() -> void:
 		ranked = players.duplicate()
 	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]) or (int(a["balance"]) == int(b["balance"]) and int(a["correct_count"]) > int(b["correct_count"])))
 	var champ: Dictionary = ranked[0]
+	_resumo_partida = historico.fechar(ranked, _get_host_name())
 	_broadcast_mp_state()
-
-	var best_univ: Dictionary = ranked[0]
-	var best_thief: Dictionary = ranked[0]
-	var best_x1: Dictionary = ranked[0]
-	var best_allin: Dictionary = ranked[0]
-	for rp in ranked:
-		if int(rp["bonus"]) > int(best_univ["bonus"]):
-			best_univ = rp
-		if int(rp["steals_count"]) > int(best_thief["steals_count"]):
-			best_thief = rp
-		if int(rp["x1_wins"]) > int(best_x1["x1_wins"]):
-			best_x1 = rp
-		if int(rp["biggest_wager_win"]) > int(best_allin["biggest_wager_win"]):
-			best_allin = rp
 
 	_sync_all_vip_plaques(int(champ["id"]))
 	_eco("led", "show_podium", [ranked])
@@ -4959,13 +4976,7 @@ func _show_final_podium() -> void:
 
 	_add_rank_rows(ranked, true)
 
-	var awards: Array[String] = []
-	if int(best_univ["bonus"]) > 0:
-		awards.append("Melhor Universitário: %s (+%s)" % [best_univ["name"], GameConfig.format_money(int(best_univ["bonus"]))])
-	if int(best_x1["x1_wins"]) > 0:
-		awards.append("Rei do X1: %s (%d vitórias)" % [best_x1["name"], int(best_x1["x1_wins"])])
-	if not awards.is_empty():
-		_add_modal_title("  •  ".join(awards), Color("#4ade80"), 13)
+	_mostrar_titulos(_resumo_partida)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -4984,9 +4995,15 @@ func _show_final_podium() -> void:
 	back.pressed.connect(_show_title_screen)
 	row.add_child(back)
 
+	var ver := Button.new()
+	ver.text = "Histórico"
+	_style_button(ver, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 14)
+	ver.pressed.connect(_abrir_historico)
+	row.add_child(ver)
+
 	_show_modal_animated()
 	_eco("voz", "play_sfx", ["ovation"])
-	_eco("voz", "speak", ["{suspense}E o campeão da noite... {700}{sussurro}com %s no cofre... {1000}{grito}é %s! {350}{vitoria}De pé, auditório! {300}{hype}Muito obrigado, Brasil, e até o próximo Show do Buiu!" % [GameConfig.format_money(int(champ["balance"])), champ["name"]], _get_host_name().to_upper(), "celebrate"])
+	_eco("voz", "speak", ["{suspense}E o campeão da noite... {700}{sussurro}com %s no cofre... {1000}{grito}é %s! {350}{vitoria}De pé, auditório! {300}" % [GameConfig.format_money(int(champ["balance"])), champ["name"]] + _fala_dos_titulos(_resumo_partida) + "{hype}Muito obrigado, Brasil, e até o próximo Show do Buiu!", _get_host_name().to_upper(), "celebrate"])
 
 
 # =============================================================================
@@ -5009,6 +5026,31 @@ func _place_modal(where: String) -> void:
 		"lado":
 			modal_center.anchor_right = 0.44
 			modal_backdrop.color.a = 0.0
+
+
+## Recordes batidos e títulos da noite, embaixo da classificação
+func _mostrar_titulos(resumo: Dictionary) -> void:
+	for rec in resumo.get("recordes", []):
+		_add_modal_title("Novo recorde! %s: %s (%s)" % [rec["titulo"], rec["nome"], rec["detalhe"]], Color("#facc15"), 14)
+	for t in resumo.get("titulos", []):
+		_add_modal_title("%s: %s  •  %s" % [t["titulo"], t["nome"], t["detalhe"]], Color("#f87171") if t["id"] == "pefrio" else Color("#4ade80"), 13)
+
+
+func _fala_dos_titulos(resumo: Dictionary) -> String:
+	var s := ""
+	if not resumo.get("recordes", []).is_empty():
+		var rec: Dictionary = resumo["recordes"][0]
+		s += "{grito}E tem recorde novo no programa! {250}{hype}%s, de %s! {400}" % [rec["titulo"], rec["nome"]]
+	for t in resumo.get("titulos", []):
+		if t["id"] == "pefrio":
+			s += "{ironia}E o troféu pé-frio da noite vai para... {600}%s! {450}" % t["nome"]
+	return s
+
+
+func _abrir_historico() -> void:
+	_eco("voz", "play_sfx", ["ui_click"])
+	# Acima das janelas, porque também abre a partir do pódio
+	modal_backdrop.get_parent().add_child(TelaHistorico.new(historico))
 
 
 func _add_rank_rows(ranked: Array, details: bool) -> void:
@@ -5797,6 +5839,7 @@ func _enviar_estado_mp() -> void:
 			"votos": lbl_univ_banner.text if univ_banner.visible else "",
 		},
 		"phase": phase,
+		"resumo": _resumo_partida if phase == "podium" else {},
 		"minigame": current_minigame,
 		"host_player_idx": host_player_idx,
 		"active_idx": active_idx,

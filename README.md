@@ -2,6 +2,12 @@
 
 Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e **Brain Show**, construído em **Godot 4.4.1 (Forward+)** com **layout de TV 50/50 ao vivo**, **Jogador como Apresentador + Painel de Escolha de Perguntas**, **todos os 7 bonecos 3D customizados coloridos e animados** (`Buiu`, `Windust`, `Essency` em cadeira de rodas motorizada, `Juju`, `Nynxy`, `Remix` e `Fainho`), dublagem neural HD PT-BR fluida (**Edge-TTS 96kbps** + **Piper offline**), **Vestiário 3D / Loja de Skins**, **2 minigames principais em dinheiro**, **1.237 perguntas em PT-BR** com progressão de 4 níveis e **Launcher Auto-Updater via GitHub**.
 
+## Novidades da v4.5.0 — Histórico, bonecos vivos e instalador novo
+- **Histórico** (botão no menu e no pódio): ranking entre partidas, recordes, últimas partidas e 9 títulos, como Rei dos Universitários e Maior Pé-Frio. Numa sala, a partida também entra no histórico de cada amigo que joga pelo PC. Código em `scripts/Historico.gd` e `scripts/TelaHistorico.gd`; os dados ficam em `user://historico.json`.
+- **Bonecos vivos:** 26 gestos calculados no próprio jogo (`scripts/Gestos.gd`): levantam da cadeira e pulam, põem a mão na cabeça ao errar, roem a unha no suspense. Quem apresenta gesticula conforme o tom da fala e anda pelo palco. O Essency ganhou esqueleto e mexe braços e cabeça na cadeira motorizada. Não depende mais de animações externas.
+- **Câmera do resultado** mostra de frente quem respondeu.
+- **Instalador novo:** já vem com tudo da v4.5.0. Para gerar: `installer/montar.sh`.
+
 ## Novidades da v4.4.0 — Cada um vê o palco no próprio PC
 - **Entrar na sala:** quem tem o jogo instalado digita o código e vê o palco 3D, a câmera, o telão e ouve a voz no próprio PC. Dá para misturar com quem joga pelo celular, entrar no meio e voltar depois de uma queda.
 - **Sentar aqui:** quem abriu a sala também pode jogar ou apresentar pelo próprio PC.
@@ -60,4 +66,4 @@ Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e *
 2. **Minigame 2 — Duelo X1: Mata-Mata (10v10):** Cada jogador escolhe um adversário para um **X1 de 10 perguntas para cada um** (com progressão até nível Milhão e **Morte Súbita** em caso de empate). **Quem perder zera o cofre (perde os pontos)** e o vencedor fatura o prêmio!
 
 ## Auto-Updater Nativo (`ShowDoBuiu_Launcher.exe`)
-Quem já instalou o **SHOW DO BUIU 3D** não precisa baixar o instalador novamente: basta abrir o jogo pelo atalho **SHOW DO BUIU 3D** que o Launcher baixa automaticamente o patch da **v3.5.0**, valida o SHA-256 e atualiza o jogo!
+Quem já instalou não precisa baixar o instalador de novo: ao abrir pelo atalho **SHOW DO BUIU 3D**, o Launcher baixa a versão mais nova da branch `updates`, confere o SHA-256 e atualiza o jogo.

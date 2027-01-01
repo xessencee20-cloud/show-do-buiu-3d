@@ -1,25 +1,18 @@
 class_name CharacterDirector
 extends Node3D
 
-## Gerencia apresentador 3D (Julian/Rodrigo/Kojo), 6 participantes fofinhos (OpenGame GCD),
-## retargeting das 10 animações Mixamo, escala real em metros, alinhamento de pés no piso,
-## pose sentada real aplicada pós-AnimationPlayer (mixer_applied) e caminhada no palco.
+## Gerencia o apresentador e os participantes: escala em metros, pés no piso, cadeiras,
+## caminhada pelo palco e reações. Os movimentos do corpo ficam em Gestos.gd.
 
 signal walk_completed(player_idx: int)
 
 var stage: StudioStage
-var raw_clips: Dictionary = {} # anim_key -> Animation
 var host_actor: Dictionary = {}
 var contestants: Array[Dictionary] = []
 
 
 func setup(studio_stage: StudioStage) -> void:
 	stage = studio_stage
-	_load_mixamo_animations()
-
-
-func _exit_tree() -> void:
-	raw_clips.clear()
 
 
 static func _norm_bone(name_str: String) -> String:
@@ -50,26 +43,6 @@ func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
 		out.append(node)
 	for c in node.get_children():
 		_collect_meshes(c, out)
-
-
-func _load_mixamo_animations() -> void:
-	for key in GameConfig.ANIMATIONS.keys():
-		var res_path: String = GameConfig.ANIMATIONS[key]
-		var packed: PackedScene = load(res_path)
-		if packed == null:
-			push_warning("Animação não encontrada: %s" % res_path)
-			continue
-		var inst := packed.instantiate()
-		var ap: AnimationPlayer = _find_first_of_type(inst, "AnimationPlayer") as AnimationPlayer
-		if ap != null:
-			for anim_name in ap.get_animation_list():
-				if anim_name == "RESET":
-					continue
-				var clip: Animation = ap.get_animation(anim_name)
-				if clip != null and clip.get_track_count() > 0:
-					raw_clips[key] = clip.duplicate(true)
-					break
-		inst.free()
 
 
 func _measure_true_height_and_min_y(model: Node3D) -> Vector2:
@@ -147,11 +120,6 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 	model.position.y = ground_offset_y
 
 	var skel: Skeleton3D = _find_first_of_type(model, "Skeleton3D") as Skeleton3D
-	var anim_player: AnimationPlayer = _find_first_of_type(model, "AnimationPlayer") as AnimationPlayer
-	if anim_player == null:
-		anim_player = AnimationPlayer.new()
-		model.add_child(anim_player)
-
 	var bone_map := {}
 	var bones := {
 		"hips": -1,
@@ -209,71 +177,14 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 				bones["head_crown_y"] = crown_h - 0.045
 				bones["head_scale"] = 1.85
 
-		# Retarget das 10 animações Mixamo
-		var lib := AnimationLibrary.new()
-		var root_node: Node = anim_player.get_node(anim_player.root_node)
-		var rel_skel: String = str(root_node.get_path_to(skel))
-		var looping_keys := ["breathing_idle", "happy_walk", "sad_walk"]
-
-		for clip_key in raw_clips.keys():
-			var src: Animation = raw_clips[clip_key]
-			var dst := Animation.new()
-			dst.length = src.length
-			dst.loop_mode = Animation.LOOP_LINEAR if looping_keys.has(clip_key) else Animation.LOOP_NONE
-
-			for t in range(src.get_track_count()):
-				var ttype := src.track_get_type(t)
-				if ttype == Animation.TYPE_SCALE_3D:
-					continue
-				var tpath := src.track_get_path(t)
-				if tpath.get_subname_count() == 0:
-					continue
-				var raw_bname := str(tpath.get_subname(0))
-				var norm := _norm_bone(raw_bname)
-				if not bone_map.has(norm):
-					continue
-				# As animações são de um corpo adulto: só a rotação vale para os bonecos (a posição vem do esqueleto deles)
-				if ttype == Animation.TYPE_POSITION_3D and norm != "hips":
-					continue
-				var target_bname: String = bone_map[norm]
-				var nt := dst.add_track(ttype)
-				dst.track_set_path(nt, NodePath("%s:%s" % [rel_skel, target_bname]))
-				dst.track_set_interpolation_type(nt, src.track_get_interpolation_type(t))
-
-				var kcount := src.track_get_key_count(t)
-				var base_pos := Vector3.ZERO
-				var rest_hips_pos := Vector3.ZERO
-				var hip_scale: float = 1.0
-				if norm == "hips" and ttype == Animation.TYPE_POSITION_3D and kcount > 0:
-					base_pos = src.track_get_key_value(t, 0)
-					if int(bones["hips"]) >= 0:
-						rest_hips_pos = skel.get_bone_rest(int(bones["hips"])).origin
-						var base_len: float = base_pos.length()
-						var rest_len: float = rest_hips_pos.length()
-						if base_len > 0.05 and rest_len > 0.05:
-							hip_scale = rest_len / base_len
-
-				for k in range(kcount):
-					var ktime := src.track_get_key_time(t, k)
-					var kval: Variant = src.track_get_key_value(t, k)
-					if norm == "hips" and ttype == Animation.TYPE_POSITION_3D and kval is Vector3:
-						var v: Vector3 = kval
-						var dz: float = (v.z - base_pos.z) * hip_scale
-						kval = Vector3(rest_hips_pos.x, rest_hips_pos.y, rest_hips_pos.z + dz)
-					dst.track_insert_key(nt, ktime, kval)
-
-			if dst.get_track_count() > 0:
-				lib.add_animation(clip_key, dst)
-
-		if anim_player.has_animation_library("buiu"):
-			anim_player.remove_animation_library("buiu")
-		anim_player.add_animation_library("buiu", lib)
-
 	var rig := {
 		"container": container,
 		"model": model,
 		"skeleton": skel,
-		"anim_player": anim_player,
+		"g": Gestos.preparar(skel, model, scene_path, bone_map),
+		"gesto": "breathing_idle",
+		"gesto_t": 0.0,
+		"gesto_dur": 2.5,
 		"ground_offset_y": ground_offset_y,
 		"bones": bones,
 		"current_anim": "",
@@ -285,103 +196,7 @@ func _prepare_rig(scene_path: String, target_height: float) -> Dictionary:
 		"altura": target_height,
 	}
 
-	# Aplica pose sentada / gestos de fala IMEDIATAMENTE APÓS o AnimationPlayer cada frame!
-	anim_player.mixer_applied.connect(_on_actor_mixer_applied.bind(rig))
 	return rig
-
-
-## Os bonecos têm corpo largo e cabeça grande: abre os braços para não atravessarem a barriga nem o cabelo.
-func _keep_arms_clear(skel: Skeleton3D, bones: Dictionary) -> void:
-	for side in [["l_arm", 1.0], ["r_arm", -1.0]]:
-		var bidx: int = int(bones.get(side[0], -1))
-		if bidx < 0:
-			continue
-		var g: Basis = skel.get_bone_global_pose(bidx).basis.orthonormalized()
-		# No esqueleto: x = lado, +z = para baixo, y = frente
-		var ang: float = rad_to_deg(atan2(g.y.x * float(side[1]), g.y.z))
-		var want: float = ang
-		if Vector2(g.y.x, g.y.z).length() < 0.45:
-			continue
-		if ang > -60.0 and ang < 30.0:
-			want = 30.0
-		elif ang > 118.0 or ang < -120.0:
-			want = 118.0
-		if is_equal_approx(want, ang):
-			continue
-		if ang < -120.0:
-			ang += 360.0
-		var rot := Basis(Vector3(0.0, 1.0, 0.0), deg_to_rad(want - ang) * float(side[1]))
-		var p_idx := skel.get_bone_parent(bidx)
-		var pb: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
-		skel.set_bone_pose_rotation(bidx, (pb.inverse() * rot * g).get_rotation_quaternion())
-
-
-func _on_actor_mixer_applied(actor: Dictionary) -> void:
-	if not is_instance_valid(actor.get("model")) or actor.get("skeleton") == null:
-		return
-	var skel: Skeleton3D = actor["skeleton"]
-	var model: Node3D = actor["model"]
-	var bones: Dictionary = actor["bones"]
-
-	_keep_arms_clear(skel, bones)
-
-	# Movimento sutil de cabeça enquanto apresentador fala
-	if bool(actor.get("is_talking", false)):
-		var head_idx: int = int(bones["head"])
-		if head_idx >= 0:
-			var t_sec: float = float(Time.get_ticks_msec()) * 0.001
-			var qh: Quaternion = skel.get_bone_pose_rotation(head_idx)
-			var q_nod := Quaternion(Vector3.UP, sin(t_sec * 5.0) * 0.08) * Quaternion(Vector3.RIGHT, sin(t_sec * 7.4) * 0.045)
-			skel.set_bone_pose_rotation(head_idx, q_nod * qh)
-
-	# Pose sentada real dobrando coxas para frente (+Z) e canelas para baixo (-Y)
-	var blend: float = float(actor.get("sit_blend", 0.0))
-	var ground_y: float = float(actor["ground_offset_y"])
-	if blend <= 0.001:
-		model.position.y = ground_y
-		model.position.z = 0.0
-		return
-
-	var skel_from_model: Basis = (model.global_transform.basis.inverse() * skel.global_transform.basis).orthonormalized().inverse()
-	var thigh_axis_skel: Vector3 = (skel_from_model * Vector3(-1.0, 0.0, 0.0)).normalized()
-
-	for b_key in ["l_upleg", "r_upleg"]:
-		var bidx: int = int(bones[b_key])
-		if bidx >= 0:
-			var p_idx := skel.get_bone_parent(bidx)
-			var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
-			var axis_local: Vector3 = (p_basis.inverse() * thigh_axis_skel).normalized()
-			skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 1.48 * blend) * skel.get_bone_pose_rotation(bidx))
-
-	for b_key in ["l_leg", "r_leg"]:
-		var bidx: int = int(bones[b_key])
-		if bidx >= 0:
-			var p_idx := skel.get_bone_parent(bidx)
-			var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
-			var axis_local: Vector3 = (p_basis.inverse() * (-thigh_axis_skel)).normalized()
-			skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 1.46 * blend) * skel.get_bone_pose_rotation(bidx))
-
-	# Quando sentado em repouso, pousa suavemente os braços para frente sobre o colo (postura natural de auditório!)
-	var cur_a: String = str(actor.get("current_anim", ""))
-	if cur_a == "buiu/breathing_idle" or cur_a.is_empty():
-		for b_key in ["l_arm", "r_arm"]:
-			var bidx: int = int(bones.get(b_key, -1))
-			if bidx >= 0:
-				var p_idx := skel.get_bone_parent(bidx)
-				var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
-				var axis_local: Vector3 = (p_basis.inverse() * thigh_axis_skel).normalized()
-				skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 0.34 * blend) * skel.get_bone_pose_rotation(bidx))
-		for b_key in ["l_forearm", "r_forearm"]:
-			var bidx: int = int(bones.get(b_key, -1))
-			if bidx >= 0:
-				var p_idx := skel.get_bone_parent(bidx)
-				var p_basis: Basis = skel.get_bone_global_pose(p_idx).basis.orthonormalized() if p_idx >= 0 else Basis.IDENTITY
-				var axis_local: Vector3 = (p_basis.inverse() * thigh_axis_skel).normalized()
-				skel.set_bone_pose_rotation(bidx, Quaternion(axis_local, 0.42 * blend) * skel.get_bone_pose_rotation(bidx))
-
-	var seated_y: float = ground_y + float(actor["seat_surface_offset"])
-	model.position.y = lerpf(ground_y, seated_y, blend)
-	model.position.z = lerpf(0.0, 0.08, blend)
 
 
 var _host_player_slot: int = -1
@@ -964,35 +779,34 @@ func get_contestant_node(idx: int) -> Node3D:
 	return null
 
 
-func play_actor_anim(actor: Dictionary, clip_key: String, blend: float = 0.24) -> void:
+func play_actor_anim(actor: Dictionary, clip_key: String, _blend: float = 0.24) -> void:
 	if actor.is_empty():
 		return
-	# Personagem motorizado (Essency) NUNCA usa caminhada humana — usa reações procedurais sutis!
+	var clip := clip_key if Gestos.TODOS.has(clip_key) else "breathing_idle"
+	# Cadeira motorizada (Essency) nunca usa caminhada humana
 	if bool(actor.get("is_motorized", false)):
-		if clip_key == "happy_walk" or clip_key == "sad_walk":
-			actor["motor_reaction"] = "driving"
-		else:
-			actor["motor_reaction"] = clip_key
-		actor["current_anim"] = "motor/" + str(actor["motor_reaction"])
+		if clip == "happy_walk" or clip == "sad_walk":
+			clip = "driving"
+		actor["motor_reaction"] = clip
+	var nome := ("motor/" if bool(actor.get("is_motorized", false)) else "buiu/") + clip
+	if str(actor.get("current_anim", "")) == nome:
 		return
-	if not actor.has("anim_player"):
-		return
-	var ap: AnimationPlayer = actor["anim_player"]
-	var full_name := "buiu/" + clip_key
-	if not ap.has_animation(full_name):
-		full_name = "buiu/breathing_idle"
-	if not ap.has_animation(full_name):
-		return
-	if actor.get("current_anim", "") == full_name and ap.is_playing():
-		return
-	ap.play(full_name, blend)
-	actor["current_anim"] = full_name
+	actor["current_anim"] = nome
+	actor["gesto"] = clip
+	actor["gesto_t"] = 0.0
+
+
+## Gesto com duração: repetir o mesmo gesto recomeça o movimento
+func _reagir(actor: Dictionary, clip_key: String, duration: float) -> void:
+	actor["current_anim"] = ""
+	actor["gesto_dur"] = duration
+	play_actor_anim(actor, clip_key)
 
 
 func trigger_host_gesture(clip_key: String, duration: float = 2.4) -> void:
 	if host_actor.is_empty():
 		return
-	play_actor_anim(host_actor, clip_key, 0.2)
+	_reagir(host_actor, clip_key, duration)
 	host_actor["gesture_timer"] = duration
 
 
@@ -1010,15 +824,58 @@ func face_host_toward(point: Vector3) -> void:
 	host_actor["target_rot_y"] = atan2(point.x - p.x, point.z - p.z)
 
 
-func set_host_talking(flag: bool) -> void:
-	if not host_actor.is_empty():
-		host_actor["is_talking"] = flag
+func set_host_talking(flag: bool, tom: String = "") -> void:
+	if host_actor.is_empty():
+		return
+	host_actor["is_talking"] = flag
+	if not tom.is_empty():
+		host_actor["tom"] = tom
+	if flag:
+		host_actor["calado"] = 0.0
+
+
+## Enquanto fala, quem apresenta gesticula conforme o tom e dá uns passos pelo palco.
+## Roda em cada computador por conta própria: é só enfeite, não muda nada do jogo.
+func _animar_fala_do_host(delta: float, parado: bool) -> void:
+	var fala: bool = bool(host_actor.get("is_talking", false))
+	if not fala:
+		host_actor["calado"] = float(host_actor.get("calado", 9.0)) + delta
+	# Pausa curta entre frases não desfaz o gesto
+	var ativo: bool = float(host_actor.get("calado", 9.0)) < 0.7
+	if not ativo:
+		host_actor["passeio"] = 0.0
+		if bool(host_actor.get("gesto_fala", false)):
+			host_actor["gesto_fala"] = false
+			if float(host_actor["gesture_timer"]) <= 0.0 and parado:
+				play_actor_anim(host_actor, "breathing_idle")
+		return
+	var pt: float = float(host_actor.get("passeio_t", 1.6)) - delta
+	if pt <= 0.0:
+		pt = randf_range(2.6, 4.6)
+		var atual: float = float(host_actor.get("passeio", 0.0))
+		host_actor["passeio"] = randf_range(0.22, 0.42) * (-1.0 if atual > 0.0 or (atual == 0.0 and randf() < 0.5) else 1.0)
+	host_actor["passeio_t"] = pt
+	if float(host_actor["gesture_timer"]) > 0.0 or not parado:
+		return
+	var ft: float = float(host_actor.get("fala_t", 0.0)) - delta
+	if ft <= 0.0 or not bool(host_actor.get("gesto_fala", false)):
+		var ops: Array = Gestos.lista_fala(str(host_actor.get("tom", "normal")))
+		var novo: String = ops[randi() % ops.size()]
+		if novo == str(host_actor.get("gesto", "")):
+			novo = ops[(ops.find(novo) + 1) % ops.size()]
+		ft = randf_range(1.5, 2.7)
+		host_actor["gesto_dur"] = ft
+		play_actor_anim(host_actor, novo)
+		host_actor["gesto_fala"] = true
+	host_actor["fala_t"] = ft
 
 
 func trigger_contestant_reaction(idx: int, clip_key: String, duration: float = 2.4) -> void:
 	if idx < 0 or idx >= contestants.size():
 		return
-	play_actor_anim(contestants[idx], clip_key, 0.2)
+	if str(contestants[idx].get("state", "")).begins_with("walking"):
+		return
+	_reagir(contestants[idx], Gestos.do_grupo(clip_key, idx), duration)
 	contestants[idx]["reaction_timer"] = duration
 
 
@@ -1028,7 +885,7 @@ func trigger_all_vip_reaction(except_idx: int, clip_key: String, duration: float
 			continue
 		var st: String = str(contestants[i].get("state", ""))
 		if st == "seated_vip":
-			play_actor_anim(contestants[i], clip_key, 0.22)
+			_reagir(contestants[i], Gestos.do_grupo(clip_key, i), duration)
 			contestants[i]["reaction_timer"] = duration
 
 
@@ -1188,17 +1045,32 @@ func _process(delta: float) -> void:
 	if not host_actor.is_empty() and is_instance_valid(host_actor["container"]):
 		var c: Node3D = host_actor["container"]
 		var tpos: Vector3 = host_actor["target_pos"]
-		var dist := c.position.distance_to(tpos)
 		var host_mot: bool = bool(host_actor.get("is_motorized", false))
-		var host_moving := dist > 0.04
+		# O passeio é sempre para os lados dele, nunca para cima da bancada
+		var ry: float = float(host_actor["target_rot_y"])
+		var de_lado := Vector3(cos(ry), 0.0, -sin(ry))
+		# Perto da marca ele só passeia um pouco; longe, caminha de verdade
+		var perto: bool = c.position.distance_to(tpos) < 0.62 and (not host_actor.get("indo", false))
+		if perto and not host_mot:
+			tpos += de_lado * float(host_actor.get("passeio", 0.0))
+		var dist := c.position.distance_to(tpos)
+		var host_moving := dist > 0.04 and not (perto and not host_mot)
+		host_actor["indo"] = host_moving
+		var anda := 0.0
+		if perto and not host_mot:
+			anda = clampf(dist * 3.0, 0.0, 0.62) if dist > 0.015 else 0.0
+			c.position = c.position.move_toward(tpos, anda * delta)
+		host_actor["anda"] = lerpf(float(host_actor.get("anda", 0.0)), anda, minf(1.0, 9.0 * delta))
 		if host_moving:
 			var dir := (tpos - c.position).normalized()
 			c.position += dir * minf(dist, (2.2 if host_mot else 2.5) * delta)
 			c.rotation.y = lerp_angle(c.rotation.y, atan2(dir.x, dir.z), minf(1.0, (5.5 if host_mot else 7.0) * delta))
 			play_actor_anim(host_actor, "driving" if host_mot else "happy_walk", 0.18)
 		else:
-			c.position = tpos
-			c.rotation.y = lerp_angle(c.rotation.y, float(host_actor["target_rot_y"]), minf(1.0, 5.5 * delta))
+			if not perto or host_mot:
+				c.position = tpos
+			var giro: float = signf((tpos - c.position).dot(de_lado)) * 0.38 * clampf(anda * 2.0, 0.0, 1.0)
+			c.rotation.y = lerp_angle(c.rotation.y, float(host_actor["target_rot_y"]) + giro, minf(1.0, 5.5 * delta))
 			if host_actor.get("current_anim", "") in ["buiu/happy_walk", "motor/driving"]:
 				play_actor_anim(host_actor, "breathing_idle", 0.22)
 
@@ -1208,6 +1080,8 @@ func _process(delta: float) -> void:
 			host_actor["gesture_timer"] = gt
 			if gt <= 0.0 and not host_moving:
 				play_actor_anim(host_actor, "breathing_idle", 0.26)
+		_animar_fala_do_host(delta, not host_moving)
+		Gestos.aplicar(host_actor, delta)
 		if host_mot:
 			_update_motorized_actor_fx(host_actor, delta, host_moving, 1.0 if dist > 0.35 else -0.4)
 
@@ -1218,8 +1092,13 @@ func _process(delta: float) -> void:
 
 		var is_mot: bool = bool(actor.get("is_motorized", false))
 		if not is_mot:
-			var sit_speed: float = 7.5 if float(actor["sit_target"]) < 0.5 else 5.5
-			actor["sit_blend"] = lerpf(float(actor["sit_blend"]), float(actor["sit_target"]), 1.0 - exp(-sit_speed * delta))
+			# Comemoração tira a pessoa da cadeira; quando acaba, ela senta de novo
+			var alvo_sentar: float = float(actor["sit_target"])
+			actor["tem_cadeira"] = alvo_sentar > 0.5 and str(actor["state"]).begins_with("seated")
+			if bool(actor["tem_cadeira"]) and Gestos.LEVANTA.has(str(actor.get("gesto", ""))):
+				alvo_sentar = 0.0
+			var sit_speed: float = 9.0 if alvo_sentar < 0.5 else 5.5
+			actor["sit_blend"] = lerpf(float(actor["sit_blend"]), alvo_sentar, 1.0 - exp(-sit_speed * delta))
 		else:
 			actor["sit_blend"] = 0.0
 
@@ -1286,3 +1165,5 @@ func _process(delta: float) -> void:
 			actor["reaction_timer"] = rt
 			if rt <= 0.0 and st != "walking_in" and st != "walking_out":
 				play_actor_anim(actor, "breathing_idle", 0.25)
+		if (actor["container"] as Node3D).visible:
+			Gestos.aplicar(actor, delta)

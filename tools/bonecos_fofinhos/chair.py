@@ -63,3 +63,7 @@ box((-.262,AY+.03,.235),(.032,.02,.04),.016,1);lathe((-.262,AY+.045,.245),[(.001
 v=np.concatenate(P);n=np.concatenate(NN);u=np.concatenate(UU);f=np.concatenate(FF);v[:,1]-=v[:,1].min()
 for k,a,t in(('v',v,np.float32),('n',n,np.float32),('u',u,np.float32),('i',f,np.int32)):a.astype(t).copy().tofile(f'out/essencyc.{k}')
 import shutil;shutil.copy('o_essency.png','o_essencyc.png');json.dump(dict(h=float(v[:,1].max())),open('out/essencyc.json','w'));print('altura',v[:,1].max(),len(f))
+# esqueleto: o corpo segue os ossos na pose sentada; a cadeira inteira é rígida no quadril
+yo=lift-(np.concatenate(P)[:,1].min());nc=len(v)-len(V);Bi=np.concatenate([i4,np.zeros((nc,4),int)]);Bw=np.concatenate([w4,np.tile([1.,0,0,0],(nc,1))])
+Bi.astype(np.int32).copy().tofile('out/essencyc.b');Bw.astype(np.float32).copy().tofile('out/essencyc.w')
+json.dump(dict(h=float(v[:,1].max()),pais={b:par.get(b,'') for b in BN},juntas={b:[float(x) for x in gl(b)[0]@o[b]+gl(b)[1]+[0,yo,0]] for b in BN}),open('out/essencyc.json','w'))

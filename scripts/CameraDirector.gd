@@ -105,8 +105,9 @@ func set_preset(preset: String, ctx: Dictionary = {}) -> void:
 			target_look = Vector3(0.0, 1.95, -1.6)
 			speed = 3.4
 		"hotseat_close":
-			target_pos = Vector3(0.15, 2.0, 2.75)
-			target_look = Vector3(1.55, 1.45, -0.35)
+			# De frente para quem respondeu, com espaço para o pulo acima do painel da pergunta
+			target_pos = Vector3(-0.55, 1.75, 3.55)
+			target_look = Vector3(1.22, 1.02, -0.30)
 			speed = 4.0
 			drift_amp = 0.03
 			target_fov = 39.0

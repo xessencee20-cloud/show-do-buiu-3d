@@ -496,6 +496,13 @@ func _process(delta: float) -> void:
 			subtitle_changed.emit(_quem_fala, _texto_inteiro)
 
 
+## Tom da parte que está tocando agora (ex.: "suspense"), para o corpo do apresentador acompanhar
+func tom_da_fala() -> String:
+	if _parte_i < _partes.size():
+		return str(_partes[_parte_i].get("tom", "normal"))
+	return "normal"
+
+
 func ocupado() -> bool:
 	return not _partes.is_empty()
 

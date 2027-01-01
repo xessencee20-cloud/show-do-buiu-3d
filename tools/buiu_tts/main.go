@@ -201,10 +201,13 @@ func resolvePaths() {
 			break
 		}
 	}
-	for _, m := range []string{
+	modelos := []string{
 		filepath.Join(exeDir, "piper", "pt_BR-faber-medium.onnx"),
 		filepath.Join(exeDir, "pt_BR-faber-medium.onnx"),
-	} {
+	}
+	// Instalador novo: qualquer voz que estiver na pasta do Piper serve de reserva
+	outros, _ := filepath.Glob(filepath.Join(exeDir, "piper", "*.onnx"))
+	for _, m := range append(modelos, outros...) {
 		if st, err := os.Stat(m); err == nil && !st.IsDir() {
 			piperModel = m
 			break

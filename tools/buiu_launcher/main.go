@@ -215,7 +215,8 @@ func checkAndApplyUpdate(baseDir string, cfg LauncherConfig, interactive bool) (
 	rawUpdatesBase := fmt.Sprintf("%s/%s/updates", strings.TrimRight(rawBase, "/"), cfg.Repo)
 
 	metaClient := &http.Client{Timeout: 6 * time.Second}
-	dlClient := &http.Client{Timeout: 90 * time.Second}
+	// O pacote tem uns 50 MB: internet lenta precisa de mais que 1 minuto e meio
+	dlClient := &http.Client{Timeout: 15 * time.Minute}
 
 	var remoteVer string
 	var manifest UpdateManifest

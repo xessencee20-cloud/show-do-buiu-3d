@@ -41,6 +41,7 @@ var _form_de := -1
 var _placas_em := -1
 var _votei := false
 var _reagiu := 0
+var _resumo: Dictionary = {}
 var _rotulo: Label = null # aviso da janela "Entrar na sala"
 
 var raiz: Control
@@ -601,6 +602,12 @@ func _janela() -> void:
 					ordem.append(jogo.players[i])
 			ordem.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]))
 			jogo._add_rank_rows(ordem, true)
+			# A partida do amigo também entra no histórico deste computador (uma vez só)
+			if f == "podium" and st.get("resumo") is Dictionary and not (st["resumo"] as Dictionary).is_empty():
+				var novo: Dictionary = jogo.historico.registrar(st["resumo"])
+				if not novo.is_empty():
+					_resumo = novo
+				jogo._mostrar_titulos(_resumo)
 			if f == "podium" and apresento:
 				_botao(jogo.modal_box, "Voltar para a sala", func(): mandar("back_lobby"), true)
 			jogo._show_modal_animated()

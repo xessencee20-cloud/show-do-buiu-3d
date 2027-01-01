@@ -5,18 +5,24 @@ Unicode true
 !include "MUI2.nsh"
 
 !define APP_NAME "SHOW DO BUIU 3D"
-!define APP_VERSION "3.5.0"
+!ifndef APP_VERSION
+  !define APP_VERSION "4.5.0"
+!endif
+!ifndef SAIDA
+  !define SAIDA "..\build\ShowDoBuiu_Setup.exe"
+!endif
 !define APP_PUBLISHER "Show do Buiu Studio"
 !define LAUNCHER_EXE "ShowDoBuiu_Launcher.exe"
 !define APP_EXE "ShowDoBuiu.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ShowDoBuiu3D"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "/home/antigravity/ShowDoBuiu_Setup.exe"
+OutFile "${SAIDA}"
 InstallDir "$LOCALAPPDATA\Programs\ShowDoBuiu3D"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
-SetCompressor zlib
+SetCompressor /SOLID lzma
+SetCompressorDictSize 32
 
 !define MUI_ICON "show_do_buiu.ico"
 !define MUI_UNICON "show_do_buiu.ico"
@@ -36,6 +42,12 @@ SetCompressor zlib
 
 Section "SHOW DO BUIU 3D (Jogo + Launcher Auto-Updater + Voz Neural HD PT-BR)" SecMain
   SectionIn RO
+  ; Instalando por cima: fecha o jogo e tira a atualização antiga, que taparia a versão nova
+  nsExec::ExecToStack 'taskkill /F /IM ShowDoBuiu.exe'
+  nsExec::ExecToStack 'taskkill /F /IM buiu_tts.exe'
+  nsExec::ExecToStack 'taskkill /F /IM buiu_relay.exe'
+  Sleep 600
+  Delete "$INSTDIR\patches\update.pck"
   SetOutPath "$INSTDIR"
 
   ; Launcher Auto-Updater (verifica GitHub Releases e aplica patches leves automaticamente)
@@ -43,12 +55,14 @@ Section "SHOW DO BUIU 3D (Jogo + Launcher Auto-Updater + Voz Neural HD PT-BR)" S
   File "..\build\win64\launcher_config.json"
   File "..\build\win64\version.json"
 
-  ; Executável Godot 4 + pacote 3D base (12 personagens + 10 animações + 1.237 perguntas)
+  ; Executável Godot 4 + pacote 3D base (7 personagens, gestos e 2.426 perguntas)
   File "..\build\win64\ShowDoBuiu.exe"
   File "..\build\win64\ShowDoBuiu.pck"
 
   ; Motor nativo de voz neural PT-BR (Edge-TTS + cache local + Piper offline)
   File "..\build\win64\buiu_tts.exe"
+  ; Servidor da sala na rede local ou Radmin
+  File "..\build\win64\buiu_relay.exe"
   File "show_do_buiu.ico"
 
   ; Piper TTS 100% offline embutido (reserva automática sem internet)
@@ -79,9 +93,26 @@ SectionEnd
 
 Section "Uninstall"
   nsExec::ExecToStack 'taskkill /F /IM buiu_tts.exe'
+  nsExec::ExecToStack 'taskkill /F /IM buiu_relay.exe'
   nsExec::ExecToStack 'taskkill /F /IM ShowDoBuiu.exe'
   Delete "$DESKTOP\${APP_NAME}.lnk"
   RMDir /r "$SMPROGRAMS\${APP_NAME}"
-  RMDir /r "$INSTDIR"
+  Sleep 600
+  ; Apaga só o que o jogo instalou: a pessoa pode ter escolhido uma pasta com outras coisas
+  Delete "$INSTDIR\ShowDoBuiu*.exe"
+  Delete "$INSTDIR\ShowDoBuiu*.exe.old"
+  Delete "$INSTDIR\ShowDoBuiu*.pck"
+  Delete "$INSTDIR\buiu_tts.exe"
+  Delete "$INSTDIR\buiu_tts.exe.old"
+  Delete "$INSTDIR\buiu_relay.exe"
+  Delete "$INSTDIR\buiu_relay.exe.old"
+  Delete "$INSTDIR\launcher_config.json"
+  Delete "$INSTDIR\version.json"
+  Delete "$INSTDIR\last_update_error.log"
+  Delete "$INSTDIR\show_do_buiu.ico"
+  Delete "$INSTDIR\Desinstalar.exe"
+  RMDir /r "$INSTDIR\piper"
+  RMDir /r "$INSTDIR\patches"
+  RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd
