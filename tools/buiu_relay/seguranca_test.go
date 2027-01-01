@@ -338,3 +338,16 @@ func TestPaginaECabecalhos(t *testing.T) {
 		}
 	}
 }
+
+// Atrás de uma hospedagem o Host interno pode ser outro: vale o endereço público.
+func TestOrigemDoEnderecoPublico(t *testing.T) {
+	s := novoServidor("https://show-do-buiu.onrender.com", true)
+	for o, quer := range map[string]bool{"https://show-do-buiu.onrender.com": true, "https://outro.onrender.com": false, "https://": false} {
+		r := httptest.NewRequest("GET", "/ws", nil)
+		r.Host = "10.0.0.5:10000"
+		r.Header.Set("Origin", o)
+		if s.origemOK(r) != quer {
+			t.Error(o)
+		}
+	}
+}

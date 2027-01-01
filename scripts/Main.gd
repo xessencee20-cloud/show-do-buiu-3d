@@ -5,7 +5,9 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "4.3.0"
+const APP_VERSION := "4.3.1"
+## Servidor de salas na internet (plano grátis do Render; receita em render.yaml)
+const SERVIDOR_PADRAO := "https://show-do-buiu.onrender.com"
 const CONFIG_SCHEMA_VERSION := 420
 
 var stage: StudioStage
@@ -149,7 +151,7 @@ var vip_strip: HBoxContainer
 # Estado e UI do Modo Multiplayer Online (Estilo Jackbox — Link para Amigos)
 var jackbox: JackboxManager
 var mp_enabled: bool = false
-var mp_server_url: String = ""
+var mp_server_url: String = "" # vazio = servidor padrão na internet; "local" = este PC
 var mp_slots: Dictionary = {} # slot_idx (int) -> {"client_id": String, "ready": bool}
 var mp_univ_votes: Dictionary = {}
 var mp_univ_prazo: float = 0.0
@@ -174,6 +176,7 @@ var lbl_mp_url: Label
 var lbl_mp_status: Label
 var lbl_mp_host_banner: Label
 var mp_server_edit: LineEdit
+var btn_mp_rede: Button
 var mp_roster_box: VBoxContainer
 var btn_mp_start_season: Button
 var btn_mp_start_m1: Button
@@ -5034,8 +5037,8 @@ func _build_mp_room_panel(root: Control) -> void:
 	col.add_child(srv_row)
 
 	mp_server_edit = LineEdit.new()
-	mp_server_edit.placeholder_text = "Servidor na internet (vazio = rede local ou Radmin)"
-	mp_server_edit.text = mp_server_url
+	mp_server_edit.placeholder_text = "Outro servidor (opcional)"
+	mp_server_edit.text = "" if mp_server_url == "local" else mp_server_url
 	mp_server_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	srv_row.add_child(mp_server_edit)
 
@@ -5043,13 +5046,15 @@ func _build_mp_room_panel(root: Control) -> void:
 	btn_srv.text = "Conectar"
 	_style_button(btn_srv, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_srv.pressed.connect(func():
-		mp_server_url = mp_server_edit.text.strip_edges()
-		_save_settings()
-		mp_slots.clear()
-		jackbox.open_room(mp_server_url)
-		_refresh_mp_lobby_ui()
+		_trocar_servidor(mp_server_edit.text.strip_edges())
 	)
 	srv_row.add_child(btn_srv)
+
+	btn_mp_rede = Button.new()
+	_style_button(btn_mp_rede, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
+	btn_mp_rede.pressed.connect(func(): _trocar_servidor("" if mp_server_url == "local" else "local"))
+	col.add_child(btn_mp_rede)
+	_rotular_rede()
 
 	lbl_mp_host_banner = Label.new()
 	lbl_mp_host_banner.text = "APRESENTADOR ATUAL: Buiu (usa a própria skin no palco!)"
@@ -5122,6 +5127,30 @@ func _pick_fallback_connected_host(exclude_slot: int = -1) -> int:
 	return 0
 
 
+func _servidor_da_sala() -> String:
+	if mp_server_url == "local":
+		return ""
+	return mp_server_url if not mp_server_url.is_empty() else SERVIDOR_PADRAO
+
+
+func _rotular_rede() -> void:
+	if btn_mp_rede != null:
+		btn_mp_rede.text = "Jogando na rede local. Mudar para internet" if mp_server_url == "local" else "Jogando pela internet. Mudar para rede local ou Radmin"
+
+
+func _trocar_servidor(novo: String) -> void:
+	mp_server_url = novo
+	_save_settings()
+	for v in mp_slots.keys():
+		_mp_restaurar_perfil(v)
+	mp_slots.clear()
+	jackbox.open_room(_servidor_da_sala())
+	_rotular_rede()
+	_sync_mp_seat_visibility()
+	_sync_all_vip_plaques(-1)
+	_refresh_mp_lobby_ui()
+
+
 func _open_multiplayer_lobby() -> void:
 	_session_token += 1
 	mp_enabled = true
@@ -5139,13 +5168,14 @@ func _open_multiplayer_lobby() -> void:
 	mp_room_root.visible = true
 	btn_mp_pill.visible = true
 	if mp_server_edit != null:
-		mp_server_edit.text = mp_server_url
+		mp_server_edit.text = "" if mp_server_url == "local" else mp_server_url
+	_rotular_rede()
 
 	if _mp_perfis_locais.is_empty():
 		_mp_perfis_locais = players.duplicate(true)
 	if not jackbox.active:
 		mp_slots.clear()
-		jackbox.open_room(mp_server_url)
+		jackbox.open_room(_servidor_da_sala())
 
 	_sync_stage_host()
 	_sync_mp_seat_visibility()

@@ -28,6 +28,7 @@ var _connect_delay: float = 0.0
 var _chave: String = "" # prova que a sala é deste jogo; nunca aparece na tela
 var _tentativa_porta: int = 0
 var _espera_sala: float = 0.0
+var _falhas: int = 0
 var _was_open: bool = false
 
 
@@ -87,6 +88,7 @@ func open_room(custom_server_url: String = "") -> void:
 	if corte > 0:
 		server_base_url = server_base_url.substr(0, corte)
 	_tentativa_porta = 0
+	_falhas = 0
 	_iniciar_ligacao()
 	status_changed.emit(false, "Abrindo a sala..." if _eh_local() else "Chamando o servidor... a primeira vez pode levar 1 minuto")
 
@@ -147,10 +149,16 @@ func _caiu(motivo: String) -> void:
 		_ws.close()
 		_ws = null
 	# Porta ocupada por outro programa (ou por uma versão antiga que ficou aberta): tenta a próxima
-	if _eh_local() and room_code.is_empty():
-		_encerrar_relay()
-		_tentativa_porta = (_tentativa_porta + 1) % 5
+	# Se o nosso servidor continua rodando, ele só está demorando a abrir (antivírus, PC lento)
+	_falhas += 1
 	_reconnect_timer = 2.0
+	if _eh_local() and room_code.is_empty():
+		if _relay_pid > 0 and OS.is_process_running(_relay_pid) and _falhas < 6:
+			_reconnect_timer = 0.7
+		else:
+			_encerrar_relay()
+			_falhas = 0
+			_tentativa_porta = (_tentativa_porta + 1) % 5
 	status_changed.emit(false, motivo + " — tentando de novo...")
 
 

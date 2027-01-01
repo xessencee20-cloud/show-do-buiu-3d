@@ -32,7 +32,7 @@ import (
 	"time"
 )
 
-const versao = "4.3.0"
+const versao = "4.3.1"
 
 //go:embed web
 var webFS embed.FS
@@ -362,17 +362,21 @@ func (s *servidor) ip(r *http.Request) string {
 }
 
 // origemOK barra páginas de outros sites tentando falar com o servidor pelo navegador da pessoa.
-func origemOK(r *http.Request) bool {
+func (s *servidor) origemOK(r *http.Request) bool {
 	o := r.Header.Get("Origin")
 	if o == "" {
 		return true // o jogo não é um navegador
 	}
 	u, err := url.Parse(o)
-	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	pub, err := url.Parse(s.publicBase)
+	return strings.EqualFold(u.Host, r.Host) || (err == nil && strings.EqualFold(u.Host, pub.Host))
 }
 
 func (s *servidor) ws(w http.ResponseWriter, r *http.Request) {
-	if !origemOK(r) {
+	if !s.origemOK(r) {
 		http.Error(w, "origem não permitida", http.StatusForbidden)
 		return
 	}

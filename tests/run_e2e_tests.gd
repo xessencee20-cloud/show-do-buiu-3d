@@ -615,12 +615,12 @@ func _init() -> void:
 	# -------------------------------------------------------------------------
 	# 35. MULTIPLAYER ONLINE ESTILO JACKBOX AO VIVO (buiu_relay + 4 WEBSOCKETS + JUJU APRESENTADORA!)
 	# -------------------------------------------------------------------------
+	_assert(main._servidor_da_sala() == main.SERVIDOR_PADRAO, "Multiplayer abre pela internet por padrão")
+	main.mp_server_url = "local"
 	main._open_multiplayer_lobby()
-	for _w in range(90):
-		main.jackbox._process(0.05)
+	var sala_t0 := Time.get_ticks_msec()
+	while main.jackbox.room_code.is_empty() and Time.get_ticks_msec() - sala_t0 < 15000:
 		await process_frame
-		if not main.jackbox.room_code.is_empty():
-			break
 	var room_code_live: String = main.jackbox.room_code
 	var join_url_live: String = main.jackbox.join_url
 	_assert(
