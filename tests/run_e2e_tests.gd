@@ -794,6 +794,27 @@ func _init() -> void:
 		"Fechamento da Sala Online encerra buiu_relay com segurança e restaura o Modo Local"
 	)
 
+	# 36. Banco de perguntas e modo convidado
+	var por_nivel := {}
+	var ruins := 0
+	var ids := {}
+	for q in main.questions:
+		por_nivel[q["difficulty"]] = int(por_nivel.get(q["difficulty"], 0)) + 1
+		ids[int(q["id"])] = true
+		var unicas := {}
+		for o in q["options"]:
+			unicas[str(o)] = true
+		if unicas.size() != 4 or int(q["answer"]) < 0 or int(q["answer"]) > 3 or str(q["explanation"]).is_empty():
+			ruins += 1
+	_assert(ruins == 0 and ids.size() == main.questions.size() and main.questions.size() >= 2400 and int(por_nivel["Milhão"]) >= 200, "Banco com %d perguntas válidas e sem id repetido" % main.questions.size())
+	var cv: Convidado = main.convidado
+	var codificado: Variant = JSON.parse_string(JSON.stringify(main._codificar([Color.RED, Vector3(1, 2, 3), main.chars.contestants[4]["container"], ["a", 2]])))
+	var volta: Array = cv._abrir(codificado)
+	_assert(volta[0] == Color.RED and volta[1] == Vector3(1, 2, 3) and volta[2] == main.chars.contestants[4]["container"] and volta[3][0] == "a", "Cenas do palco vão e voltam inteiras pela rede")
+	cv._cena(["voz", "queue_free", []])
+	cv._cena(["jogo", "sair", []])
+	_assert(is_instance_valid(main.narrator) and not main.narrator.is_queued_for_deletion(), "Convidado recusa comandos fora da lista")
+
 	main.queue_free()
 	await process_frame
 

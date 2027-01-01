@@ -351,3 +351,29 @@ func TestOrigemDoEnderecoPublico(t *testing.T) {
 		}
 	}
 }
+
+func TestCenaSoParaQuemTemOJogo(t *testing.T) {
+	_, addr := subir(t)
+	h, r := sala(t, addr)
+	pc, _ := ligar(t, addr, "")
+	pc.manda(fmt.Sprintf(`{"type":"hello","role":"client","vista":true,"room":%q,"key":%q}`, r.Room, ana))
+	j := pc.ate("joined")
+	if e := h.ate("client_connected"); !e.Vista {
+		t.Fatal("o jogo não soube que é um PC")
+	}
+	cel := entra(t, addr, r.Room, beto)
+	cel.ate("joined")
+	cel.manda(`{"type":"cena","payload":[["voz","speak",["oi"]]]}`) // celular não cria cena
+	h.manda(`{"type":"cena","payload":[1]}`)
+	h.manda(`{"type":"cena","target_client_id":"` + j.ClientID + `","payload":[2]}`)
+	h.manda(`{"type":"state","payload":{}}`)
+	if e, _ := pc.le(2 * time.Second); string(e.Payload) != "[1]" {
+		t.Fatal(string(e.Payload))
+	}
+	if e, _ := pc.le(2 * time.Second); string(e.Payload) != "[2]" {
+		t.Fatal(string(e.Payload))
+	}
+	if e, _ := cel.le(2 * time.Second); e.Type != "state" {
+		t.Fatal("celular recebeu", e.Type)
+	}
+}

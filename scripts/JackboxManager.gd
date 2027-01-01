@@ -7,7 +7,7 @@ extends Node
 
 signal room_opened(room_code: String, join_url: String, join_urls: Array)
 signal status_changed(is_online: bool, label: String)
-signal client_connected(client_id: String)
+signal client_connected(client_id: String, vista: bool)
 signal client_disconnected(client_id: String)
 signal client_action(client_id: String, action: String, payload: Dictionary)
 
@@ -218,7 +218,7 @@ func _handle_message(raw: String) -> void:
 			if not _last_state_json.is_empty():
 				_send_raw(_last_state_json)
 		"client_connected":
-			client_connected.emit(cid)
+			client_connected.emit(cid, msg.get("vista") == true)
 		"client_disconnected":
 			client_disconnected.emit(cid)
 		"action":
@@ -242,6 +242,12 @@ func broadcast_state(state_payload: Dictionary) -> void:
 	}
 	_last_state_json = JSON.stringify(env)
 	_send_raw(_last_state_json)
+
+
+## Movimentos do palco para os PCs convidados (alvo vazio = todos).
+func enviar_cenas(cenas: Array, alvo: String = "") -> void:
+	if active and not cenas.is_empty():
+		_send_raw(JSON.stringify({"type": "cena", "target_client_id": alvo, "payload": cenas}))
 
 
 func send_private_state(target_client_id: String, payload: Dictionary) -> void:

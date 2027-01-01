@@ -2,6 +2,12 @@
 
 Jogo 3D de estúdio de TV para PC inspirado no **Show do Milhão do PicPay** e **Brain Show**, construído em **Godot 4.4.1 (Forward+)** com **layout de TV 50/50 ao vivo**, **Jogador como Apresentador + Painel de Escolha de Perguntas**, **todos os 7 bonecos 3D customizados coloridos e animados** (`Buiu`, `Windust`, `Essency` em cadeira de rodas motorizada, `Juju`, `Nynxy`, `Remix` e `Fainho`), dublagem neural HD PT-BR fluida (**Edge-TTS 96kbps** + **Piper offline**), **Vestiário 3D / Loja de Skins**, **2 minigames principais em dinheiro**, **1.237 perguntas em PT-BR** com progressão de 4 níveis e **Launcher Auto-Updater via GitHub**.
 
+## Novidades da v4.4.0 — Cada um vê o palco no próprio PC
+- **Entrar na sala:** quem tem o jogo instalado digita o código e vê o palco 3D, a câmera, o telão e ouve a voz no próprio PC. Dá para misturar com quem joga pelo celular, entrar no meio e voltar depois de uma queda.
+- **Sentar aqui:** quem abriu a sala também pode jogar ou apresentar pelo próprio PC.
+- **Mais 1.189 perguntas** (2.426 no total), com reforço nos níveis Difícil e Milhão. O jogo lembra o que já saiu e alterna as categorias. Para acrescentar mais: `tools/perguntas/` e `python3 tools/perguntas/juntar.py`.
+- Como funciona: o PC anfitrião manda o estado e os movimentos do palco (`_eco` em `scripts/Main.gd`) e cada convidado repete localmente (`scripts/Convidado.gd`).
+
 ## Novidades da v4.3.1 — Sala pela internet
 - A sala abre direto pela internet, no servidor gratuito do jogo, sem configurar nada. Um botão troca para rede local ou Radmin.
 - Em PC lento, o servidor local ganhou mais tempo para abrir.

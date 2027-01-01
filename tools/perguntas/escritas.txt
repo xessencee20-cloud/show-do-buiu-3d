@@ -1,0 +1,350 @@
+# categoria | nível F M D X | pergunta | certa | errada | errada | errada | explicação
+Ciência|F|Qual é o maior órgão do corpo humano?|Pele|Fígado|Pulmão|Intestino|A pele cobre todo o corpo e é o maior órgão.
+Ciência|F|Qual gás as plantas absorvem para fazer fotossíntese?|Gás carbônico|Oxigênio|Hélio|Nitrogênio|As plantas usam gás carbônico, água e luz.
+Ciência|F|Quantos dentes tem, em geral, um adulto com a dentição completa?|32|28|30|36|São 32, contando os quatro sisos.
+Ciência|F|Qual planeta é famoso pelos anéis mais visíveis?|Saturno|Marte|Vênus|Mercúrio|Os anéis de Saturno são feitos de gelo e rocha.
+Ciência|F|A água ferve a quantos graus Celsius ao nível do mar?|100|90|120|80|Ao nível do mar, a água ferve a 100 graus.
+Ciência|F|Qual parte do corpo bombeia o sangue?|Coração|Pulmão|Rim|Estômago|O coração é a bomba do sistema circulatório.
+Ciência|F|Qual é a estrela mais próxima da Terra?|Sol|Sirius|Estrela Polar|Betelgeuse|O Sol é a estrela do nosso sistema.
+Ciência|F|O que uma lagarta vira depois da metamorfose?|Borboleta ou mariposa|Abelha|Libélula|Joaninha|A lagarta é a fase jovem de borboletas e mariposas.
+Ciência|M|Qual célula do sangue transporta o oxigênio?|Glóbulo vermelho|Glóbulo branco|Plaqueta|Neurônio|Os glóbulos vermelhos têm hemoglobina, que carrega oxigênio.
+Ciência|M|Qual é o osso mais longo do corpo humano?|Fêmur|Tíbia|Úmero|Rádio|O fêmur fica na coxa.
+Ciência|M|Qual vitamina o corpo produz com a ajuda do sol?|Vitamina D|Vitamina C|Vitamina A|Vitamina B12|A pele produz vitamina D quando recebe luz solar.
+Ciência|M|Que instrumento mede terremotos?|Sismógrafo|Barômetro|Anemômetro|Higrômetro|O sismógrafo registra os tremores do solo.
+Ciência|M|Que instrumento mede a pressão atmosférica?|Barômetro|Termômetro|Sismógrafo|Altímetro de radar|O barômetro foi inventado por Torricelli.
+Ciência|M|Qual é o metal líquido em temperatura ambiente?|Mercúrio|Chumbo|Estanho|Alumínio|O mercúrio derrete a cerca de 39 graus negativos.
+Ciência|M|Qual órgão produz a insulina?|Pâncreas|Fígado|Baço|Rim|A insulina é produzida no pâncreas.
+Ciência|M|Qual camada da atmosfera tem a maior parte do ozônio?|Estratosfera|Troposfera|Mesosfera|Termosfera|A camada de ozônio fica na estratosfera.
+Ciência|M|Quantas patas tem uma aranha?|8|6|10|12|Aracnídeos têm oito patas; insetos têm seis.
+Ciência|M|Qual é o planeta mais quente do Sistema Solar?|Vênus|Mercúrio|Marte|Júpiter|O efeito estufa deixa Vênus mais quente que Mercúrio.
+Ciência|M|Qual é o nome da galáxia onde fica a Terra?|Via Láctea|Andrômeda|Triângulo|Sombrero|O Sistema Solar fica em um braço da Via Láctea.
+Ciência|D|Quantos pares de cromossomos tem uma célula humana comum?|23|21|24|46|São 46 cromossomos, ou 23 pares.
+Ciência|D|Qual é o menor osso do corpo humano?|Estribo|Martelo|Bigorna|Patela|O estribo fica no ouvido médio.
+Ciência|D|Qual é a unidade de resistência elétrica?|Ohm|Volt|Ampère|Watt|A unidade homenageia o físico Georg Ohm.
+Ciência|D|Qual organela produz a maior parte da energia da célula?|Mitocôndria|Ribossomo|Lisossomo|Complexo golgiense|A mitocôndria faz a respiração celular.
+Ciência|D|Qual é o gás mais abundante na atmosfera da Terra?|Nitrogênio|Oxigênio|Gás carbônico|Argônio|O nitrogênio é cerca de 78% do ar.
+Ciência|D|Qual é a maior lua do Sistema Solar?|Ganimedes|Titã|Europa|Lua|Ganimedes, de Júpiter, é maior que Mercúrio.
+Ciência|D|Que cientista descobriu a penicilina?|Alexander Fleming|Louis Pasteur|Robert Koch|Edward Jenner|Fleming percebeu o efeito do fungo em 1928.
+Ciência|D|Qual é o pH de uma solução neutra a 25 graus?|7|0|5|14|Abaixo de 7 é ácida, acima é básica.
+Ciência|D|Como se chama a passagem direta do sólido para o gasoso?|Sublimação|Evaporação|Fusão|Condensação|O gelo-seco sublima em temperatura ambiente.
+Ciência|D|Qual ramo da ciência estuda os insetos?|Entomologia|Ornitologia|Ictiologia|Herpetologia|Ornitologia estuda aves e ictiologia, peixes.
+Ciência|D|Qual ramo da ciência estuda os peixes?|Ictiologia|Malacologia|Ornitologia|Micologia|Micologia estuda fungos; malacologia, moluscos.
+Ciência|D|Qual é o metal mais abundante na crosta terrestre?|Alumínio|Ferro|Cobre|Ouro|O alumínio supera o ferro na crosta.
+Ciência|D|Qual tipo sanguíneo é chamado de doador universal?|O negativo|AB positivo|A negativo|B positivo|As hemácias O negativo não têm antígenos A, B nem Rh.
+Ciência|D|Qual é a partícula de carga negativa do átomo?|Elétron|Próton|Nêutron|Fóton|O elétron gira em torno do núcleo.
+Ciência|X|Qual é o elemento químico de número atômico 74, de símbolo W?|Tungstênio|Titânio|Tântalo|Telúrio|O W vem de wolfrâmio, outro nome do tungstênio.
+Ciência|X|Quem formulou o princípio da incerteza na física quântica?|Werner Heisenberg|Erwin Schrödinger|Niels Bohr|Max Planck|Heisenberg publicou o princípio em 1927.
+Ciência|X|Qual cientista propôs a tabela periódica em 1869?|Dmitri Mendeleev|Antoine Lavoisier|John Dalton|Amedeo Avogadro|Mendeleev deixou espaços para elementos ainda desconhecidos.
+Ciência|X|Qual é a estrela mais brilhante do céu noturno?|Sirius|Canopus|Vega|Rigel|Sirius fica na constelação do Cão Maior.
+Ciência|X|Qual lua de Saturno tem atmosfera densa e lagos de metano?|Titã|Encélado|Mimas|Reia|A sonda Huygens pousou em Titã em 2005.
+Ciência|X|Qual proteína forma principalmente o cabelo e as unhas?|Queratina|Colágeno|Elastina|Actina|O colágeno predomina na pele e nos ossos.
+Ciência|X|Que físico descobriu o elétron em 1897?|J. J. Thomson|Ernest Rutherford|James Chadwick|Robert Millikan|Chadwick descobriu o nêutron em 1932.
+Ciência|X|Qual é o único mamífero que bota ovos além da equidna?|Ornitorrinco|Tamanduá|Pangolim|Diabo-da-tasmânia|Ornitorrinco e equidnas são os monotremados.
+Ciência|X|Em que unidade se mede a atividade radioativa no Sistema Internacional?|Becquerel|Sievert|Tesla|Henry|Um becquerel é uma desintegração por segundo.
+Ciência|X|Qual cientista descobriu o nêutron?|James Chadwick|J. J. Thomson|Marie Curie|Enrico Fermi|A descoberta rendeu o Nobel de Física de 1935.
+Ciência|X|Qual é o nome do osso em forma de ferradura que fica no pescoço?|Hioide|Esfenoide|Vômer|Etmoide|O hioide não se articula com nenhum outro osso.
+História|F|Em que ano o Brasil declarou a independência?|1822|1500|1889|1808|Dom Pedro I proclamou a independência em 7 de setembro de 1822.
+História|F|Quem proclamou a Independência do Brasil?|Dom Pedro I|Dom Pedro II|Dom João VI|Deodoro da Fonseca|O grito foi às margens do Ipiranga.
+História|F|Em que ano os portugueses chegaram ao Brasil?|1500|1492|1600|1549|A frota de Cabral chegou em 22 de abril de 1500.
+História|F|Que povo antigo construiu as pirâmides de Gizé?|Egípcios|Romanos|Maias|Persas|As pirâmides foram túmulos de faraós.
+História|F|Qual muro dividiu uma cidade alemã até 1989?|Muro de Berlim|Muro de Adriano|Muralha da China|Muro das Lamentações|Ele separava Berlim Ocidental e Oriental.
+História|F|Qual navio famoso afundou em 1912 após bater em um iceberg?|Titanic|Lusitania|Britannic|Queen Mary|O Titanic afundou na primeira viagem.
+História|M|Quem assinou a Lei Áurea em 1888?|Princesa Isabel|Dom Pedro II|José do Patrocínio|Rui Barbosa|A lei aboliu a escravidão no Brasil.
+História|M|Quem proclamou a República no Brasil?|Deodoro da Fonseca|Floriano Peixoto|Getúlio Vargas|Prudente de Morais|Foi em 15 de novembro de 1889.
+História|M|Em que ano a Proclamação da República aconteceu no Brasil?|1889|1822|1891|1930|A data é 15 de novembro de 1889.
+História|M|Qual presidente construiu Brasília?|Juscelino Kubitschek|Getúlio Vargas|Jânio Quadros|João Goulart|Brasília foi inaugurada em 21 de abril de 1960.
+História|M|Em que ano começou a Segunda Guerra Mundial?|1939|1914|1941|1945|A guerra começou com a invasão da Polônia.
+História|M|Em que ano começou a Primeira Guerra Mundial?|1914|1918|1905|1939|O conflito durou até 1918.
+História|M|Quem foi o primeiro ser humano a viajar ao espaço?|Yuri Gagarin|Neil Armstrong|Alan Shepard|Buzz Aldrin|Gagarin deu uma volta na Terra em 1961.
+História|M|Em que ano o homem pisou na Lua pela primeira vez?|1969|1961|1972|1959|Foi na missão Apollo 11.
+História|M|Qual líder pacifista conduziu a Índia à independência?|Mahatma Gandhi|Nelson Mandela|Dalai Lama|Jawaharlal Nehru|A Índia ficou independente em 1947.
+História|M|Quem liderou o Quilombo dos Palmares em sua fase final?|Zumbi|Ganga Zumba|Luís Gama|João Cândido|Zumbi morreu em 20 de novembro de 1695.
+História|M|Qual mártir da Inconfidência Mineira é lembrado em 21 de abril?|Tiradentes|Tomás Antônio Gonzaga|Cláudio Manuel da Costa|Silvério dos Reis|Joaquim José da Silva Xavier foi executado em 1792.
+História|D|Qual foi a primeira capital do Brasil?|Salvador|Rio de Janeiro|São Vicente|Olinda|Salvador foi a capital de 1549 a 1763.
+História|D|Em que ano caiu o Império Romano do Ocidente, pela data tradicional?|476|395|1453|800|O último imperador, Rômulo Augústulo, foi deposto em 476.
+História|D|Qual cidade os otomanos conquistaram em 1453?|Constantinopla|Jerusalém|Atenas|Alexandria|A queda encerrou o Império Bizantino.
+História|D|Quem foi o primeiro presidente dos Estados Unidos?|George Washington|Thomas Jefferson|Abraham Lincoln|John Adams|Washington governou de 1789 a 1797.
+História|D|Em que ano começou a Revolução Francesa?|1789|1776|1804|1815|A Bastilha foi tomada em 14 de julho de 1789.
+História|D|Em que batalha Napoleão foi derrotado de vez em 1815?|Waterloo|Austerlitz|Trafalgar|Leipzig|Waterloo fica na atual Bélgica.
+História|D|Qual tratado dividiu terras entre Portugal e Espanha em 1494?|Tratado de Tordesilhas|Tratado de Madri|Tratado de Versalhes|Tratado de Utrecht|A linha passava a oeste de Cabo Verde.
+História|D|Qual civilização construiu Machu Picchu?|Inca|Maia|Asteca|Olmeca|A cidade fica nos Andes peruanos.
+História|D|Quem foi o navegador da primeira expedição a dar a volta ao mundo, morto antes do fim?|Fernão de Magalhães|Vasco da Gama|Cristóvão Colombo|Bartolomeu Dias|Elcano terminou a viagem em 1522.
+História|D|Qual revolta brasileira teve João Cândido, o Almirante Negro, como líder?|Revolta da Chibata|Revolta da Vacina|Guerra de Canudos|Revolta da Armada|Os marinheiros se rebelaram contra os castigos em 1910.
+História|D|Quem liderou o arraial de Canudos?|Antônio Conselheiro|Padre Cícero|Lampião|José Maria|Canudos foi destruído em 1897.
+História|D|Qual guerra reuniu Brasil, Argentina e Uruguai contra o Paraguai?|Guerra da Tríplice Aliança|Guerra da Cisplatina|Guerra do Chaco|Guerra do Pacífico|O conflito durou de 1864 a 1870.
+História|D|Quem escreveu a carta que relatou a chegada dos portugueses ao Brasil?|Pero Vaz de Caminha|Pedro Álvares Cabral|Tomé de Sousa|Martim Afonso de Sousa|Caminha era escrivão da frota.
+História|D|Quem foi o primeiro governador-geral do Brasil?|Tomé de Sousa|Mem de Sá|Duarte da Costa|Martim Afonso de Sousa|Ele fundou Salvador em 1549.
+História|D|Qual rainha egípcia se aliou a Júlio César e Marco Antônio?|Cleópatra|Nefertiti|Hatshepsut|Nefertari|Cleópatra VII foi a última rainha do Egito ptolomaico.
+História|X|Em que ano foi assinada a Magna Carta na Inglaterra?|1215|1066|1348|1688|O rei João Sem Terra foi obrigado a aceitá-la.
+História|X|Qual batalha de 1066 levou Guilherme, o Conquistador, ao trono inglês?|Batalha de Hastings|Batalha de Agincourt|Batalha de Crécy|Batalha de Bosworth|Guilherme venceu Haroldo II.
+História|X|Quem era o imperador de Bizâncio que mandou compilar o Corpus Juris Civilis?|Justiniano|Constantino|Teodósio|Heráclio|A compilação organizou o direito romano.
+História|X|Em que ano Dom João VI e a corte portuguesa chegaram ao Brasil?|1808|1815|1821|1798|A corte fugiu das tropas de Napoleão.
+História|X|Qual general cartaginês cruzou os Alpes com elefantes?|Aníbal|Amílcar|Asdrúbal|Cipião|Aníbal atacou Roma na Segunda Guerra Púnica.
+História|X|Qual dinastia governava a China quando o império acabou em 1912?|Qing|Ming|Han|Tang|Puyi foi o último imperador.
+História|X|Qual presidente do Brasil renunciou em agosto de 1961?|Jânio Quadros|João Goulart|Café Filho|Juscelino Kubitschek|Ele governou por cerca de sete meses.
+História|X|Que tratado de 1648 encerrou a Guerra dos Trinta Anos?|Paz de Vestfália|Paz de Augsburgo|Tratado de Utrecht|Tratado de Verdun|Os acordos são um marco do Estado moderno.
+História|X|Quem foi o primeiro imperador romano?|Augusto|Júlio César|Nero|Tibério|Otávio recebeu o título de Augusto em 27 a.C.
+História|X|Qual rei francês ficou conhecido como Rei Sol?|Luís XIV|Luís XVI|Francisco I|Henrique IV|Luís XIV construiu o Palácio de Versalhes.
+História|X|Qual revolta de 1835 em Salvador foi liderada por africanos muçulmanos?|Revolta dos Malês|Sabinada|Balaiada|Conjuração Baiana|Malê era o nome dado aos muçulmanos na Bahia.
+Geografia|F|Qual é o maior país do mundo em território?|Rússia|China|Canadá|Brasil|A Rússia tem cerca de 17 milhões de quilômetros quadrados.
+Geografia|F|Qual é o maior oceano do mundo?|Pacífico|Atlântico|Índico|Ártico|O Pacífico cobre cerca de um terço do planeta.
+Geografia|F|Em que continente fica o Egito?|África|Ásia|Europa|Oceania|O Egito fica no norte da África.
+Geografia|F|Qual país tem o formato de uma bota?|Itália|Grécia|Portugal|Espanha|A península itálica lembra uma bota.
+Geografia|M|Qual é o maior deserto quente do mundo?|Saara|Atacama|Gobi|Kalahari|O Saara ocupa boa parte do norte da África.
+Geografia|M|Qual é a montanha mais alta do mundo acima do nível do mar?|Everest|K2|Aconcágua|Kilimanjaro|O Everest tem cerca de 8.849 metros.
+Geografia|M|Qual é a montanha mais alta da América do Sul?|Aconcágua|Pico da Neblina|Chimborazo|Huascarán|O Aconcágua fica na Argentina.
+Geografia|M|Qual linha divide a Terra em hemisférios norte e sul?|Equador|Greenwich|Trópico de Câncer|Trópico de Capricórnio|A linha passa pelo Brasil, no Amapá, por exemplo.
+Geografia|M|Qual país é também um continente?|Austrália|Groenlândia|Madagascar|Islândia|A Austrália é o menor dos continentes.
+Geografia|M|Qual é o menor país do mundo?|Vaticano|Mônaco|San Marino|Malta|O Vaticano fica dentro de Roma.
+Geografia|M|Com quantos estados, além do Distrito Federal, o Brasil é formado?|26|25|27|24|São 26 estados e o Distrito Federal.
+Geografia|D|Qual é o ponto mais alto do Brasil?|Pico da Neblina|Pico da Bandeira|Pedra da Mina|Monte Roraima|O Pico da Neblina fica no Amazonas.
+Geografia|D|Quais países da América do Sul não fazem fronteira com o Brasil?|Chile e Equador|Chile e Peru|Equador e Colômbia|Bolívia e Chile|Todos os outros países sul-americanos tocam o Brasil.
+Geografia|D|Qual estreito separa a Espanha do Marrocos?|Gibraltar|Bósforo|Magalhães|Bering|Ele liga o Atlântico ao Mediterrâneo.
+Geografia|D|Qual estreito separa a Rússia do Alasca?|Bering|Ormuz|Malaca|Dardanelos|Na parte mais estreita são cerca de 85 quilômetros.
+Geografia|D|Qual é o lago mais profundo do mundo?|Baikal|Vitória|Titicaca|Superior|O Baikal fica na Sibéria, na Rússia.
+Geografia|D|Qual rio passa por Paris?|Sena|Tâmisa|Danúbio|Reno|O Sena corta a capital francesa.
+Geografia|D|Qual rio passa por Londres?|Tâmisa|Sena|Tejo|Elba|O Tâmisa deságua no Mar do Norte.
+Geografia|D|Qual rio passa por Lisboa?|Tejo|Douro|Minho|Guadiana|O Douro passa pelo Porto.
+Geografia|D|Qual é o deserto mais seco do mundo, fora das regiões polares?|Atacama|Saara|Gobi|Namibe|O Atacama fica no norte do Chile.
+Geografia|D|Qual é a maior ilha do mundo?|Groenlândia|Nova Guiné|Bornéu|Madagascar|A Groenlândia pertence ao Reino da Dinamarca.
+Geografia|X|Qual é a capital do Cazaquistão?|Astana|Almaty|Tashkent|Bisqueque|Almaty foi a capital até 1997.
+Geografia|X|Qual destes países tem duas capitais oficiais ou mais, entre elas Pretória?|África do Sul|Nigéria|Namíbia|Botsuana|Pretória, Cidade do Cabo e Bloemfontein dividem os poderes.
+Geografia|X|Qual país é totalmente cercado pela África do Sul?|Lesoto|Botsuana|Essuatíni|Zimbábue|Essuatíni também faz fronteira com Moçambique.
+Geografia|X|Qual mar fica entre a Itália e os Bálcãs?|Mar Adriático|Mar Egeu|Mar Tirreno|Mar Negro|Veneza fica no Adriático.
+Geografia|X|Qual é o rio que forma as Cataratas Vitória?|Zambeze|Congo|Níger|Limpopo|As cataratas ficam entre Zâmbia e Zimbábue.
+Geografia|X|Qual cordilheira costuma marcar o limite entre Europa e Ásia na Rússia?|Montes Urais|Cárpatos|Alpes|Altai|Os Urais cruzam a Rússia de norte a sul.
+Geografia|X|Qual é a capital da Mongólia?|Ulan Bator|Astana|Pyongyang|Duchambe|O nome significa herói vermelho.
+Geografia|X|Qual é a capital do Sri Lanka com sede no parlamento?|Sri Jayawardenepura Kotte|Kandy|Malé|Galle|Colombo é a maior cidade e o centro comercial.
+Geografia|X|Qual país africano já se chamou Alto Volta?|Burkina Faso|Benin|Mali|Gana|O nome mudou em 1984.
+Geografia|X|Qual país já se chamou Ceilão?|Sri Lanka|Mianmar|Tailândia|Bangladesh|O nome mudou em 1972.
+Geografia|X|Qual país já se chamou Sião?|Tailândia|Camboja|Vietnã|Laos|O gato siamês tem origem nesse nome.
+Geografia|X|Qual capital fica mais ao norte?|Reykjavik|Helsinque|Oslo|Estocolmo|Reykjavik fica a 64 graus de latitude norte.
+Brasil|F|Qual é a moeda oficial do Brasil?|Real|Cruzeiro|Peso|Cruzado|O real circula desde 1994.
+Brasil|F|Qual é o maior estado do Brasil em área?|Amazonas|Pará|Mato Grosso|Bahia|O Amazonas tem mais de 1,5 milhão de quilômetros quadrados.
+Brasil|F|Em que cidade fica o Cristo Redentor?|Rio de Janeiro|Salvador|São Paulo|Recife|A estátua fica no morro do Corcovado.
+Brasil|M|Qual é o menor estado do Brasil em área?|Sergipe|Alagoas|Espírito Santo|Rio de Janeiro|Sergipe tem cerca de 22 mil quilômetros quadrados.
+Brasil|M|Em que estado fica o Jalapão?|Tocantins|Goiás|Mato Grosso|Piauí|O Jalapão é conhecido pelos fervedouros e dunas.
+Brasil|M|Em que estado ficam os Lençóis Maranhenses?|Maranhão|Ceará|Piauí|Rio Grande do Norte|O parque tem dunas e lagoas de chuva.
+Brasil|M|Fernando de Noronha pertence a qual estado?|Pernambuco|Rio Grande do Norte|Bahia|Ceará|O arquipélago é um distrito estadual de Pernambuco.
+Brasil|M|Quem foi o arquiteto dos principais palácios de Brasília?|Oscar Niemeyer|Lúcio Costa|Burle Marx|Paulo Mendes da Rocha|Lúcio Costa fez o plano urbanístico.
+Brasil|M|Qual bioma existe só no Brasil e domina o sertão nordestino?|Caatinga|Cerrado|Pampa|Pantanal|O nome vem do tupi e significa mata branca.
+Brasil|M|Qual cidade é famosa pelo Círio de Nazaré?|Belém|Manaus|Fortaleza|São Luís|A procissão acontece em outubro.
+Brasil|D|Quem fez o plano urbanístico de Brasília?|Lúcio Costa|Oscar Niemeyer|Burle Marx|Lina Bo Bardi|O projeto venceu um concurso em 1957.
+Brasil|D|Quem projetou o MASP, em São Paulo?|Lina Bo Bardi|Oscar Niemeyer|Vilanova Artigas|Ruy Ohtake|O prédio foi inaugurado em 1968.
+Brasil|D|Qual estado brasileiro foi criado pela Constituição de 1988?|Tocantins|Rondônia|Mato Grosso do Sul|Acre|O Tocantins foi separado do norte de Goiás.
+Brasil|D|Qual é o nome do hino cuja letra começa citando as margens do Ipiranga?|Hino Nacional Brasileiro|Hino da Independência|Hino à Bandeira|Hino da Proclamação da República|A letra é de Osório Duque-Estrada.
+Brasil|D|Quem compôs a música do Hino Nacional Brasileiro?|Francisco Manuel da Silva|Carlos Gomes|Dom Pedro I|Villa-Lobos|Dom Pedro I compôs a música do Hino da Independência.
+Brasil|D|Em que ano o real virou a moeda do Brasil?|1994|1986|1990|1998|O Plano Real lançou a moeda em 1º de julho de 1994.
+Brasil|D|Quantas estrelas tem a bandeira do Brasil?|27|26|24|21|Cada estrela representa um estado ou o Distrito Federal.
+Brasil|D|Qual usina fica na fronteira entre Brasil e Paraguai?|Itaipu|Belo Monte|Tucuruí|Furnas|Itaipu fica no rio Paraná.
+Brasil|X|Qual estado o Brasil incorporou pelo Tratado de Petrópolis, de 1903?|Acre|Amapá|Rondônia|Roraima|A área foi comprada da Bolívia.
+Brasil|X|Qual estrela da bandeira do Brasil fica acima da faixa branca e representa o Pará?|Espiga|Sirius|Antares|Canopus|Spica, ou Espiga, é da constelação de Virgem.
+Brasil|X|Quem pintou Abaporu, em 1928?|Tarsila do Amaral|Anita Malfatti|Di Cavalcanti|Candido Portinari|O quadro foi um presente para Oswald de Andrade.
+Brasil|X|Em que museu fica o Abaporu?|MALBA, em Buenos Aires|MASP, em São Paulo|MoMA, em Nova York|MAM, no Rio|O quadro foi comprado por Eduardo Costantini em 1995.
+Brasil|X|Quem foi a primeira mulher a entrar para a Academia Brasileira de Letras?|Rachel de Queiroz|Lygia Fagundes Telles|Nélida Piñon|Cecília Meireles|Ela tomou posse em 1977.
+Brasil|X|Em que cidade aconteceu a Semana de Arte Moderna de 1922?|São Paulo|Rio de Janeiro|Belo Horizonte|Recife|O evento foi no Theatro Municipal.
+Conhecimentos Gerais|F|Quantos minutos tem uma hora e meia?|90|80|100|120|Uma hora tem 60 minutos, mais 30.
+Conhecimentos Gerais|F|Quantos lados tem um hexágono?|6|5|7|8|Hexa quer dizer seis.
+Conhecimentos Gerais|F|Quantos anos tem um século?|100|10|50|1000|Mil anos formam um milênio.
+Conhecimentos Gerais|F|Quantas unidades tem uma dúzia e meia?|18|12|24|15|São 12 mais 6.
+Conhecimentos Gerais|F|Qual cor resulta da mistura de azul e amarelo?|Verde|Laranja|Roxo|Marrom|Azul e amarelo formam o verde.
+Conhecimentos Gerais|F|Qual cor resulta da mistura de vermelho e amarelo?|Laranja|Verde|Roxo|Rosa|Vermelho e amarelo formam o laranja.
+Conhecimentos Gerais|F|Em que mês se comemora o Natal?|Dezembro|Novembro|Janeiro|Junho|O Natal é em 25 de dezembro.
+Conhecimentos Gerais|F|Quantos dias tem fevereiro em ano bissexto?|29|28|30|31|O dia extra aparece, em geral, a cada quatro anos.
+Conhecimentos Gerais|M|Qual é o coletivo de lobos?|Alcateia|Matilha|Cardume|Manada|Matilha é usado para cães.
+Conhecimentos Gerais|M|Qual é o coletivo de peixes?|Cardume|Enxame|Rebanho|Alcateia|Enxame é de abelhas.
+Conhecimentos Gerais|M|Qual é o coletivo de estrelas?|Constelação|Arquipélago|Cordilheira|Esquadra|Arquipélago é de ilhas.
+Conhecimentos Gerais|M|Quantas cordas tem um violão comum?|6|4|5|7|O violão comum tem seis cordas.
+Conhecimentos Gerais|M|Qual é o valor do número romano XC?|90|110|40|60|O X antes do C subtrai dez de cem.
+Conhecimentos Gerais|M|Quantos graus somam os ângulos internos de um triângulo?|180|90|270|360|Vale para qualquer triângulo plano.
+Conhecimentos Gerais|D|Qual é o único número primo par?|2|4|6|0|Todos os outros pares são divisíveis por 2.
+Conhecimentos Gerais|D|Qual é a raiz quadrada de 196?|14|13|16|12|14 vezes 14 é 196.
+Conhecimentos Gerais|D|Quantos zeros tem um bilhão na escala usada no Brasil?|9|6|8|12|Um bilhão é mil milhões.
+Conhecimentos Gerais|D|Qual é o coletivo de camelos?|Cáfila|Récua|Vara|Súcia|Vara é de porcos.
+Conhecimentos Gerais|D|Qual é o coletivo de porcos?|Vara|Cáfila|Nuvem|Ninhada|Cáfila é de camelos.
+Conhecimentos Gerais|D|Qual é o coletivo de borboletas?|Panapaná|Enxame|Revoada|Nuvem|A palavra vem do tupi.
+Conhecimentos Gerais|D|Como se chama o polígono de doze lados?|Dodecágono|Decágono|Undecágono|Icoságono|Icoságono tem vinte lados.
+Conhecimentos Gerais|D|Qual é o idioma com mais falantes nativos no mundo?|Mandarim|Inglês|Espanhol|Hindi|O mandarim tem mais de 900 milhões de falantes nativos.
+Conhecimentos Gerais|D|Qual alfabeto é usado na Rússia?|Cirílico|Grego|Latino|Hebraico|O nome homenageia São Cirilo.
+Conhecimentos Gerais|X|Como se chama o medo de lugares abertos ou multidões?|Agorafobia|Claustrofobia|Acrofobia|Aracnofobia|Claustrofobia é o medo de lugares fechados.
+Conhecimentos Gerais|X|O que significa a palavra efêmero?|Que dura pouco|Que dura para sempre|Que é muito pesado|Que é muito raro|Vem do grego e quer dizer que dura um dia.
+Conhecimentos Gerais|X|O que estuda a numismática?|Moedas e medalhas|Selos|Números primos|Bandeiras|Selos são o tema da filatelia.
+Conhecimentos Gerais|X|O que estuda a vexilologia?|Bandeiras|Brasões|Mapas|Vinhos|Heráldica estuda brasões.
+Conhecimentos Gerais|X|Qual é o feminino de cavaleiro?|Amazona|Cavalheira|Cavala|Dama|Para cavalheiro, o feminino é dama.
+Conhecimentos Gerais|X|Qual é o sexto número da sequência de Fibonacci 1, 1, 2, 3, 5...?|8|7|9|13|Cada número é a soma dos dois anteriores.
+Conhecimentos Gerais|X|Qual palavra é um palíndromo?|Reviver|Revelar|Repetir|Retomar|Reviver se lê igual de trás para frente.
+Conhecimentos Gerais|X|Quantas faces tem um icosaedro?|20|12|8|24|É o sólido do dado de vinte lados.
+Animais|F|Qual é o animal mais alto do mundo?|Girafa|Elefante|Camelo|Avestruz|A girafa passa de cinco metros.
+Animais|F|Qual é o maior animal do planeta?|Baleia-azul|Elefante-africano|Tubarão-baleia|Cachalote|A baleia-azul passa de 25 metros.
+Animais|F|Qual animal é famoso por mudar de cor?|Camaleão|Iguana|Lagartixa|Jacaré|O camaleão muda de cor para se comunicar e regular a temperatura.
+Animais|M|Qual é o animal terrestre mais rápido?|Guepardo|Leão|Antílope|Cavalo|O guepardo passa de 100 quilômetros por hora.
+Animais|M|Qual é a maior ave do mundo?|Avestruz|Ema|Condor|Albatroz|O avestruz não voa, mas corre muito.
+Animais|M|Qual é o maior felino do mundo?|Tigre|Leão|Onça-pintada|Puma|O tigre-siberiano pode passar de 250 quilos.
+Animais|M|Quantos corações tem um polvo?|3|1|2|8|Dois atendem as brânquias e um, o resto do corpo.
+Animais|M|Como se chama o filhote da vaca?|Bezerro|Potro|Leitão|Cabrito|Potro é filhote de égua.
+Animais|M|Qual mamífero consegue voar de verdade?|Morcego|Esquilo-voador|Colugo|Gambá|O esquilo-voador apenas plana.
+Animais|M|O panda-gigante come principalmente o quê?|Bambu|Peixe|Eucalipto|Frutas|O panda passa boa parte do dia comendo bambu.
+Animais|D|Qual é o maior roedor do mundo?|Capivara|Castor|Paca|Porco-espinho|A capivara pode passar de 60 quilos.
+Animais|D|Qual é a ave símbolo do Brasil?|Sabiá-laranjeira|Arara-azul|Tucano|Bem-te-vi|O decreto é de 2002.
+Animais|D|Qual é o animal símbolo na nota de 50 reais?|Onça-pintada|Garoupa|Mico-leão-dourado|Arara-vermelha|A garoupa está na nota de 100.
+Animais|D|Qual animal aparece na nota de 200 reais?|Lobo-guará|Garoupa|Onça-pintada|Tamanduá-bandeira|A nota foi lançada em 2020.
+Animais|D|Qual animal aparece na nota de 100 reais?|Garoupa|Onça-pintada|Tartaruga-marinha|Arara-vermelha|A garoupa é um peixe do litoral brasileiro.
+Animais|D|Qual animal aparece na nota de 20 reais?|Mico-leão-dourado|Garça|Lobo-guará|Arara-vermelha|A garça aparece na nota de 5.
+Animais|D|Qual é o maior primata do mundo?|Gorila|Orangotango|Chimpanzé|Babuíno|Um macho pode passar de 180 quilos.
+Animais|D|Que animal tem impressões digitais muito parecidas com as humanas?|Coala|Canguru|Urso|Guaxinim|As digitais do coala confundem até no microscópio.
+Animais|X|Qual é a única ave que consegue voar para trás com controle?|Beija-flor|Martim-pescador|Andorinha|Falcão-peregrino|As asas do beija-flor giram nos ombros.
+Animais|X|Qual é a ave mais rápida do mundo em mergulho?|Falcão-peregrino|Águia-real|Andorinhão|Condor|Ela passa de 300 quilômetros por hora.
+Animais|X|De que cor é o sangue do polvo?|Azul|Vermelho|Verde|Transparente|A hemocianina tem cobre e deixa o sangue azul.
+Animais|X|Qual animal tem a gestação mais longa entre os mamíferos terrestres?|Elefante|Girafa|Rinoceronte|Camelo|A gestação do elefante dura cerca de 22 meses.
+Animais|X|O axolote, famoso por regenerar membros, é nativo de qual país?|México|Japão|Austrália|Brasil|Ele vem da região dos lagos da Cidade do México.
+Animais|X|Qual é o único felino que vive em grupos sociais estáveis na natureza?|Leão|Tigre|Leopardo|Onça-pintada|O grupo de leões é chamado de alcateia.
+Futebol e Esportes|F|Quantos jogadores cada time tem em campo no futebol?|11|10|9|12|São onze, contando o goleiro.
+Futebol e Esportes|F|Quantos jogadores por time ficam em quadra no vôlei?|6|5|7|11|São seis de cada lado.
+Futebol e Esportes|F|Quantos jogadores por time ficam em quadra no basquete?|5|6|7|4|São cinco de cada lado.
+Futebol e Esportes|F|Quantas Copas do Mundo masculinas o Brasil venceu até 2022?|5|4|6|3|Foram 1958, 1962, 1970, 1994 e 2002.
+Futebol e Esportes|F|Qual brasileiro é chamado de Rei do Futebol?|Pelé|Garrincha|Zico|Romário|Pelé ganhou três Copas do Mundo.
+Futebol e Esportes|M|Em qual esporte se usa o termo ace?|Tênis|Futebol|Natação|Judô|Ace é o saque que o adversário nem toca.
+Futebol e Esportes|M|De quantos em quantos anos acontecem os Jogos Olímpicos de Verão?|4|2|3|5|O intervalo é de quatro anos.
+Futebol e Esportes|M|Qual piloto brasileiro foi tricampeão da Fórmula 1 em 1988, 1990 e 1991?|Ayrton Senna|Nelson Piquet|Emerson Fittipaldi|Rubens Barrichello|Os três títulos foram pela McLaren.
+Futebol e Esportes|M|Qual ginasta brasileira ganhou o ouro no salto em Tóquio?|Rebeca Andrade|Daiane dos Santos|Flávia Saraiva|Jade Barbosa|Rebeca também foi prata no individual geral.
+Futebol e Esportes|M|Quantos metros tem uma piscina olímpica?|50|25|100|75|A piscina curta tem 25 metros.
+Futebol e Esportes|M|Quantos anéis tem o símbolo olímpico?|5|4|6|7|Eles representam os continentes.
+Futebol e Esportes|M|Qual país venceu a Copa do Mundo de 2022?|Argentina|França|Croácia|Brasil|A Argentina venceu a França nos pênaltis.
+Futebol e Esportes|D|Quem foi o artilheiro da Copa do Mundo de 2002?|Ronaldo|Rivaldo|Klose|Ronaldinho Gaúcho|Ronaldo fez oito gols.
+Futebol e Esportes|D|Quem é o maior artilheiro da história das Copas masculinas até 2022?|Miroslav Klose|Ronaldo|Pelé|Gerd Müller|Klose fez 16 gols.
+Futebol e Esportes|D|Qual é a distância oficial da maratona?|42,195 km|40 km|21,097 km|45,5 km|A meia maratona tem a metade.
+Futebol e Esportes|D|Qual esporte o brasileiro Gustavo Kuerten praticava?|Tênis|Natação|Vela|Atletismo|Guga venceu Roland Garros três vezes.
+Futebol e Esportes|D|Quantas vezes Guga Kuerten venceu Roland Garros?|3|1|2|4|Foram 1997, 2000 e 2001.
+Futebol e Esportes|D|Quem ganhou oito medalhas de ouro nos Jogos de Pequim, em 2008?|Michael Phelps|Usain Bolt|Mark Spitz|Ian Thorpe|O recorde anterior, de Spitz, era sete.
+Futebol e Esportes|D|Qual velocista detém o recorde de 9,58 segundos nos 100 metros?|Usain Bolt|Yohan Blake|Tyson Gay|Carl Lewis|A marca é do Mundial de Berlim, em 2009.
+Futebol e Esportes|D|Qual país sediou os Jogos Olímpicos de 1992?|Espanha|Estados Unidos|Coreia do Sul|Austrália|Os Jogos foram em Barcelona.
+Futebol e Esportes|D|Qual país sediou os Jogos Olímpicos de 2000?|Austrália|Grécia|China|Estados Unidos|Os Jogos foram em Sydney.
+Futebol e Esportes|X|Em que ano foi disputada a primeira Copa do Mundo?|1930|1934|1928|1950|O Uruguai sediou e venceu.
+Futebol e Esportes|X|Quem marcou o gol do título do Uruguai contra o Brasil em 1950?|Ghiggia|Schiaffino|Obdulio Varela|Forlán|Schiaffino fez o gol de empate.
+Futebol e Esportes|X|Quem fez 13 gols em uma única Copa do Mundo, em 1958?|Just Fontaine|Pelé|Sándor Kocsis|Gerd Müller|O francês ainda tem o recorde.
+Futebol e Esportes|X|Qual brasileiro ganhou ouro no salto triplo em 1952 e 1956?|Adhemar Ferreira da Silva|João do Pulo|Nelson Prudêncio|Joaquim Cruz|Ele foi o primeiro bicampeão olímpico do Brasil.
+Futebol e Esportes|X|Em que cidade foram os primeiros Jogos Olímpicos da era moderna, em 1896?|Atenas|Paris|Londres|Roma|A edição seguinte foi em Paris, em 1900.
+Futebol e Esportes|X|Qual brasileiro foi o primeiro campeão mundial de Fórmula 1 pelo país?|Emerson Fittipaldi|Nelson Piquet|Ayrton Senna|José Carlos Pace|Ele venceu em 1972 e 1974.
+Futebol e Esportes|X|Quantos pontos vale a bola preta na sinuca?|7|5|6|8|É a bola de maior valor da sinuca.
+Cinema e TV|F|Qual filme tem um peixe-palhaço que procura o filho perdido?|Procurando Nemo|A Pequena Sereia|O Espanta Tubarões|Moana|O pai de Nemo se chama Marlin.
+Cinema e TV|F|Em qual série aparece o personagem Seu Madruga?|Chaves|A Grande Família|Sai de Baixo|Chapolin Colorado|Ele mora na vila e vive devendo aluguel.
+Cinema e TV|F|Qual super-herói é o alter ego de Peter Parker?|Homem-Aranha|Homem de Ferro|Batman|Flash|Parker ganhou poderes de uma aranha.
+Cinema e TV|F|Qual é a cidade do Batman?|Gotham City|Metrópolis|Smallville|Springfield|Metrópolis é a cidade do Superman.
+Cinema e TV|M|Quantos meses o Seu Madruga vivia devendo de aluguel?|14|12|6|24|A piada dos 14 meses é uma das mais repetidas da série.
+Cinema e TV|M|Em qual cidade moram os Simpsons?|Springfield|South Park|Quahog|Gravity Falls|Quahog é a cidade de Uma Família da Pesada.
+Cinema e TV|M|Qual ator interpretou Jack em Titanic?|Leonardo DiCaprio|Brad Pitt|Matt Damon|Johnny Depp|Kate Winslet fez a Rose.
+Cinema e TV|M|Quem dirigiu O Auto da Compadecida para a TV e o cinema?|Guel Arraes|Fernando Meirelles|José Padilha|Walter Salles|A obra original é de Ariano Suassuna.
+Cinema e TV|M|Qual ator interpretou o Capitão Nascimento em Tropa de Elite?|Wagner Moura|Lázaro Ramos|Rodrigo Santoro|Selton Mello|O filme é de 2007.
+Cinema e TV|D|Quem dirigiu Cidade de Deus?|Fernando Meirelles|José Padilha|Walter Salles|Héctor Babenco|Kátia Lund foi codiretora.
+Cinema e TV|D|Quem dirigiu Central do Brasil?|Walter Salles|Fernando Meirelles|Glauber Rocha|Cacá Diegues|Fernanda Montenegro foi indicada ao Oscar pelo filme.
+Cinema e TV|D|Qual filme brasileiro ganhou o Oscar de melhor filme internacional em 2025?|Ainda Estou Aqui|Central do Brasil|Cidade de Deus|O Agente Secreto|O filme é de Walter Salles.
+Cinema e TV|D|Quem dirigiu Tubarão, E.T. e Jurassic Park?|Steven Spielberg|George Lucas|James Cameron|Ridley Scott|Spielberg também dirigiu A Lista de Schindler.
+Cinema e TV|D|Quem dirigiu Pulp Fiction?|Quentin Tarantino|Martin Scorsese|Guy Ritchie|David Fincher|O filme ganhou a Palma de Ouro em 1994.
+Cinema e TV|D|Quem dirigiu Psicose e Os Pássaros?|Alfred Hitchcock|Orson Welles|Stanley Kubrick|Billy Wilder|Hitchcock é chamado de mestre do suspense.
+Cinema e TV|D|Qual animação foi o primeiro longa feito todo em computação gráfica?|Toy Story|Shrek|Vida de Inseto|FormiguinhaZ|O filme da Pixar é de 1995.
+Cinema e TV|X|Quem dirigiu Cidadão Kane?|Orson Welles|John Ford|Frank Capra|Howard Hawks|Welles tinha 25 anos quando o filme saiu.
+Cinema e TV|X|Quem dirigiu 2001: Uma Odisseia no Espaço?|Stanley Kubrick|Ridley Scott|Andrei Tarkovsky|George Lucas|O filme é de 1968.
+Cinema e TV|X|Quem dirigiu Deus e o Diabo na Terra do Sol?|Glauber Rocha|Nelson Pereira dos Santos|Anselmo Duarte|Ruy Guerra|Glauber foi o grande nome do Cinema Novo.
+Cinema e TV|X|Qual filme brasileiro ganhou a Palma de Ouro em Cannes?|O Pagador de Promessas|Central do Brasil|Vidas Secas|Terra em Transe|O filme de Anselmo Duarte venceu em 1962.
+Cinema e TV|X|Qual foi o primeiro filme a ganhar o Oscar de melhor filme?|Asas|O Cantor de Jazz|Aurora|Ben-Hur|Asas venceu na primeira cerimônia, em 1929.
+Cinema e TV|X|Quem dirigiu Os Sete Samurais?|Akira Kurosawa|Yasujiro Ozu|Hayao Miyazaki|Kenji Mizoguchi|O filme é de 1954.
+Cinema e TV|X|Qual filme sul-coreano ganhou o Oscar de melhor filme em 2020?|Parasita|Oldboy|Em Chamas|Invasão Zumbi|Foi o primeiro filme em língua não inglesa a vencer.
+Música|F|Qual instrumento tem teclas brancas e pretas?|Piano|Violino|Flauta|Bateria|O piano tem, em geral, 88 teclas.
+Música|F|Qual brasileiro é chamado de Rei por seus sucessos românticos?|Roberto Carlos|Tim Maia|Raul Seixas|Djavan|Ele faz um especial de fim de ano na TV.
+Música|M|Quantas teclas tem um piano comum?|88|76|61|96|São 52 brancas e 36 pretas.
+Música|M|Qual banda britânica era formada por John, Paul, George e Ringo?|The Beatles|The Rolling Stones|Queen|Pink Floyd|O grupo surgiu em Liverpool.
+Música|M|Quem era o vocalista da banda Queen?|Freddie Mercury|Brian May|David Bowie|Elton John|Ele morreu em 1991.
+Música|M|Quem era o vocalista da Legião Urbana?|Renato Russo|Cazuza|Herbert Vianna|Dinho Ouro Preto|A banda surgiu em Brasília.
+Música|D|Qual compositor ficou surdo e mesmo assim compôs a Nona Sinfonia?|Beethoven|Mozart|Bach|Chopin|A estreia foi em 1824.
+Música|D|Quem compôs As Quatro Estações?|Vivaldi|Bach|Händel|Mozart|O compositor era veneziano.
+Música|D|Quem compôs O Lago dos Cisnes?|Tchaikovsky|Stravinsky|Rachmaninoff|Prokofiev|Ele também compôs O Quebra-Nozes.
+Música|D|Quais compositores assinam Garota de Ipanema?|Tom Jobim e Vinicius de Moraes|Chico Buarque e Edu Lobo|João Gilberto e Newton Mendonça|Toquinho e Vinicius de Moraes|A canção é de 1962.
+Música|D|Quem é conhecido como Rei do Baião?|Luiz Gonzaga|Dominguinhos|Jackson do Pandeiro|Sivuca|Gonzaga nasceu em Exu, Pernambuco.
+Música|D|Qual sanfoneiro compôs Asa Branca com Humberto Teixeira?|Luiz Gonzaga|Dominguinhos|Sivuca|Hermeto Pascoal|A música é de 1947.
+Música|X|Quem compôs a ópera O Guarani?|Carlos Gomes|Villa-Lobos|Giuseppe Verdi|Padre José Maurício|A estreia foi no Scala de Milão, em 1870.
+Música|X|Quem compôs as Bachianas Brasileiras?|Heitor Villa-Lobos|Carlos Gomes|Camargo Guarnieri|Radamés Gnattali|São nove suítes inspiradas em Bach.
+Música|X|Quem compôs a ópera Aida?|Giuseppe Verdi|Giacomo Puccini|Gioachino Rossini|Georges Bizet|A estreia foi no Cairo, em 1871.
+Música|X|Quem compôs a ópera Carmen?|Georges Bizet|Giuseppe Verdi|Claude Debussy|Jules Massenet|Bizet morreu poucos meses depois da estreia.
+Música|X|Quem compôs O Barbeiro de Sevilha?|Gioachino Rossini|Mozart|Verdi|Donizetti|Mozart compôs As Bodas de Fígaro.
+Música|X|Quem compôs a Marcha Nupcial usada na saída dos noivos?|Felix Mendelssohn|Franz Schubert|Johann Strauss|Franz Liszt|Ela foi escrita para Sonho de uma Noite de Verão.
+Música|X|Quem compôs o choro Carinhoso?|Pixinguinha|Ernesto Nazareth|Waldir Azevedo|Chiquinha Gonzaga|João de Barro escreveu a letra depois.
+Música|X|Quem compôs o choro Brasileirinho?|Waldir Azevedo|Pixinguinha|Jacob do Bandolim|Ernesto Nazareth|Waldir Azevedo era mestre do cavaquinho.
+Culinária|F|Qual é o principal ingrediente do guacamole?|Abacate|Tomate|Pepino|Ervilha|O prato é mexicano.
+Culinária|F|De que fruta se faz o vinho?|Uva|Maçã|Ameixa|Amora|O vinho é feito de uva fermentada.
+Culinária|F|Qual ingrediente faz a massa do pão crescer?|Fermento|Sal|Manteiga|Açúcar mascavo|O fermento libera gás dentro da massa.
+Culinária|M|De que é feito o tofu?|Soja|Leite de vaca|Arroz|Trigo|É um coalho do leite de soja.
+Culinária|M|Qual é o ingrediente principal do homus?|Grão-de-bico|Lentilha|Berinjela|Fava|Ele leva também tahine e limão.
+Culinária|M|De que leite é feita a muçarela tradicional italiana?|Búfala|Cabra|Ovelha|Camela|A muçarela de búfala é típica da Campânia.
+Culinária|M|Que fruta seca vira uva-passa?|Uva|Ameixa|Figo|Damasco|A passa é a uva desidratada.
+Culinária|D|Qual especiaria é considerada a mais cara do mundo?|Açafrão verdadeiro|Baunilha|Cardamomo|Canela|São necessárias milhares de flores por quilo.
+Culinária|D|Qual ingrediente dá a cor preta à massa nero di seppia?|Tinta de lula ou sépia|Carvão ativado|Azeitona|Feijão-preto|Sépia é um molusco parente da lula.
+Culinária|D|Em qual folha o abará é enrolado?|Bananeira|Couve|Uva|Mandioca|O abará é cozido no vapor e o acarajé, frito.
+Culinária|D|Em que óleo o acarajé é frito?|Azeite de dendê|Óleo de soja|Azeite de oliva|Óleo de coco|A massa é de feijão-fradinho.
+Culinária|D|O tucupi é extraído de qual raiz?|Mandioca-brava|Batata-doce|Inhame|Cará|O líquido precisa ser bem fervido.
+Culinária|X|Qual corte de arroz se usa tradicionalmente no risoto?|Arbório|Basmati|Jasmim|Parboilizado|O amido deixa o prato cremoso.
+Culinária|X|Quais são os ingredientes do roux?|Farinha e manteiga|Ovo e açúcar|Creme e queijo|Vinho e cebola|É a base do molho bechamel.
+Culinária|X|O pesto genovês leva tradicionalmente qual castanha?|Pinoli|Amêndoa|Nozes|Pistache|Leva também manjericão, alho, queijo e azeite.
+Culinária|X|Que planta dá a baunilha?|Uma orquídea|Uma palmeira|Um cacto|Uma árvore de cacau|A fava vem da orquídea Vanilla.
+Games|F|Qual é a profissão original do Mario?|Encanador|Bombeiro|Médico|Cozinheiro|Ele entra em canos pelo Reino dos Cogumelos.
+Games|F|Qual é o nome do irmão do Mario?|Luigi|Wario|Yoshi|Toad|Luigi costuma usar verde.
+Games|F|Em Minecraft, qual criatura verde explode perto do jogador?|Creeper|Enderman|Zumbi|Esqueleto|O Creeper faz um chiado antes de explodir.
+Games|F|Qual é o Pokémon mais famoso, do tipo elétrico e amarelo?|Pikachu|Charmander|Eevee|Psyduck|Ele é o parceiro do Ash.
+Games|M|Qual é o nome da princesa da série The Legend of Zelda?|Zelda|Peach|Samus|Daisy|O herói que o jogador controla é Link.
+Games|M|Em qual cidade se passa GTA San Andreas no começo do jogo?|Los Santos|Liberty City|Vice City|San Fierro|O protagonista é Carl Johnson.
+Games|M|Qual personagem diz Hadouken?|Ryu|Scorpion|Sub-Zero|Kratos|Ryu é da série Street Fighter.
+Games|M|Qual guerreiro de Mortal Kombat usa um arpão e diz Get over here?|Scorpion|Sub-Zero|Raiden|Liu Kang|Scorpion puxa o inimigo com uma corrente.
+Games|D|Qual é o nome do protagonista de The Last of Us?|Joel|Nathan|Leon|Arthur|Ele atravessa o país com Ellie.
+Games|D|Qual é o nome do protagonista da série Uncharted?|Nathan Drake|Joel Miller|Adam Jensen|Marcus Fenix|A série é da Naughty Dog.
+Games|D|Qual é o nome do vilão de Resident Evil que usa óculos escuros?|Albert Wesker|Leon Kennedy|Chris Redfield|Jack Baker|Wesker trai os companheiros no primeiro jogo.
+Games|D|Quem é o protagonista de Red Dead Redemption 2?|Arthur Morgan|John Marston|Dutch van der Linde|Micah Bell|Marston é o protagonista do primeiro jogo.
+Games|X|Qual foi o primeiro jogo em que Mario apareceu?|Donkey Kong|Super Mario Bros.|Mario Bros.|Wrecking Crew|No jogo de 1981 ele se chamava Jumpman.
+Games|X|Quem criou Mario, Zelda e Donkey Kong?|Shigeru Miyamoto|Hideo Kojima|Satoru Iwata|Yuji Naka|Miyamoto entrou na Nintendo em 1977.
+Games|X|Quem criou o jogo Tetris?|Alexey Pajitnov|Gunpei Yokoi|Nolan Bushnell|Toru Iwatani|Ele programou o jogo em Moscou, em 1984.
+Games|X|Quem criou o Pac-Man?|Toru Iwatani|Shigeru Miyamoto|Tomohiro Nishikado|Alexey Pajitnov|O jogo da Namco é de 1980.
+Games|X|Qual era o nome do primeiro console doméstico, lançado em 1972?|Magnavox Odyssey|Atari 2600|ColecoVision|Intellivision|Ele foi criado a partir do projeto de Ralph Baer.
+Mitologia e Cultura|F|Qual personagem do folclore brasileiro tem uma perna só e usa gorro vermelho?|Saci|Curupira|Boitatá|Lobisomem|O Saci adora fazer travessuras.
+Mitologia e Cultura|F|Qual personagem do folclore tem os pés virados para trás?|Curupira|Saci|Iara|Mula sem cabeça|Os pés confundem os caçadores.
+Mitologia e Cultura|F|Quem encanta os pescadores com seu canto nos rios brasileiros?|Iara|Cuca|Caipora|Boiuna|Iara é a mãe-d'água.
+Mitologia e Cultura|F|Qual é o deus do trovão na mitologia nórdica?|Thor|Odin|Loki|Balder|O martelo dele é o Mjölnir.
+Mitologia e Cultura|M|Quem é o deus dos mares na mitologia grega?|Poseidon|Zeus|Hades|Apolo|Para os romanos, ele era Netuno.
+Mitologia e Cultura|M|Quem é o deus do submundo na mitologia grega?|Hades|Ares|Hermes|Poseidon|Para os romanos, ele era Plutão.
+Mitologia e Cultura|M|Qual criatura tinha serpentes no lugar dos cabelos?|Medusa|Quimera|Hidra|Esfinge|Quem a olhava virava pedra.
+Mitologia e Cultura|M|Qual criatura era metade homem e metade touro?|Minotauro|Centauro|Sátiro|Ciclope|Ele vivia no labirinto de Creta.
+Mitologia e Cultura|M|Qual herói grego fez doze trabalhos?|Hércules|Aquiles|Perseu|Teseu|O nome grego é Héracles.
+Mitologia e Cultura|M|Qual era o ponto fraco de Aquiles?|Calcanhar|Joelho|Ombro|Pescoço|Daí vem a expressão calcanhar de Aquiles.
+Mitologia e Cultura|D|Quem matou o Minotauro?|Teseu|Perseu|Hércules|Jasão|Ariadne deu a ele um fio para sair do labirinto.
+Mitologia e Cultura|D|Quem matou a Medusa?|Perseu|Teseu|Ulisses|Belerofonte|Ele usou o escudo como espelho.
+Mitologia e Cultura|D|Quem é o equivalente romano da deusa Afrodite?|Vênus|Juno|Diana|Minerva|Minerva equivale a Atena.
+Mitologia e Cultura|D|Quem é o equivalente romano de Zeus?|Júpiter|Marte|Saturno|Mercúrio|Marte equivale a Ares.
+Mitologia e Cultura|D|Quem é o equivalente romano da deusa Atena?|Minerva|Vênus|Ceres|Vesta|Daí vem a expressão voto de Minerva.
+Mitologia e Cultura|D|Quem roubou o fogo dos deuses para dar aos humanos?|Prometeu|Epimeteu|Sísifo|Tântalo|Zeus o prendeu a uma rocha como castigo.
+Mitologia e Cultura|D|Quem foi condenado a empurrar uma pedra morro acima para sempre?|Sísifo|Tântalo|Atlas|Prometeu|A pedra sempre rolava de volta.
+Mitologia e Cultura|D|Qual titã sustenta o céu nos ombros?|Atlas|Cronos|Hipérion|Oceano|O nome virou sinônimo de livro de mapas.
+Mitologia e Cultura|X|Como se chama o barqueiro que leva as almas no submundo grego?|Caronte|Cérbero|Tânatos|Hipnos|Cérbero é o cão de três cabeças.
+Mitologia e Cultura|X|Quantos olhos tem Odin depois de beber do poço de Mímir?|Um|Dois|Nenhum|Três|Ele deu um olho em troca de sabedoria.
+Mitologia e Cultura|X|Como se chama o cavalo de oito patas de Odin?|Sleipnir|Fenrir|Pégaso|Grani|Fenrir é o lobo gigante.
+Mitologia e Cultura|X|Como se chama o fim do mundo na mitologia nórdica?|Ragnarok|Valhalla|Asgard|Yggdrasil|Yggdrasil é a árvore que liga os mundos.
+Mitologia e Cultura|X|Qual deus egípcio pesava o coração dos mortos, com cabeça de chacal?|Anúbis|Osíris|Hórus|Seth|O coração era comparado à pena de Maat.
+Mitologia e Cultura|X|Quem é a esposa fiel de Ulisses na Odisseia?|Penélope|Helena|Circe|Calipso|Ela desfazia à noite o que tecia de dia.
+Mitologia e Cultura|X|Qual deusa grega nasceu da cabeça de Zeus?|Atena|Ártemis|Hera|Deméter|Ela já nasceu adulta e armada.
+Tecnologia e Cotidiano|F|Qual tecla apaga o caractere à esquerda do cursor?|Backspace|Enter|Shift|Tab|A tecla Delete apaga o caractere à direita.
+Tecnologia e Cotidiano|F|Qual atalho copia um texto no Windows?|Ctrl + C|Ctrl + V|Ctrl + X|Ctrl + Z|Ctrl + V cola e Ctrl + Z desfaz.
+Tecnologia e Cotidiano|F|Qual atalho desfaz a última ação no Windows?|Ctrl + Z|Ctrl + Y|Ctrl + S|Ctrl + P|Ctrl + S salva e Ctrl + P imprime.
+Tecnologia e Cotidiano|F|Qual empresa fabrica o iPhone?|Apple|Samsung|Google|Motorola|O primeiro iPhone saiu em 2007.
+Tecnologia e Cotidiano|M|O que significa a sigla Wi-Fi em termos de uso?|Rede sem fio|Cabo de rede|Memória do celular|Tela sensível ao toque|É o nome comercial das redes sem fio IEEE 802.11.
+Tecnologia e Cotidiano|M|Quantos bits tem um byte?|8|4|16|10|Oito bits formam um byte.
+Tecnologia e Cotidiano|M|Quem fundou a Microsoft com Paul Allen?|Bill Gates|Steve Jobs|Larry Page|Mark Zuckerberg|A empresa nasceu em 1975.
+Tecnologia e Cotidiano|M|Quem fundou a Apple com Steve Wozniak e Ronald Wayne?|Steve Jobs|Bill Gates|Tim Cook|Elon Musk|A empresa nasceu em 1976.
+Tecnologia e Cotidiano|M|Em que ano foi lançado o primeiro iPhone?|2007|2005|2010|2003|Steve Jobs apresentou o aparelho em janeiro de 2007.
+Tecnologia e Cotidiano|D|Quem criou o sistema operacional Linux?|Linus Torvalds|Richard Stallman|Dennis Ritchie|Ken Thompson|Torvalds anunciou o projeto em 1991.
+Tecnologia e Cotidiano|D|Quem criou a World Wide Web?|Tim Berners-Lee|Vint Cerf|Bill Gates|Marc Andreessen|Ele trabalhava no CERN, na Suíça.
+Tecnologia e Cotidiano|D|O que significa a sigla CPU?|Unidade central de processamento|Unidade de controle de programas|Central de proteção do usuário|Computador pessoal unificado|É o processador do computador.
+Tecnologia e Cotidiano|D|O que significa a sigla USB?|Barramento serial universal|Sistema único de backup|Base de sinal unificada|Bateria de uso simples|Vem de Universal Serial Bus.
+Tecnologia e Cotidiano|D|Quantos megabytes tem um gigabyte na conta binária?|1024|1000|512|2048|Na conta decimal são mil.
+Tecnologia e Cotidiano|D|Qual brasileiro voou com o 14-Bis em 1906?|Santos Dumont|Bartolomeu de Gusmão|Augusto Severo|Landell de Moura|O voo foi em Paris.
+Tecnologia e Cotidiano|X|Quem é considerada a primeira programadora da história?|Ada Lovelace|Grace Hopper|Hedy Lamarr|Margaret Hamilton|Ela escreveu um algoritmo para a máquina de Babbage.
+Tecnologia e Cotidiano|X|Qual matemático britânico ajudou a decifrar a máquina Enigma?|Alan Turing|Charles Babbage|George Boole|John von Neumann|Ele trabalhou em Bletchley Park.
+Tecnologia e Cotidiano|X|Qual linguagem de programação foi criada por Guido van Rossum?|Python|Java|Ruby|C++|O nome homenageia o grupo Monty Python.
+Tecnologia e Cotidiano|X|Como se chamava a rede que deu origem à internet?|ARPANET|ETHERNET|TELNET|USENET|A rede militar e acadêmica nasceu em 1969.
+Tecnologia e Cotidiano|X|Quem inventou a prensa de tipos móveis na Europa?|Johannes Gutenberg|Leonardo da Vinci|Galileu Galilei|Aldo Manuzio|A Bíblia de Gutenberg é da década de 1450.
+Tecnologia e Cotidiano|X|Quem inventou a pilha elétrica em 1800?|Alessandro Volta|Luigi Galvani|Michael Faraday|Thomas Edison|O volt tem esse nome por causa dele.

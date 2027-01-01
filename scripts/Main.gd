@@ -5,7 +5,7 @@ extends Node3D
 ## 2 Minigames em Dinheiro: 1) Show do Buiu (Show do Milhão)  2) Duelo X1: Mata-Mata (10v10).
 
 const SETTINGS_PATH := "user://show_do_buiu_settings_v3.cfg"
-const APP_VERSION := "4.3.1"
+const APP_VERSION := "4.4.0"
 ## Servidor de salas na internet (plano grátis do Render; receita em render.yaml)
 const SERVIDOR_PADRAO := "https://show-do-buiu.onrender.com"
 const CONFIG_SCHEMA_VERSION := 420
@@ -14,6 +14,7 @@ var stage: StudioStage
 var cam_director: CameraDirector
 var chars: CharacterDirector
 var narrator: AudioNarrator
+var convidado: Convidado # este PC entrou na sala de outro
 
 var questions: Array = []
 var used_q_ids: Dictionary = {}
@@ -233,10 +234,14 @@ func _ready() -> void:
 	jackbox.client_disconnected.connect(_on_jackbox_client_disconnected)
 	jackbox.client_action.connect(_on_jackbox_action)
 
+	convidado = Convidado.new()
+	convidado.jogo = self
+	add_child(convidado)
+
 	_build_ui()
 	_sync_all_vip_plaques(-1)
 	_show_title_screen()
-	narrator.set_bgm_mood("studio")
+	_eco("voz", "set_bgm_mood", ["studio"])
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -286,24 +291,80 @@ func _unhandled_input(event: InputEvent) -> void:
 				_show_title_screen()
 		KEY_A, KEY_1:
 			if can_answer and not eliminated_opts.has(0):
-				_on_option_clicked(0)
+				_pc_clicou(0)
 		KEY_B, KEY_2:
 			if can_answer and not eliminated_opts.has(1):
-				_on_option_clicked(1)
+				_pc_clicou(1)
 		KEY_C, KEY_3:
 			if can_answer and not eliminated_opts.has(2):
-				_on_option_clicked(2)
+				_pc_clicou(2)
 		KEY_D, KEY_4:
 			if can_answer and not eliminated_opts.has(3):
-				_on_option_clicked(3)
+				_pc_clicou(3)
+
+
+var _cenas: Array = []
+var _cenas_t := 0.0
+var _mp_vistas: Dictionary = {} # PCs convidados que estão vendo o palco
+var _cena_atual: Dictionary = {} # último enquadramento, luz e telão, para quem entra no meio
+
+
+## Move o palco aqui e guarda o movimento para repetir nos PCs convidados.
+func _eco(alvo: String, metodo: String, args: Array) -> void:
+	_gravar_cena(alvo, metodo, args)
+	_alvo_da_cena(alvo).callv(metodo, args)
+	if metodo == "reset_all_to_vip" and mp_enabled:
+		_sync_mp_seat_visibility() # vaga livre fica vazia
+
+
+func _alvo_da_cena(alvo: String) -> Object:
+	match alvo:
+		"chars": return chars
+		"cam": return cam_director
+		"led": return stage.led_wall
+		"voz": return narrator
+	return stage
+
+
+func _gravar_cena(alvo: String, metodo: String, args: Array) -> void:
+	if not mp_enabled or convidado.ativo:
+		return
+	var c := [alvo, metodo, _codificar(args)]
+	if alvo == "led" or metodo in ["set_mood", "set_preset", "set_bgm_mood"]:
+		_cena_atual[alvo + ("" if alvo == "led" else metodo)] = c
+	if not _mp_vistas.is_empty():
+		_cenas.append(c)
+
+
+func _codificar(v: Variant) -> Variant:
+	match typeof(v):
+		TYPE_COLOR:
+			return {"$c": (v as Color).to_html()}
+		TYPE_VECTOR3:
+			return {"$v": [v.x, v.y, v.z]}
+		TYPE_OBJECT:
+			for i in range(chars.contestants.size()):
+				if is_instance_valid(v) and chars.contestants[i].get("container") == v:
+					return {"$n": i}
+			return null
+		TYPE_ARRAY:
+			return (v as Array).map(_codificar)
+		TYPE_DICTIONARY:
+			var d := {}
+			for k in v:
+				d[str(k)] = _codificar(v[k])
+			return d
+	return v
 
 
 func _process(delta: float) -> void:
-	if mp_enabled:
+	if convidado.ativo:
+		convidado.processar(delta)
+	elif mp_enabled:
 		_mp_processar(delta)
 	if vip_strip != null:
 		vip_strip.visible = not (phase in ["title", "lobby"])
-	if timer_active and (phase == "question" or phase == "heist_question" or phase == "x1_question"):
+	if timer_active and not convidado.ativo and (phase == "question" or phase == "heist_question" or phase == "x1_question"):
 		timer_left -= delta
 		lbl_timer.text = "%d" % max(0, int(ceil(timer_left)))
 		if timer_left <= 10.0:
@@ -372,7 +433,7 @@ func _gravar_nomes() -> void:
 
 func _reset_match() -> void:
 	_gravar_nomes()
-	used_q_ids.clear()
+	_carregar_usadas()
 	for p in players:
 		p["balance"] = 0
 		p["round_earned"] = 0
@@ -446,6 +507,8 @@ func _apply_saved_audio_settings() -> void:
 
 
 func _save_settings() -> void:
+	if convidado != null and convidado.ativo:
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("studio", "schema_version", CONFIG_SCHEMA_VERSION)
 	cfg.set_value("studio", "host_id", selected_host_id)
@@ -697,8 +760,11 @@ func _build_ui() -> void:
 	btn_skip_intro_live.visible = false
 	_style_button(btn_skip_intro_live, Color("#0f172a"), Color("#1e293b"), Color("#facc15"), Color("#fef08a"), 14)
 	btn_skip_intro_live.pressed.connect(func():
+		if convidado.ativo:
+			convidado.mandar("skip_intro")
+			return
 		intro_skipped = true
-		narrator.stop_speech()
+		_eco("voz", "stop_speech", [])
 	)
 	intro_row.add_child(btn_skip_intro_live)
 
@@ -828,9 +894,15 @@ func _build_title_screen(parent: Control) -> void:
 	var btn_season := UiKit.menu_item("Jogar temporada", "Show do Milhão + Duelo X1 no mesmo PC", true)
 	btn_season.pressed.connect(func(): _start_season(false))
 	col.add_child(btn_season)
-	var btn_mp := UiKit.menu_item("Jogar online", "Abre uma sala com link para a galera")
-	btn_mp.pressed.connect(_open_multiplayer_lobby)
-	col.add_child(btn_mp)
+	var online := HBoxContainer.new()
+	online.add_theme_constant_override("separation", 9)
+	col.add_child(online)
+	for spec in [["Abrir sala", "Você recebe a galera", _open_multiplayer_lobby], ["Entrar na sala", "Com o código do amigo", convidado.abrir_janela]]:
+		var b := UiKit.menu_item(str(spec[0]), str(spec[1]))
+		b.custom_minimum_size.x = 0
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(spec[2])
+		online.add_child(b)
 
 	var duo := HBoxContainer.new()
 	duo.add_theme_constant_override("separation", 9)
@@ -885,30 +957,33 @@ func _build_title_screen(parent: Control) -> void:
 	title_host_opt.item_selected.connect(func(idx: int):
 		_set_host_player(idx, true)
 		chars.enter_title_lineup()
-		chars.trigger_host_gesture("two_hand_wave", 2.0)
-		narrator.play_sfx("equip_skin")
+		_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.0])
+		_eco("voz", "play_sfx", ["equip_skin"])
 	)
 	hr.add_child(title_host_opt)
 
 
 func _show_title_screen() -> void:
+	if convidado.ativo:
+		convidado.sair()
+		return
 	_session_token += 1
 	timer_active = false
 	intro_skipped = true
 	_locker_dragging = false
-	narrator.stop_speech()
-	narrator.set_bgm_mood("studio")
+	_eco("voz", "stop_speech", [])
+	_eco("voz", "set_bgm_mood", ["studio"])
 	_trigger_manual_advance()
-	stage.baixar_placas()
+	_eco("stage", "baixar_placas", [])
 	_close_modal()
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	chars.exit_locker_preview()
-	chars.reset_all_to_vip()
-	stage.set_mood("studio")
+	_eco("chars", "reset_all_to_vip", [])
+	_eco("stage", "set_mood", ["studio"])
 	if not mp_enabled:
 		chars.enter_title_lineup()
-	cam_director.set_preset("title_orbit")
-	stage.led_wall.show_title("SHOW DO BUIU", "VALENDO R$ 1.000.000", UiKit.GOLD)
+	_eco("cam", "set_preset", ["title_orbit"])
+	_eco("led", "show_title", ["SHOW DO BUIU", "VALENDO R$ 1.000.000", UiKit.GOLD])
 	game_hud.visible = false
 	if lobby_root != null:
 		lobby_root.visible = false
@@ -926,16 +1001,16 @@ func _show_title_screen() -> void:
 
 
 func _open_lobby_editor() -> void:
-	narrator.play_sfx("whoosh")
+	_eco("voz", "play_sfx", ["whoosh"])
 	title_screen.visible = false
 	game_hud.visible = false
 	_close_modal()
 	lobby_root.visible = true
 	lobby_panel.visible = true
 	phase = "lobby"
-	chars.reset_all_to_vip()
-	stage.set_mood("locker")
-	cam_director.set_preset("locker_showcase")
+	_eco("chars", "reset_all_to_vip", [])
+	_eco("stage", "set_mood", ["locker"])
+	_eco("cam", "set_preset", ["locker_showcase"])
 	lbl_season_badge.text = ""
 	_select_locker_player(clampi(locker_selected_idx, 0, players.size() - 1))
 
@@ -1056,7 +1131,7 @@ func _build_lobby_panel(parent: Control) -> void:
 		var idx := locker_selected_idx
 		players[idx]["is_bot"] = not bool(players[idx]["is_bot"])
 		locker_bot_btn.text = "Bot IA" if bool(players[idx]["is_bot"]) else "Humano"
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	id_row.add_child(locker_bot_btn)
@@ -1070,8 +1145,8 @@ func _build_lobby_panel(parent: Control) -> void:
 			_show_money_toast("%s já é o(a) Apresentador(a)! Selecione outro amigo para passar o microfone." % players[idx]["name"], Color("#facc15"))
 			return
 		_set_host_player(idx, true)
-		chars.trigger_host_gesture("two_hand_wave", 1.8)
-		narrator.play_sfx("equip_skin")
+		_eco("chars", "trigger_host_gesture", ["two_hand_wave", 1.8])
+		_eco("voz", "play_sfx", ["equip_skin"])
 		_show_money_toast("%s assumiu como Apresentador(a) usando a própria skin!" % players[idx]["name"], Color("#facc15"))
 	)
 	id_row.add_child(locker_host_btn)
@@ -1187,7 +1262,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	_style_button(btn_rot_l, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_rot_l.pressed.connect(func():
 		chars.rotate_locker_preview(-0.55)
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 	)
 	tt_row.add_child(btn_rot_l)
 
@@ -1196,8 +1271,8 @@ func _build_lobby_panel(parent: Control) -> void:
 	_style_button(btn_emote, Color("#3b1d6b"), Color("#582c9e"), Color("#c084fc"), Color("#faf5ff"), 12)
 	btn_emote.pressed.connect(func():
 		var emo := str(players[locker_selected_idx].get("emote_id", "victory"))
-		chars.trigger_contestant_reaction(locker_selected_idx, emo, 2.8)
-		narrator.play_sfx("equip_skin")
+		_eco("chars", "trigger_contestant_reaction", [locker_selected_idx, emo, 2.8])
+		_eco("voz", "play_sfx", ["equip_skin"])
 	)
 	tt_row.add_child(btn_emote)
 
@@ -1206,7 +1281,7 @@ func _build_lobby_panel(parent: Control) -> void:
 	_style_button(btn_rot_r, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 12)
 	btn_rot_r.pressed.connect(func():
 		chars.rotate_locker_preview(0.55)
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 	)
 	tt_row.add_child(btn_rot_r)
 
@@ -1225,8 +1300,8 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	_refresh_host_dropdown_selection()
 	opt_host.item_selected.connect(func(idx: int):
 		_set_host_player(idx, true)
-		chars.trigger_host_gesture("two_hand_wave", 2.0)
-		narrator.play_sfx("equip_skin")
+		_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.0])
+		_eco("voz", "play_sfx", ["equip_skin"])
 	)
 	parent.add_child(opt_host)
 
@@ -1237,7 +1312,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	chk_host_picks.add_theme_color_override("font_color", Color("#86efac"))
 	chk_host_picks.toggled.connect(func(on: bool):
 		host_picks_questions = on
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	parent.add_child(chk_host_picks)
@@ -1251,7 +1326,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 		GameConfig.set_programa_completo(on)
 		for pl in players:
 			pl["skips_left"] = GameConfig.pulos_iniciais()
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	parent.add_child(chk_prog)
@@ -1262,7 +1337,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	chk_rev.add_theme_font_size_override("font_size", 12)
 	chk_rev.toggled.connect(func(on: bool):
 		apresentador_revela = on
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	parent.add_child(chk_rev)
@@ -1286,7 +1361,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 			opt_voice.selected = i
 	opt_voice.item_selected.connect(func(idx: int):
 		narrator.set_voice(GameConfig.VOICES[idx]["id"])
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	v_row.add_child(opt_voice)
@@ -1316,7 +1391,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	opt_quality.item_selected.connect(func(idx: int):
 		ultra_quality = (idx == 0)
 		stage.set_ultra_quality(ultra_quality)
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	g_row.add_child(opt_quality)
@@ -1326,7 +1401,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 	chk_timer.button_pressed = timer_enabled
 	chk_timer.toggled.connect(func(on: bool):
 		timer_enabled = on
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_save_settings()
 	)
 	g_row.add_child(chk_timer)
@@ -1358,7 +1433,7 @@ func _build_locker_studio_controls(parent: VBoxContainer) -> void:
 		_select_locker_player(0)
 		_sync_all_vip_plaques(0)
 		_save_settings()
-		narrator.play_sfx("equip_skin")
+		_eco("voz", "play_sfx", ["equip_skin"])
 	)
 	util_row.add_child(btn_reset_names)
 
@@ -1367,7 +1442,7 @@ func _select_locker_player(idx: int) -> void:
 	locker_selected_idx = clampi(idx, 0, players.size() - 1)
 	var p: Dictionary = players[locker_selected_idx]
 	chars.enter_locker_preview(locker_selected_idx)
-	stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
+	_eco("stage", "set_follow_spotlight_node", [chars.get_contestant_node(locker_selected_idx)])
 	if locker_portrait_rect != null:
 		var ppath := GameConfig.get_portrait_path_for_avatar(str(p["avatar_id"]))
 		if not ppath.is_empty() and ResourceLoader.exists(ppath):
@@ -1393,7 +1468,7 @@ func _select_locker_player(idx: int) -> void:
 
 func _set_locker_tab(tab_id: String) -> void:
 	locker_active_tab = tab_id
-	narrator.play_sfx("ui_click")
+	_eco("voz", "play_sfx", ["ui_click"])
 	_refresh_locker_subtabs()
 	_refresh_locker_content()
 
@@ -1414,7 +1489,7 @@ func _update_locker_led_banner() -> void:
 			break
 	if locker_summary_lbl != null:
 		locker_summary_lbl.text = "%s  •  %s  •  %s  •  Arraste para girar" % [str(p["name"]).to_upper(), hat_name, aura_name]
-	stage.led_wall.show_blank(p["color"])
+	_eco("led", "show_blank", [p["color"]])
 
 
 func _refresh_locker_player_tabs() -> void:
@@ -1446,7 +1521,7 @@ func _refresh_locker_player_tabs() -> void:
 		nl.clip_text = true
 		var cap := i
 		btn.pressed.connect(func():
-			narrator.play_sfx("ui_click")
+			_eco("voz", "play_sfx", ["ui_click"])
 			_select_locker_player(cap)
 		)
 		locker_player_tabs.add_child(btn)
@@ -1550,9 +1625,9 @@ func _refresh_locker_content() -> void:
 					if _is_player_host(locker_selected_idx):
 						_sync_stage_host()
 						chars.enter_locker_preview(locker_selected_idx)
-					stage.set_follow_spotlight_node(chars.get_contestant_node(locker_selected_idx))
-					chars.trigger_contestant_reaction(locker_selected_idx, "two_hand_wave", 2.0)
-					narrator.play_sfx("equip_skin")
+					_eco("stage", "set_follow_spotlight_node", [chars.get_contestant_node(locker_selected_idx)])
+					_eco("chars", "trigger_contestant_reaction", [locker_selected_idx, "two_hand_wave", 2.0])
+					_eco("voz", "play_sfx", ["equip_skin"])
 					_save_settings()
 					_refresh_locker_content()
 					_update_locker_led_banner()
@@ -1575,8 +1650,8 @@ func _refresh_locker_content() -> void:
 					if _is_player_host(locker_selected_idx):
 						_sync_stage_host()
 						chars.enter_locker_preview(locker_selected_idx)
-					chars.trigger_contestant_reaction(locker_selected_idx, "cheering", 1.8)
-					narrator.play_sfx("equip_skin")
+					_eco("chars", "trigger_contestant_reaction", [locker_selected_idx, "cheering", 1.8])
+					_eco("voz", "play_sfx", ["equip_skin"])
 					_save_settings()
 					_refresh_locker_content()
 					_update_locker_led_banner()
@@ -1599,8 +1674,8 @@ func _refresh_locker_content() -> void:
 					if _is_player_host(locker_selected_idx):
 						_sync_stage_host()
 						chars.enter_locker_preview(locker_selected_idx)
-					chars.trigger_contestant_reaction(locker_selected_idx, "victory", 2.0)
-					narrator.play_sfx("equip_skin")
+					_eco("chars", "trigger_contestant_reaction", [locker_selected_idx, "victory", 2.0])
+					_eco("voz", "play_sfx", ["equip_skin"])
 					_save_settings()
 					_refresh_locker_content()
 					_update_locker_led_banner()
@@ -1629,7 +1704,7 @@ func _refresh_locker_content() -> void:
 				_style_button(cb, col_val.darkened(0.55), col_val.darkened(0.35), Color("#fef08a") if is_eq else col_val, Color.WHITE, 11)
 				cb.pressed.connect(func():
 					players[locker_selected_idx]["color"] = col_val
-					narrator.play_sfx("equip_skin")
+					_eco("voz", "play_sfx", ["equip_skin"])
 					_sync_all_vip_plaques(locker_selected_idx)
 					_refresh_locker_player_tabs()
 					_refresh_locker_content()
@@ -1655,8 +1730,8 @@ func _refresh_locker_content() -> void:
 				var eb := _make_skin_card_button(str(em["icon"]), str(em["name"]), str(em["rarity"]), int(em["price_coins"]), eq)
 				eb.pressed.connect(func():
 					players[locker_selected_idx]["emote_id"] = eid
-					chars.trigger_contestant_reaction(locker_selected_idx, eid, 2.8)
-					narrator.play_sfx("equip_skin")
+					_eco("chars", "trigger_contestant_reaction", [locker_selected_idx, eid, 2.8])
+					_eco("voz", "play_sfx", ["equip_skin"])
 					_save_settings()
 					_refresh_locker_content()
 				)
@@ -1671,7 +1746,7 @@ func _on_shuffle_players() -> void:
 	_select_locker_player(0)
 	_sync_all_vip_plaques(0)
 	_save_settings()
-	narrator.play_sfx("select")
+	_eco("voz", "play_sfx", ["select"])
 
 
 func _build_game_hud(parent: Control) -> void:
@@ -1826,7 +1901,7 @@ func _build_game_hud(parent: Control) -> void:
 		b.add_theme_font_size_override("font_size", 20)
 		UiKit.answer_style(b, "normal")
 		var opt_cap := i
-		b.pressed.connect(func(): _on_option_clicked(opt_cap))
+		b.pressed.connect(func(): _pc_clicou(opt_cap))
 		grid.add_child(b)
 		opt_buttons.append(b)
 		var nl := UiKit.label(b, GameConfig.LETTERS[i], 26, UiKit.GOLD, 900, true)
@@ -1845,7 +1920,10 @@ func _make_help_button(parent: Node, text: String, cb: Callable) -> Button:
 	b.custom_minimum_size = Vector2(204, 46)
 	_style_button(b, Color("#0a241a"), Color("#11402e"), Color("#334155"), Color.WHITE, 15)
 	b.add_theme_stylebox_override("normal", UiKit.box(Color(0.03, 0.045, 0.11, 0.80), 12, UiKit.LINE, 1, Vector2(18, 9)))
-	b.pressed.connect(cb)
+	b.pressed.connect(func():
+		if _pc_pode(_vez_de()):
+			cb.call()
+	)
 	parent.add_child(b)
 	return b
 
@@ -1892,15 +1970,16 @@ func _focus_answer_closeup_on(p_idx: int) -> void:
 		return
 	var rig: Dictionary = chars.contestants[p_idx]
 	var c: Node3D = rig["container"]
-	cam_director.set_preset("answer_closeup", {
+	_eco("cam", "set_preset", ["answer_closeup", {
 		"actor_pos": c.global_position,
 		"actor_rot_y": c.rotation.y,
 		"is_motorized": bool(rig.get("is_motorized", false)),
-	})
+	}])
 	_sync_tv_lapel_badge(p_idx)
 
 
 func _show_money_toast(msg: String, accent: Color = Color("#4ade80")) -> void:
+	_gravar_cena("jogo", "toast", [msg, accent])
 	if toast_layer == null:
 		return
 	var panel := PanelContainer.new()
@@ -1943,13 +2022,14 @@ func _update_leader_crown() -> void:
 	if lid >= 0:
 		stage.set_leader_crown_target(chars.get_contestant_node(lid))
 		if lid != _last_leader_idx and _last_leader_idx != -1:
-			narrator.play_sfx("crown_shift")
+			_eco("voz", "play_sfx", ["crown_shift"])
 	else:
 		stage.set_leader_crown_target(null)
 	_last_leader_idx = lid
 
 
 func _sync_all_vip_plaques(highlight_idx: int) -> void:
+	_gravar_cena("jogo", "placas", [highlight_idx])
 	var leader_idx := _get_leader_index()
 	for i in range(players.size()):
 		var p: Dictionary = players[i]
@@ -1994,7 +2074,7 @@ func _sync_all_vip_plaques(highlight_idx: int) -> void:
 func _on_cycle_camera() -> void:
 	_cam_cycle_idx = (_cam_cycle_idx + 1) % CAM_PRESETS.size()
 	var preset: Dictionary = CAM_PRESETS[_cam_cycle_idx]
-	cam_director.set_preset(preset["id"])
+	_eco("cam", "set_preset", [preset["id"]])
 	btn_cam.text = "Câmera: %s" % preset["label"]
 
 
@@ -2041,8 +2121,8 @@ func _on_test_voice() -> void:
 	btn_test_voice.disabled = true
 	lbl_voice_feedback.text = "Sintetizando voz neural HD PT-BR..."
 	lbl_voice_feedback.add_theme_color_override("font_color", Color("#93c5fd"))
-	chars.trigger_host_gesture("two_hand_wave", 2.6)
-	narrator.speak("{grito}Boa noite, Brasil! {300}{abertura}Tá no ar o Show do Buiu! {400}{suspense}A sua resposta está... {900}{vitoria}CERTA!", _get_host_name().to_upper(), "abertura")
+	_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.6])
+	_eco("voz", "speak", ["{grito}Boa noite, Brasil! {300}{abertura}Tá no ar o Show do Buiu! {400}{suspense}A sua resposta está... {900}{vitoria}CERTA!", _get_host_name().to_upper(), "abertura"])
 	var res: Array = await narrator.speech_finished
 	btn_test_voice.disabled = false
 	if bool(res[0]):
@@ -2063,12 +2143,12 @@ func _on_read_question_and_options() -> void:
 	for i in range(4):
 		if not eliminated_opts.has(i):
 			parts.append("Letra %s, %s." % [GameConfig.LETTERS[i], str(opts[i])])
-	chars.trigger_host_gesture("pointing_forward", 2.2)
-	narrator.speak(" ".join(parts), _get_host_name().to_upper(), "normal")
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.2])
+	_eco("voz", "speak", [" ".join(parts), _get_host_name().to_upper(), "normal"])
 
 
 func _speak_and_wait(text: String, mood: String = "normal") -> void:
-	narrator.speak(text, _get_host_name().to_upper(), mood)
+	_eco("voz", "speak", [text, _get_host_name().to_upper(), mood])
 	if narrator.muted:
 		await get_tree().create_timer(1.1).timeout
 		return
@@ -2086,9 +2166,9 @@ func _start_season(skip_intro: bool) -> void:
 	current_minigame = 1
 	_save_settings()
 	_reset_match()
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	chars.exit_locker_preview()
-	chars.reset_all_to_vip()
+	_eco("chars", "reset_all_to_vip", [])
 	_sync_mp_seat_visibility()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
@@ -2122,9 +2202,9 @@ func _start_single_minigame(mg_num: int) -> void:
 	if current_minigame == 2:
 		for p in players:
 			p["balance"] = 150000
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	chars.exit_locker_preview()
-	chars.reset_all_to_vip()
+	_eco("chars", "reset_all_to_vip", [])
 	_sync_mp_seat_visibility()
 	_sync_all_vip_plaques(-1)
 	title_screen.visible = false
@@ -2159,17 +2239,17 @@ func _launch_minigame(mg_num: int, tok: int) -> void:
 func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 	phase = "splash"
 	game_hud.visible = false
-	chars.reset_all_to_vip()
+	_eco("chars", "reset_all_to_vip", [])
 	var idx: int = int(mg_info["index"])
 	var accent: Color = mg_info["accent"]
-	stage.set_mood("intro" if idx == 1 else "duel_x1")
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("minigame_fanfare")
-	stage.trigger_audience_cheer(3.2)
-	cam_director.set_preset("wide")
-	stage.led_wall.show_minigame_banner(idx, mg_info["name"], mg_info["subtitle"], accent)
-	chars.trigger_host_gesture("two_hand_wave", 2.8)
-	chars.trigger_all_vip_reaction(-1, "cheering", 2.8)
+	_eco("stage", "set_mood", ["intro" if idx == 1 else "duel_x1"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["minigame_fanfare"])
+	_eco("stage", "trigger_audience_cheer", [3.2])
+	_eco("cam", "set_preset", ["wide"])
+	_eco("led", "show_minigame_banner", [idx, mg_info["name"], mg_info["subtitle"], accent])
+	_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.8])
+	_eco("chars", "trigger_all_vip_reaction", [-1, "cheering", 2.8])
 
 	_clear_modal()
 	_place_modal("baixo")
@@ -2190,7 +2270,7 @@ func _show_minigame_splash(mg_info: Dictionary, tok: int) -> void:
 		line = "{hype}Primeiro desafio da noite! {300}São %s perguntas entre você e um milhão de reais! {400}{ironia}Começa fácil... {450}{suspense}mas termina de um jeito que eu não desejo nem pro meu cunhado!" % ("dezesseis" if GameConfig.programa_completo() else "sete")
 	else:
 		line = "Segura a rivalidade! Começa agora o segundo e decisivo minigame: Duelo X1 Mata-Mata! Cada um vai escolher um adversário e tirar um X1 com dez perguntas para cada um! Atenção: quem perder o duelo, zera o cofre!"
-	narrator.speak(line, _get_host_name().to_upper(), "hype")
+	_eco("voz", "speak", [line, _get_host_name().to_upper(), "hype"])
 
 	await _wait_manual_advance("Começar a %dª parte" % idx)
 	_close_modal()
@@ -2203,11 +2283,11 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 		return
 	phase = "scoreboard"
 	game_hud.visible = false
-	chars.reset_all_to_vip()
-	stage.set_mood("intro")
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("applause")
-	cam_director.set_preset("vip_gallery")
+	_eco("chars", "reset_all_to_vip", [])
+	_eco("stage", "set_mood", ["intro"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["applause"])
+	_eco("cam", "set_preset", ["vip_gallery"])
 
 	var ranked: Array = []
 	for i in range(players.size()):
@@ -2217,7 +2297,7 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 		ranked = players.duplicate()
 	ranked.sort_custom(func(a, b): return int(a["balance"]) > int(b["balance"]))
 	var leader: Dictionary = ranked[0]
-	stage.led_wall.show_title("PLACAR DA TEMPORADA", "LÍDER: %s COM %s!" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color("#facc15"))
+	_eco("led", "show_title", ["PLACAR DA TEMPORADA", "LÍDER: %s COM %s!" % [leader["name"], GameConfig.format_money(int(leader["balance"]))], Color("#facc15")])
 
 	_clear_modal()
 	_place_modal("lado")
@@ -2235,9 +2315,9 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 	modal_box.add_child(next_btn)
 	_show_modal_animated()
 
-	narrator.speak("Fim do minigame! No placar geral, quem lidera com a coroa é %s, somando %s no cofre! Mas nada está decidido, porque vem aí o minigame %s!" % [
+	_eco("voz", "speak", ["Fim do minigame! No placar geral, quem lidera com a coroa é %s, somando %s no cofre! Mas nada está decidido, porque vem aí o minigame %s!" % [
 		leader["name"], GameConfig.format_money(int(leader["balance"])), next_info["name"]
-	], _get_host_name().to_upper(), "hype")
+	], _get_host_name().to_upper(), "hype"])
 
 	await _wait_manual_advance("Ir para a %dª parte" % next_mg)
 	_close_modal()
@@ -2249,27 +2329,27 @@ func _show_season_scoreboard(next_mg: int, tok: int) -> void:
 func _run_auditorium_opening(tok: int) -> void:
 	phase = "intro"
 	btn_skip_intro_live.visible = true
-	stage.set_mood("intro")
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("fanfare")
-	stage.trigger_audience_cheer(3.0)
-	stage.led_wall.show_title("SHOW DO BUIU", "AO VIVO COM OS 7 AMIGOS!", Color("#21c25e"))
-	cam_director.set_preset("host_intro")
-	chars.move_host_to(stage.host_intro_pos, 0.0)
-	chars.trigger_host_gesture("two_hand_wave", 2.8)
-	chars.trigger_all_vip_reaction(-1, "clapping", 3.0)
+	_eco("stage", "set_mood", ["intro"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["fanfare"])
+	_eco("stage", "trigger_audience_cheer", [3.0])
+	_eco("led", "show_title", ["SHOW DO BUIU", "AO VIVO COM OS 7 AMIGOS!", Color("#21c25e")])
+	_eco("cam", "set_preset", ["host_intro"])
+	_eco("chars", "move_host_to", [stage.host_intro_pos, 0.0])
+	_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.8])
+	_eco("chars", "trigger_all_vip_reaction", [-1, "clapping", 3.0])
 
 	await _speak_and_wait(HostLines.sortear("abertura", HostLines.ABERTURA), "abertura")
 	if tok != _session_token or intro_skipped or phase != "intro":
 		btn_skip_intro_live.visible = false
-		stage.clear_follow_spotlight()
+		_eco("stage", "clear_follow_spotlight", [])
 		return
 
-	chars.trigger_host_gesture("formal_bow", 2.2)
+	_eco("chars", "trigger_host_gesture", ["formal_bow", 2.2])
 	await _speak_and_wait("{hype}Agora me ajuda a receber essa turma! {250}{ironia}Uns vieram pelo dinheiro... {350}outros pela fama!", "hype")
 	if tok != _session_token or intro_skipped or phase != "intro":
 		btn_skip_intro_live.visible = false
-		stage.clear_follow_spotlight()
+		_eco("stage", "clear_follow_spotlight", [])
 		return
 
 	for i in range(players.size()):
@@ -2281,17 +2361,17 @@ func _run_auditorium_opening(tok: int) -> void:
 		var chair: Dictionary = stage.vip_chairs[i]
 		var bio: String = _get_player_bio(p)
 		_sync_all_vip_plaques(i)
-		stage.set_follow_spotlight_point(chair["seat_anchor"] + Vector3(0.0, 0.8, 0.0))
-		chars.face_host_toward(chair["seat_anchor"])
-		chars.trigger_host_gesture("pointing_forward", 2.4)
-		chars.trigger_contestant_reaction(i, "two_hand_wave", 3.0)
-		cam_director.set_preset("vip_chair", {"seat_pos": chair["seat_anchor"]})
-		stage.led_wall.show_spotlight(p["name"], i + 1, GameConfig.format_money(int(p["balance"])), p["color"], bio)
-		narrator.play_sfx("applause")
+		_eco("stage", "set_follow_spotlight_point", [chair["seat_anchor"] + Vector3(0.0, 0.8, 0.0)])
+		_eco("chars", "face_host_toward", [chair["seat_anchor"]])
+		_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.4])
+		_eco("chars", "trigger_contestant_reaction", [i, "two_hand_wave", 3.0])
+		_eco("cam", "set_preset", ["vip_chair", {"seat_pos": chair["seat_anchor"]}])
+		_eco("led", "show_spotlight", [p["name"], i + 1, GameConfig.format_money(int(p["balance"])), p["color"], bio])
+		_eco("voz", "play_sfx", ["applause"])
 		var intro_line := "{hype}Na cadeira número %d... {350}{grito}%s! {300}{normal}%s" % [i + 1, p["name"], bio] if not bio.is_empty() else "{hype}Na cadeira número %d... {350}{grito}%s!" % [i + 1, p["name"]]
 		await _speak_and_wait(intro_line, "hype")
 
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	btn_skip_intro_live.visible = false
 	_sync_all_vip_plaques(-1)
 
@@ -2302,7 +2382,7 @@ func _run_auditorium_opening(tok: int) -> void:
 func _draw_question(diff: String, category_filter: String = "") -> Dictionary:
 	var pool: Array = []
 	for q in questions:
-		if used_q_ids.has(q["id"]):
+		if used_q_ids.has(int(q["id"])):
 			continue
 		if not category_filter.is_empty() and q["category"] != category_filter:
 			continue
@@ -2313,28 +2393,100 @@ func _draw_question(diff: String, category_filter: String = "") -> Dictionary:
 	# Fallback 1: mesma categoria em qualquer dificuldade não usada
 	if pool.is_empty() and not category_filter.is_empty():
 		for q in questions:
-			if not used_q_ids.has(q["id"]) and q["category"] == category_filter:
+			if not used_q_ids.has(int(q["id"])) and q["category"] == category_filter:
 				pool.append(q)
 
 	# Fallback 2: mesma dificuldade em qualquer categoria não usada
 	if pool.is_empty() and not diff.is_empty():
 		for q in questions:
-			if not used_q_ids.has(q["id"]) and q["difficulty"] == diff:
+			if not used_q_ids.has(int(q["id"])) and q["difficulty"] == diff:
 				pool.append(q)
 
 	# Fallback 3: qualquer pergunta não usada
 	if pool.is_empty():
 		for q in questions:
-			if not used_q_ids.has(q["id"]):
+			if not used_q_ids.has(int(q["id"])):
 				pool.append(q)
 
 	if pool.is_empty():
 		used_q_ids.clear()
 		pool = questions
 
-	var picked: Dictionary = pool[randi() % pool.size()]
-	used_q_ids[picked["id"]] = true
+	var picked: Dictionary = _sortear_variado(pool, 1)[0]
+	_marcar_usada(picked["id"])
 	return _with_shuffled_options(picked)
+
+
+## Sorteia primeiro a categoria e depois a pergunta: uma categoria grande não toma conta do programa.
+func _sortear_variado(pool: Array, quantas: int) -> Array:
+	var por_cat := {}
+	for q in pool:
+		if not por_cat.has(q["category"]):
+			por_cat[q["category"]] = []
+		por_cat[q["category"]].append(q)
+	var cats: Array = por_cat.keys()
+	cats.shuffle()
+	# evita a mesma categoria duas vezes seguidas quando há escolha
+	if cats.size() > 1 and cats[0] == _ultima_categoria:
+		cats.append(cats.pop_front())
+	var out: Array = []
+	var k := 0
+	while out.size() < mini(quantas, pool.size()):
+		var grupo: Array = por_cat[cats[k % cats.size()]]
+		k += 1
+		if grupo.is_empty():
+			continue
+		out.append(grupo.pop_at(randi() % grupo.size()))
+	if quantas == 1:
+		_ultima_categoria = str(out[0]["category"])
+	return out
+
+
+var _ultima_categoria := ""
+const USADAS_PATH := "user://perguntas_usadas.json"
+
+
+## O que já saiu fica anotado neste PC, para não repetir de uma partida para a outra.
+func _marcar_usada(id: Variant) -> void:
+	if not (id is int or id is float):
+		return # pergunta escrita na hora
+	used_q_ids[int(id)] = true
+	_usadas_sujo = true
+	_salvar_usadas.call_deferred()
+
+
+var _usadas_sujo := false
+
+
+func _salvar_usadas() -> void:
+	if not _usadas_sujo:
+		return
+	_usadas_sujo = false
+	var f := FileAccess.open(USADAS_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(used_q_ids.keys()))
+
+
+func _carregar_usadas() -> void:
+	used_q_ids.clear()
+	if not FileAccess.file_exists(USADAS_PATH):
+		return
+	var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(USADAS_PATH))
+	if v is Array:
+		for id in v:
+			if id is float:
+				used_q_ids[int(id)] = true
+	# Nível quase esgotado volta inteiro para o sorteio
+	for d in ["Fácil", "Média", "Difícil", "Milhão"]:
+		var ids: Array = []
+		var livres := 0
+		for q in questions:
+			if q["difficulty"] == d:
+				ids.append(int(q["id"]))
+				livres += 0 if used_q_ids.has(int(q["id"])) else 1
+		if livres < mini(40, ids.size() / 3):
+			for id in ids:
+				used_q_ids.erase(id)
 
 
 ## Devolve uma cópia da pergunta com as alternativas embaralhadas e o gabarito corrigido.
@@ -2377,7 +2529,7 @@ func _get_all_categories() -> Array[String]:
 func _draw_question_candidates(diff: String, count: int = 4, category_filter: String = "") -> Array:
 	var pool: Array = []
 	for q in questions:
-		if used_q_ids.has(q["id"]):
+		if used_q_ids.has(int(q["id"])):
 			continue
 		if not category_filter.is_empty() and category_filter != "Todas" and str(q["category"]) != category_filter:
 			continue
@@ -2386,17 +2538,16 @@ func _draw_question_candidates(diff: String, count: int = 4, category_filter: St
 		pool.append(q)
 	if pool.size() < count and not category_filter.is_empty() and category_filter != "Todas":
 		for q in questions:
-			if not used_q_ids.has(q["id"]) and str(q["category"]) == category_filter and not pool.has(q):
+			if not used_q_ids.has(int(q["id"])) and str(q["category"]) == category_filter and not pool.has(q):
 				pool.append(q)
 	if pool.size() < count and not diff.is_empty():
 		for q in questions:
-			if not used_q_ids.has(q["id"]) and str(q["difficulty"]) == diff and not pool.has(q):
+			if not used_q_ids.has(int(q["id"])) and str(q["difficulty"]) == diff and not pool.has(q):
 				pool.append(q)
 	if pool.is_empty():
 		pool = questions.duplicate()
-	pool.shuffle()
 	var out: Array = []
-	for q in pool.slice(0, min(count, pool.size())):
+	for q in _sortear_variado(pool, count):
 		out.append(_with_shuffled_options(q))
 	return out
 
@@ -2404,7 +2555,7 @@ func _draw_question_candidates(diff: String, count: int = 4, category_filter: St
 func _open_host_question_picker_modal(diff_tier: String, target_name: String, prize_label: String, tok: int, custom_mode: bool = false) -> void:
 	if tok != _session_token:
 		return
-	if mp_enabled and _mp_online(host_player_idx):
+	if mp_enabled and _mp_online(host_player_idx) and host_player_idx != _slot_local():
 		_mp_escolha_no_celular(diff_tier, target_name, prize_label)
 		return
 	var host_name := _get_host_name()
@@ -2506,7 +2657,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 			cat_opt.selected = ci
 	cat_opt.item_selected.connect(func(ci: int):
 		_host_picker_cat = all_cats[ci]
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
 	)
 	filter_row.add_child(cat_opt)
@@ -2516,7 +2667,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	_style_button(btn_sp, Color("#78350f") if _host_picker_spoiler else Color("#0f172a"), Color("#1e293b"), Color("#facc15") if _host_picker_spoiler else Color("#475569"), Color.WHITE, 12)
 	btn_sp.pressed.connect(func():
 		_host_picker_spoiler = not _host_picker_spoiler
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
 	)
 	filter_row.add_child(btn_sp)
@@ -2567,8 +2718,8 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 		pick_btn.custom_minimum_size = Vector2(118, 42)
 		_style_button(pick_btn, Color("#059669"), Color("#10b981"), Color("#86efac"), Color.WHITE, 13)
 		pick_btn.pressed.connect(func():
-			used_q_ids[qdict["id"]] = true
-			narrator.play_sfx("select")
+			_marcar_usada(qdict["id"])
+			_eco("voz", "play_sfx", ["select"])
 			_close_modal()
 			host_question_picked.emit(qdict)
 		)
@@ -2583,7 +2734,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	btn_reroll.text = "Sortear Outras 4"
 	_style_button(btn_reroll, Color("#132b4a"), Color("#1e4473"), Color("#38bdf8"), Color("#e0f2fe"), 12)
 	btn_reroll.pressed.connect(func():
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
 	)
 	bot_row.add_child(btn_reroll)
@@ -2592,7 +2743,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	btn_custom.text = "Criar Pergunta Própria"
 	_style_button(btn_custom, Color("#241242"), Color("#3b1d6b"), Color("#c084fc"), Color("#f3e8ff"), 12)
 	btn_custom.pressed.connect(func():
-		narrator.play_sfx("ui_click")
+		_eco("voz", "play_sfx", ["ui_click"])
 		_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, true)
 	)
 	bot_row.add_child(btn_custom)
@@ -2602,7 +2753,7 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 	_style_button(btn_rand, Color("#1e293b"), Color("#334155"), Color("#94a3b8"), Color.WHITE, 12)
 	btn_rand.pressed.connect(func():
 		var rq := _draw_question(diff_tier, "" if _host_picker_cat == "Todas" else _host_picker_cat)
-		narrator.play_sfx("select")
+		_eco("voz", "play_sfx", ["select"])
 		_close_modal()
 		host_question_picked.emit(rq)
 	)
@@ -2614,10 +2765,11 @@ func _open_host_question_picker_modal(diff_tier: String, target_name: String, pr
 func _await_host_picked_question(diff_tier: String, target_name: String, prize_label: String, tok: int) -> Dictionary:
 	phase = "host_pick"
 	game_hud.visible = false
-	cam_director.set_preset("host_close")
-	chars.trigger_host_gesture("pointing_forward", 1.8)
+	_eco("cam", "set_preset", ["host_close"])
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 1.8])
 	_open_host_question_picker_modal(diff_tier, target_name, prize_label, tok, false)
 	var picked: Dictionary = await host_question_picked
+	_marcar_usada(picked.get("id"))
 	mp_host_cands.clear()
 	if mp_enabled and _has_connected_client(host_player_idx):
 		jackbox.send_private_state(str(mp_slots[host_player_idx]["client_id"]), {"kind": "clear"})
@@ -2655,35 +2807,35 @@ func _start_player_turn(p_idx: int, tok: int = -1) -> void:
 	_broadcast_mp_state()
 	game_hud.visible = false
 	_sync_all_vip_plaques(p_idx)
-	stage.set_mood("intro")
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("walk")
-	stage.trigger_audience_cheer(2.8)
-	stage.led_wall.show_title("VEM PRO PALCO, %s!" % p["name"], "CADEIRA QUENTE • SHOW DO BUIU", Color("#21c25e"))
+	_eco("stage", "set_mood", ["intro"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["walk"])
+	_eco("stage", "trigger_audience_cheer", [2.8])
+	_eco("led", "show_title", ["VEM PRO PALCO, %s!" % p["name"], "CADEIRA QUENTE • SHOW DO BUIU", Color("#21c25e")])
 
-	chars.face_host_toward(chair["seat_anchor"])
-	chars.trigger_host_gesture("pointing_forward", 2.4)
-	chars.trigger_all_vip_reaction(p_idx, "clapping", 3.2)
-	cam_director.set_preset("vip_chair", {"seat_pos": chair["seat_anchor"]})
-	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
+	_eco("chars", "face_host_toward", [chair["seat_anchor"]])
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.4])
+	_eco("chars", "trigger_all_vip_reaction", [p_idx, "clapping", 3.2])
+	_eco("cam", "set_preset", ["vip_chair", {"seat_pos": chair["seat_anchor"]}])
+	_eco("stage", "set_follow_spotlight_node", [chars.contestants[p_idx]["container"]])
 
 	var is_mot: bool = GameConfig.is_motorized_avatar(str(p.get("avatar_id", "")))
 	var call_line := HostLines.sortear("motor", HostLines.CHAMADA_MOTOR) % p["name"] if is_mot else HostLines.sortear("chamada", HostLines.CHAMADA) % p["name"]
-	narrator.speak(call_line, _get_host_name().to_upper(), "hype")
+	_eco("voz", "speak", [call_line, _get_host_name().to_upper(), "hype"])
 	_adiantar_pergunta(p_idx, 0)
 
 	await get_tree().create_timer(0.55).timeout
 	if tok != _session_token or phase != "walking_in":
 		return
-	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
-	chars.walk_contestant_to_hot_seat(p_idx)
+	_eco("cam", "set_preset", ["walk_track", {"actor_node": chars.contestants[p_idx]["container"]}])
+	_eco("chars", "walk_contestant_to_hot_seat", [p_idx])
 	await chars.walk_completed
 	if tok != _session_token or phase != "walking_in":
 		return
 
-	stage.clear_follow_spotlight()
-	cam_director.set_preset("duel")
-	chars.trigger_host_gesture("clapping", 1.8)
+	_eco("stage", "clear_follow_spotlight", [])
+	_eco("cam", "set_preset", ["duel"])
+	_eco("chars", "trigger_host_gesture", ["clapping", 1.8])
 	await _present_current_question(tok)
 
 
@@ -2715,10 +2867,10 @@ func _present_current_question(tok: int = -1) -> void:
 	stakes_footer_row.visible = true
 	explanation_banner.visible = false
 	var is_mil := bool(step["is_million"])
-	stage.set_mood("million" if is_mil else ("tension" if GameConfig.degrau_tenso(step) else "studio"))
-	narrator.set_bgm_mood("million" if is_mil else ("tension" if GameConfig.degrau_tenso(step) else "studio"))
+	_eco("stage", "set_mood", ["million" if is_mil else ("tension" if GameConfig.degrau_tenso(step) else "studio")])
+	_eco("voz", "set_bgm_mood", ["million" if is_mil else ("tension" if GameConfig.degrau_tenso(step) else "studio")])
 	_focus_answer_closeup_on(active_idx)
-	stage.led_wall.show_question(
+	_eco("led", "show_question", [
 		p["name"],
 		current_q["category"],
 		step["label"],
@@ -2729,7 +2881,7 @@ func _present_current_question(tok: int = -1) -> void:
 		Color("#facc15") if is_mil else GameConfig.get_difficulty_color(step["difficulty"]),
 		ladder_idx,
 		step["difficulty"]
-	)
+	])
 
 	_render_question_hud()
 	game_hud.visible = true
@@ -2742,11 +2894,11 @@ func _present_current_question(tok: int = -1) -> void:
 	else:
 		lbl_timer.visible = false
 
-	chars.trigger_host_gesture("pointing_forward", 2.0)
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.0])
 	var tenso := GameConfig.degrau_tenso(step)
 	var fala: String = _adiantada["fala"] if _adiantada.get("chave", "") == _chave_pergunta(active_idx, ladder_idx) else _fala_da_pergunta(step, p, current_q)
 	_adiantada = {}
-	narrator.speak(fala, _get_host_name().to_upper(), "tension" if tenso else "hype")
+	_eco("voz", "speak", [fala, _get_host_name().to_upper(), "tension" if tenso else "hype"])
 	_preparar_falas_de_resultado()
 	if ladder_idx + 1 < GameConfig.PRIZE_LADDER.size():
 		_adiantar_pergunta(active_idx, ladder_idx + 1)
@@ -2842,6 +2994,9 @@ func _render_question_hud() -> void:
 
 
 func _on_option_clicked(opt_idx: int) -> void:
+	if convidado.ativo:
+		convidado.responder(opt_idx)
+		return
 	if phase == "heist_question":
 		_on_heist_option_clicked(opt_idx)
 		return
@@ -2852,10 +3007,10 @@ func _on_option_clicked(opt_idx: int) -> void:
 		return
 	phase = "confirm"
 	selected_opt = opt_idx
-	narrator.play_sfx("select")
-	narrator.play_sfx("suspense")
-	narrator.set_bgm_mood("tension")
-	stage.set_mood("tension")
+	_eco("voz", "play_sfx", ["select"])
+	_eco("voz", "play_sfx", ["suspense"])
+	_eco("voz", "set_bgm_mood", ["tension"])
+	_eco("stage", "set_mood", ["tension"])
 	_focus_answer_closeup_on(active_idx)
 	_render_question_hud()
 
@@ -2873,8 +3028,8 @@ func _on_option_clicked(opt_idx: int) -> void:
 		selected_opt = -1
 		phase = "question"
 		var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
-		stage.set_mood("million" if bool(step["is_million"]) else "studio")
-		narrator.set_bgm_mood("million" if bool(step["is_million"]) else "studio")
+		_eco("stage", "set_mood", ["million" if bool(step["is_million"]) else "studio"])
+		_eco("voz", "set_bgm_mood", ["million" if bool(step["is_million"]) else "studio"])
 		_focus_answer_closeup_on(active_idx)
 		_render_question_hud()
 		_broadcast_mp_state()
@@ -2906,29 +3061,31 @@ func _on_option_clicked(opt_idx: int) -> void:
 	row.add_child(no_btn)
 
 	_show_modal_animated()
-	chars.trigger_host_gesture("pointing_forward", 2.2)
-	narrator.speak((_fala_certeza if not _fala_certeza.is_empty() else HostLines.sortear("certeza", HostLines.CERTEZA)) % [letter, choice_text], host_name.to_upper(), "suspense")
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.2])
+	_eco("voz", "speak", [(_fala_certeza if not _fala_certeza.is_empty() else HostLines.sortear("certeza", HostLines.CERTEZA)) % [letter, choice_text], host_name.to_upper(), "suspense"])
 
 
 ## Pausa dramática: câmera fecha no rosto, a luz baixa e o tambor rufa.
 ## Com "apresentador revela", quem apresenta decide a hora de mostrar o resultado.
 func _suspense_before_reveal() -> void:
 	var tok := _session_token
+	var certa := selected_opt == int(current_q["answer"])
+	_gravar_cena("voz", "preparar", [_fala_certa if certa else _fala_errada, "acerto" if certa else "erro"])
 	phase = "reveal"
 	timer_active = false
 	for b in opt_buttons:
 		b.disabled = true
-	stage.set_mood("tension")
-	cam_director.punch_in()
+	_eco("stage", "set_mood", ["tension"])
+	_eco("cam", "punch_in", [])
 	_broadcast_mp_state()
 	if apresentador_revela and (not mp_enabled or _mp_online(host_player_idx)) and not bool(players[host_player_idx]["is_bot"]):
-		narrator.play_sfx("suspense")
-		narrator.speak(_fala_revelar, _get_host_name().to_upper(), "suspense")
+		_eco("voz", "play_sfx", ["suspense"])
+		_eco("voz", "speak", [_fala_revelar, _get_host_name().to_upper(), "suspense"])
 		await _wait_manual_advance("%s, revele a resposta" % _get_host_name())
 		if tok != _session_token:
 			return
-	narrator.stop_speech()
-	narrator.play_sfx("drumroll")
+	_eco("voz", "stop_speech", [])
+	_eco("voz", "play_sfx", ["drumroll"])
 	await get_tree().create_timer(2.55).timeout
 	if tok != _session_token:
 		phase = "title" if phase == "reveal" else phase
@@ -3061,31 +3218,31 @@ func _vinheta_da_rodada(rodada: int, tok: int) -> void:
 	phase = "transition"
 	game_hud.visible = false
 	var milhao := rodada == 4
-	narrator.set_bgm_mood("million" if milhao else "studio")
-	stage.set_mood("million" if milhao else "intro")
-	cam_director.set_preset("tension" if milhao else "wide")
+	_eco("voz", "set_bgm_mood", ["million" if milhao else "studio"])
+	_eco("stage", "set_mood", ["million" if milhao else "intro"])
+	_eco("cam", "set_preset", ["tension" if milhao else "wide"])
 	var faixa: Array = [[0, 4], [5, 9], [10, 14], [15, 15]][rodada - 1]
 	var de: String = GameConfig.format_money(int(GameConfig.PRIZE_LADDER[faixa[0]]["hit"]))
 	var ate: String = GameConfig.format_money(int(GameConfig.PRIZE_LADDER[faixa[1]]["hit"]))
 	if milhao:
-		stage.led_wall.show_title("A PERGUNTA DO MILHÃO", "SEM AJUDA  •  20 SEGUNDOS  •  TUDO OU NADA", UiKit.GOLD)
+		_eco("led", "show_title", ["A PERGUNTA DO MILHÃO", "SEM AJUDA  •  20 SEGUNDOS  •  TUDO OU NADA", UiKit.GOLD])
 	else:
-		stage.led_wall.show_title("%sª RODADA" % rodada, "DE %s ATÉ %s" % [de, ate], UiKit.GOLD if rodada == 3 else Color("#3d7bff"))
-		stage.trigger_audience_cheer(3.0)
-		narrator.play_sfx("applause")
-	narrator.play_sfx("vinheta")
-	chars.trigger_all_vip_reaction(active_idx, "clapping", 3.0)
+		_eco("led", "show_title", ["%sª RODADA" % rodada, "DE %s ATÉ %s" % [de, ate], UiKit.GOLD if rodada == 3 else Color("#3d7bff")])
+		_eco("stage", "trigger_audience_cheer", [3.0])
+		_eco("voz", "play_sfx", ["applause"])
+	_eco("voz", "play_sfx", ["vinheta"])
+	_eco("chars", "trigger_all_vip_reaction", [active_idx, "clapping", 3.0])
 	var f: String = HostLines.RODADAS[rodada - 1]
 	_falar_e_seguir(f % players[active_idx]["name"] if f.contains("%s") else f, "hype")
 	await _wait_manual_advance("Ver a pergunta do milhão" if milhao else "Começar a %dª rodada" % rodada)
 	if tok == _session_token:
-		narrator.stop_speech()
+		_eco("voz", "stop_speech", [])
 
 
 ## Fala e avança sozinho quando termina (Espaço continua adiantando).
 func _falar_e_seguir(texto: String, mood: String) -> void:
 	var tok := _session_token
-	narrator.speak(texto, _get_host_name().to_upper(), mood)
+	_eco("voz", "speak", [texto, _get_host_name().to_upper(), mood])
 	_avancar_quando_calar(tok, 0.8)
 
 
@@ -3130,7 +3287,7 @@ func _resolve_answer(chosen_idx: int) -> void:
 				players[fidx]["balance"] = int(players[fidx]["balance"]) + bonus_each
 				players[fidx]["bonus"] = int(players[fidx]["bonus"]) + bonus_each
 				bonus_names.append(str(players[fidx]["name"]))
-				chars.trigger_contestant_reaction(fidx, "cheering", 3.0)
+				_eco("chars", "trigger_contestant_reaction", [fidx, "cheering", 3.0])
 		if not bonus_names.is_empty():
 			_sync_all_vip_plaques(active_idx)
 
@@ -3149,35 +3306,35 @@ func _resolve_answer(chosen_idx: int) -> void:
 			p["finished"] = true
 			_sync_all_vip_plaques(active_idx)
 			_show_money_toast("+R$ 1.000.000 PARA %s!" % str(p["name"]).to_upper(), Color("#facc15"))
-			stage.set_mood("million")
-			stage.burst_confetti(true)
-			narrator.set_bgm_mood("studio")
-			cam_director.set_preset("celebration")
-			cam_director.add_trauma(0.30)
-			stage.led_wall.show_title("UM MILHÃO DE REAIS!", "%s ZEROU O SHOW DO BUIU!" % p["name"], Color("#facc15"))
-			narrator.play_sfx("million")
-			chars.trigger_host_gesture("cheering", 3.5)
-			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "victory")), 3.8)
-			chars.trigger_all_vip_reaction(active_idx, "victory", 3.5)
-			narrator.play_sfx("ovation")
-			narrator.speak(_fala_do_resultado(_fala_certa, bonus_speech), _get_host_name().to_upper(), "acerto")
+			_eco("stage", "set_mood", ["million"])
+			_eco("stage", "burst_confetti", [true])
+			_eco("voz", "set_bgm_mood", ["studio"])
+			_eco("cam", "set_preset", ["celebration"])
+			_eco("cam", "add_trauma", [0.30])
+			_eco("led", "show_title", ["UM MILHÃO DE REAIS!", "%s ZEROU O SHOW DO BUIU!" % p["name"], Color("#facc15")])
+			_eco("voz", "play_sfx", ["million"])
+			_eco("chars", "trigger_host_gesture", ["cheering", 3.5])
+			_eco("chars", "trigger_contestant_reaction", [active_idx, str(p.get("emote_id", "victory")), 3.8])
+			_eco("chars", "trigger_all_vip_reaction", [active_idx, "victory", 3.5])
+			_eco("voz", "play_sfx", ["ovation"])
+			_eco("voz", "speak", [_fala_do_resultado(_fala_certa, bonus_speech), _get_host_name().to_upper(), "acerto"])
 			await _wait_manual_advance("Voltar para Cadeira VIP com R$ 1.000.000")
 			if tok != _session_token:
 				return
 			await _finish_player_turn(true, tok)
 		else:
 			_show_money_toast("%s garantiu %s!" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#4ade80"))
-			stage.set_mood("correct")
-			stage.burst_confetti(false)
-			narrator.set_bgm_mood("studio")
-			cam_director.set_preset("hotseat_close")
-			stage.led_wall.show_title("CERTA RESPOSTA!", "%s GARANTIU %s" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#21c25e"))
-			narrator.play_sfx("correct")
-			chars.trigger_host_gesture("clapping", 2.5)
-			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "cheering")), 2.5)
-			chars.trigger_all_vip_reaction(active_idx, "clapping", 2.5)
-			narrator.play_sfx("applause")
-			narrator.speak(_fala_do_resultado(_fala_certa, bonus_speech), _get_host_name().to_upper(), "acerto")
+			_eco("stage", "set_mood", ["correct"])
+			_eco("stage", "burst_confetti", [false])
+			_eco("voz", "set_bgm_mood", ["studio"])
+			_eco("cam", "set_preset", ["hotseat_close"])
+			_eco("led", "show_title", ["CERTA RESPOSTA!", "%s GARANTIU %s" % [p["name"], GameConfig.format_money(int(step["hit"]))], Color("#21c25e")])
+			_eco("voz", "play_sfx", ["correct"])
+			_eco("chars", "trigger_host_gesture", ["clapping", 2.5])
+			_eco("chars", "trigger_contestant_reaction", [active_idx, str(p.get("emote_id", "cheering")), 2.5])
+			_eco("chars", "trigger_all_vip_reaction", [active_idx, "clapping", 2.5])
+			_eco("voz", "play_sfx", ["applause"])
+			_eco("voz", "speak", [_fala_do_resultado(_fala_certa, bonus_speech), _get_host_name().to_upper(), "acerto"])
 			if bool(p["is_bot"]):
 				_avancar_quando_calar(tok, 0.6)
 			await _wait_manual_advance("Próxima pergunta (%s)" % GameConfig.PRIZE_LADDER[ladder_idx + 1]["label"])
@@ -3199,25 +3356,25 @@ func _resolve_answer(chosen_idx: int) -> void:
 		_sync_all_vip_plaques(active_idx)
 		if cons > 0:
 			_show_money_toast("Consolação: +%s para %s" % [GameConfig.format_money(cons), p["name"]], Color("#fb923c"))
-		stage.set_mood("wrong")
-		stage.trigger_crowd_gasp(2.6)
-		narrator.set_bgm_mood("off")
-		cam_director.set_preset("hotseat_close")
-		cam_director.add_trauma(0.22)
-		stage.led_wall.show_title(
+		_eco("stage", "set_mood", ["wrong"])
+		_eco("stage", "trigger_crowd_gasp", [2.6])
+		_eco("voz", "set_bgm_mood", ["off"])
+		_eco("cam", "set_preset", ["hotseat_close"])
+		_eco("cam", "add_trauma", [0.22])
+		_eco("led", "show_title", [
 			"TEMPO ESGOTADO!" if chosen_idx == -1 else "QUE PENA! ERROU!",
 			"CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])],
 			Color("#ef4444")
-		)
+		])
 		lbl_explanation_banner.text = "Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
 		explanation_banner.visible = true
-		narrator.play_sfx("wrong")
-		chars.trigger_contestant_reaction(active_idx, "defeated", 3.0)
-		chars.trigger_all_vip_reaction(active_idx, "clapping", 2.2)
-		narrator.play_sfx("gasp")
+		_eco("voz", "play_sfx", ["wrong"])
+		_eco("chars", "trigger_contestant_reaction", [active_idx, "defeated", 3.0])
+		_eco("chars", "trigger_all_vip_reaction", [active_idx, "clapping", 2.2])
+		_eco("voz", "play_sfx", ["gasp"])
 		if chosen_idx == -1:
 			_fala_errada = "{grito}Acabou o tempo! {700}{erro}O relógio não perdoa. {400}A certa era letra %s, {150}%s." % [GameConfig.LETTERS[ans], str(current_q["options"][ans])]
-		narrator.speak(_fala_errada, _get_host_name().to_upper(), "erro")
+		_eco("voz", "speak", [_fala_errada, _get_host_name().to_upper(), "erro"])
 		if bool(p["is_bot"]):
 			_avancar_quando_calar(tok, 0.6)
 		await _wait_manual_advance("Voltar para Cadeira VIP")
@@ -3232,6 +3389,9 @@ func _fala_do_resultado(base: String, extra: String) -> String:
 
 
 func _confirm_stop() -> void:
+	if convidado.ativo:
+		convidado.mandar("use_help", {"help": "parar"})
+		return
 	if phase != "question":
 		return
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
@@ -3285,15 +3445,15 @@ func _execute_stop(amount: int) -> void:
 	_sync_all_vip_plaques(active_idx)
 	_show_money_toast("%s guardou +%s no cofre!" % [p["name"], GameConfig.format_money(amount)], Color("#facc15"))
 	phase = "result"
-	stage.set_mood("intro")
-	narrator.set_bgm_mood("studio")
-	cam_director.set_preset("duel")
-	stage.led_wall.show_title("PAROU NO COFRE!", "%s LEVOU %s!" % [p["name"], GameConfig.format_money(amount)], Color("#f59e0b"))
-	narrator.play_sfx("stop")
-	chars.trigger_host_gesture("clapping", 2.4)
-	chars.trigger_contestant_reaction(active_idx, "cheering", 2.4)
-	chars.trigger_all_vip_reaction(active_idx, "clapping", 2.4)
-	narrator.speak(HostLines.sortear("parou", HostLines.PAROU) % [p["name"], GameConfig.format_money(amount)], _get_host_name().to_upper(), "celebrate")
+	_eco("stage", "set_mood", ["intro"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("cam", "set_preset", ["duel"])
+	_eco("led", "show_title", ["PAROU NO COFRE!", "%s LEVOU %s!" % [p["name"], GameConfig.format_money(amount)], Color("#f59e0b")])
+	_eco("voz", "play_sfx", ["stop"])
+	_eco("chars", "trigger_host_gesture", ["clapping", 2.4])
+	_eco("chars", "trigger_contestant_reaction", [active_idx, "cheering", 2.4])
+	_eco("chars", "trigger_all_vip_reaction", [active_idx, "clapping", 2.4])
+	_eco("voz", "speak", [HostLines.sortear("parou", HostLines.PAROU) % [p["name"], GameConfig.format_money(amount)], _get_host_name().to_upper(), "celebrate"])
 	await _wait_manual_advance("Voltar para Cadeira VIP")
 	if tok != _session_token:
 		return
@@ -3307,13 +3467,13 @@ func _finish_player_turn(happy: bool, tok: int = -1) -> void:
 		return
 	phase = "walking_out"
 	game_hud.visible = false
-	stage.set_mood("studio")
-	narrator.set_bgm_mood("studio")
-	stage.set_follow_spotlight_node(chars.contestants[active_idx]["container"])
-	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[active_idx]["container"]})
-	chars.walk_contestant_back_to_vip(active_idx, happy)
+	_eco("stage", "set_mood", ["studio"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("stage", "set_follow_spotlight_node", [chars.contestants[active_idx]["container"]])
+	_eco("cam", "set_preset", ["walk_track", {"actor_node": chars.contestants[active_idx]["container"]}])
+	_eco("chars", "walk_contestant_back_to_vip", [active_idx, happy])
 	await chars.walk_completed
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	if tok != _session_token or phase != "walking_out":
 		return
 	_sync_all_vip_plaques(-1)
@@ -3324,6 +3484,9 @@ func _finish_player_turn(happy: bool, tok: int = -1) -> void:
 # AJUDAS DO MINIGAME 1: UNIVERSITÁRIOS (6 VIPS + BÔNUS 20%), PLACAS, CARTAS E PULOS
 # =============================================================================
 func _open_universitarios() -> void:
+	if convidado.ativo:
+		convidado.mandar("use_help", {"help": "universitarios"})
+		return
 	var p: Dictionary = players[active_idx]
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
 	if bool(p["used_univ"]) or bool(step["is_million"]) or phase != "question":
@@ -3355,10 +3518,10 @@ func _open_universitarios() -> void:
 		return
 	p["used_univ"] = true
 	_render_question_hud()
-	narrator.play_sfx("suspense")
-	stage.set_mood("tension")
-	cam_director.set_preset("vip_gallery")
-	chars.trigger_all_vip_reaction(active_idx, "two_hand_wave", 2.6)
+	_eco("voz", "play_sfx", ["suspense"])
+	_eco("stage", "set_mood", ["tension"])
+	_eco("cam", "set_preset", ["vip_gallery"])
+	_eco("chars", "trigger_all_vip_reaction", [active_idx, "two_hand_wave", 2.6])
 
 	phase = "universitarios"
 	if mp_enabled:
@@ -3366,7 +3529,7 @@ func _open_universitarios() -> void:
 		mp_univ_prazo = 45.0
 		mp_univ_status_lbl = null
 
-	narrator.speak("{hype}Universitários, acordem! {350}{ironia}%s está pedindo socorro! {400}{hype}Quem ajudar certo leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], _get_host_name().to_upper(), "hype")
+	_eco("voz", "speak", ["{hype}Universitários, acordem! {350}{ironia}%s está pedindo socorro! {400}{hype}Quem ajudar certo leva %s de bônus!" % [p["name"], GameConfig.format_money(bonus_each)], _get_host_name().to_upper(), "hype"])
 
 	_clear_modal()
 	_add_modal_title("UNIVERSITÁRIOS NAS CADEIRAS VIP", Color("#4ade80"), 14)
@@ -3394,7 +3557,22 @@ func _open_universitarios() -> void:
 		nlbl.add_theme_color_override("font_color", fp["color"])
 		row.add_child(nlbl)
 
-		if mp_enabled:
+		if mp_enabled and fidx == _slot_local():
+			for oidx in avail:
+				var vb := Button.new()
+				vb.text = GameConfig.LETTERS[oidx]
+				vb.custom_minimum_size = Vector2(44, 34)
+				_style_button(vb, Color("#1e293b"), Color("#334155"), Color("#475569"), Color.WHITE, 14)
+				var oc := oidx
+				vb.pressed.connect(func():
+					_on_jackbox_action(PC_LOCAL, "univ_vote", {"opt_idx": oc})
+					for irmao in vb.get_parent().get_children():
+						if irmao is Button:
+							irmao.disabled = true
+					vb.text += " votado"
+				)
+				row.add_child(vb)
+		elif mp_enabled:
 			var ml := Label.new()
 			ml.name = "mp_univ_slot_%d" % fidx
 			ml.text = "Votando..."
@@ -3443,16 +3621,16 @@ func _open_universitarios() -> void:
 			led_cards.append({"name": players[fidx]["name"], "color": players[fidx]["color"], "letter": l_str})
 		_close_modal()
 		phase = "question"
-		stage.set_mood("studio")
+		_eco("stage", "set_mood", ["studio"])
 		_focus_answer_closeup_on(active_idx)
-		stage.led_wall.show_universitarios(led_cards, GameConfig.format_money(bonus_each))
+		_eco("led", "show_universitarios", [led_cards, GameConfig.format_money(bonus_each)])
 		_render_question_hud()
 		mp_status_banner = ("Universitários: " + ", ".join(speech_parts)) if not speech_parts.is_empty() else "Nenhum universitário votou"
 		_broadcast_mp_state()
 		if speech_parts.is_empty():
-			narrator.speak("{suspense}Silêncio nas cadeiras... {500}{ironia}ninguém votou, %s. Bela turma a sua!" % p["name"], _get_host_name().to_upper(), "hype")
+			_eco("voz", "speak", ["{suspense}Silêncio nas cadeiras... {500}{ironia}ninguém votou, %s. Bela turma a sua!" % p["name"], _get_host_name().to_upper(), "hype"])
 			return
-		narrator.speak("{hype}%s. {500}{suspense}E aí, %s... {500}{ironia}você confia nessa gente?" % [", {200}".join(speech_parts), p["name"]], _get_host_name().to_upper(), "hype")
+		_eco("voz", "speak", ["{hype}%s. {500}{suspense}E aí, %s... {500}{ironia}você confia nessa gente?" % [", {200}".join(speech_parts), p["name"]], _get_host_name().to_upper(), "hype"])
 
 	mp_univ_reveal_cb = do_reveal
 
@@ -3467,6 +3645,9 @@ func _open_universitarios() -> void:
 
 ## Placas: a plateia levanta a letra em que acredita. Quanto mais difícil, menos gente sabe.
 func _open_placas() -> void:
+	if convidado.ativo:
+		convidado.mandar("use_help", {"help": "placas"})
+		return
 	var p: Dictionary = players[active_idx]
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
 	if bool(p.get("used_placas", false)) or bool(step["is_million"]) or phase != "question":
@@ -3490,17 +3671,17 @@ func _open_placas() -> void:
 		pct[i] = sabem if i == ans else ((1.0 - sabem) * pesos[i] / soma if soma > 0.0 else 0.0)
 	if soma <= 0.0:
 		pct[ans] = 1.0
-	stage.set_mood("intro")
-	cam_director.set_preset("plateia")
-	stage.led_wall.show_title("PLACAS!", "A PLATEIA RESPONDE", UiKit.GOLD)
-	narrator.speak(HostLines.sortear("placas", HostLines.PLACAS), _get_host_name().to_upper(), "hype")
+	_eco("stage", "set_mood", ["intro"])
+	_eco("cam", "set_preset", ["plateia"])
+	_eco("led", "show_title", ["PLACAS!", "A PLATEIA RESPONDE", UiKit.GOLD])
+	_eco("voz", "speak", [HostLines.sortear("placas", HostLines.PLACAS), _get_host_name().to_upper(), "hype"])
 	await get_tree().create_timer(1.6).timeout
 	if tok != _session_token or phase != "placas":
 		return
-	narrator.play_sfx("whoosh")
-	stage.erguer_placas(pct)
+	_eco("voz", "play_sfx", ["whoosh"])
+	_eco("stage", "erguer_placas", [pct])
 	await get_tree().create_timer(3.4).timeout
-	stage.baixar_placas()
+	_eco("stage", "baixar_placas", [])
 	if tok != _session_token or phase != "placas":
 		return
 	# arredonda fechando em 100
@@ -3519,9 +3700,9 @@ func _open_placas() -> void:
 		if n[i] > n[maior]:
 			maior = i
 	phase = "question"
-	stage.set_mood("tension" if GameConfig.degrau_tenso(step) else "studio")
+	_eco("stage", "set_mood", ["tension" if GameConfig.degrau_tenso(step) else "studio"])
 	_focus_answer_closeup_on(active_idx)
-	stage.led_wall.show_title("  ".join(partes), "VOTO DA PLATEIA", UiKit.GOLD)
+	_eco("led", "show_title", ["  ".join(partes), "VOTO DA PLATEIA", UiKit.GOLD])
 	_render_question_hud()
 	lbl_univ_banner.text = "Plateia:   " + "     ".join(partes)
 	univ_banner.visible = true
@@ -3529,10 +3710,13 @@ func _open_placas() -> void:
 	if timer_enabled:
 		timer_active = true
 	_broadcast_mp_state()
-	narrator.speak("{hype}%d por cento da plateia foi de letra %s! {450}{ironia}Mas plateia também erra, viu, %s?" % [n[maior], GameConfig.LETTERS[maior], p["name"]], _get_host_name().to_upper(), "hype")
+	_eco("voz", "speak", ["{hype}%d por cento da plateia foi de letra %s! {450}{ironia}Mas plateia também erra, viu, %s?" % [n[maior], GameConfig.LETTERS[maior], p["name"]], _get_host_name().to_upper(), "hype"])
 
 
 func _open_cartas() -> void:
+	if convidado.ativo:
+		convidado.mandar("use_help", {"help": "cartas"})
+		return
 	var tok := _session_token
 	var p: Dictionary = players[active_idx]
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
@@ -3542,7 +3726,7 @@ func _open_cartas() -> void:
 	p["used_cards"] = true
 	phase = "cartas"
 	_render_question_hud()
-	narrator.play_sfx("suspense")
+	_eco("voz", "play_sfx", ["suspense"])
 
 	var deck := [
 		{"label": "K", "name": "Rei", "elim": 0},
@@ -3552,7 +3736,7 @@ func _open_cartas() -> void:
 	]
 	deck.shuffle()
 
-	narrator.speak("{hype}Hora das cartas, %s! {400}{suspense}Quatro cartas na mesa... {400}escolhe uma." % p["name"], _get_host_name().to_upper(), "hype")
+	_eco("voz", "speak", ["{hype}Hora das cartas, %s! {400}{suspense}Quatro cartas na mesa... {400}escolhe uma." % p["name"], _get_host_name().to_upper(), "hype"])
 
 	_clear_modal()
 	_add_modal_title("AJUDA DAS CARTAS", Color("#facc15"), 14)
@@ -3581,7 +3765,7 @@ func _open_cartas() -> void:
 				return
 			picked_flag[0] = true
 			mp_card_cbs.clear()
-			narrator.play_sfx("card")
+			_eco("voz", "play_sfx", ["card"])
 			cbtn.text = "%s\n%s" % [card_cap["label"], card_cap["name"]]
 			_style_button(cbtn, Color("#fef08a"), Color("#fef08a"), Color("#f59e0b"), Color("#0f172a"), 22)
 
@@ -3597,12 +3781,12 @@ func _open_cartas() -> void:
 
 			if elim_count == 0:
 				res_lbl.text = "Carta Rei! Nenhuma alternativa errada eliminada."
-				stage.led_wall.show_title("CARTA REI!", "0 ALTERNATIVAS ELIMINADAS", Color("#f59e0b"))
-				narrator.speak("{suspense}Tirou... {700}{erro}o Rei. {400}{ironia}Bonito, elegante e não serve pra nada!", _get_host_name().to_upper(), "normal")
+				_eco("led", "show_title", ["CARTA REI!", "0 ALTERNATIVAS ELIMINADAS", Color("#f59e0b")])
+				_eco("voz", "speak", ["{suspense}Tirou... {700}{erro}o Rei. {400}{ironia}Bonito, elegante e não serve pra nada!", _get_host_name().to_upper(), "normal"])
 			else:
 				res_lbl.text = "Carta %s! Eliminadas %d alternativas erradas!" % [card_cap["name"], elim_count]
-				stage.led_wall.show_title("CARTA %s!" % str(card_cap["name"]).to_upper(), "%d ERRADAS ELIMINADAS!" % elim_count, Color("#21c25e"))
-				narrator.speak("{suspense}Tirou... {700}{acerto}a carta %s! {250}São %d alternativas erradas a menos!" % [card_cap["name"], elim_count], _get_host_name().to_upper(), "celebrate")
+				_eco("led", "show_title", ["CARTA %s!" % str(card_cap["name"]).to_upper(), "%d ERRADAS ELIMINADAS!" % elim_count, Color("#21c25e")])
+				_eco("voz", "speak", ["{suspense}Tirou... {700}{acerto}a carta %s! {250}São %d alternativas erradas a menos!" % [card_cap["name"], elim_count], _get_host_name().to_upper(), "celebrate"])
 
 			await get_tree().create_timer(1.8).timeout
 			if tok != _session_token:
@@ -3621,6 +3805,9 @@ func _open_cartas() -> void:
 
 
 func _use_skip() -> void:
+	if convidado.ativo:
+		convidado.mandar("use_help", {"help": "pular"})
+		return
 	var tok := _session_token
 	var p: Dictionary = players[active_idx]
 	var step: Dictionary = GameConfig.PRIZE_LADDER[ladder_idx]
@@ -3636,7 +3823,7 @@ func _use_skip() -> void:
 	btn_cards.disabled = true
 	btn_placas.disabled = true
 	btn_stop.disabled = true
-	narrator.play_sfx("select")
+	_eco("voz", "play_sfx", ["select"])
 	await _speak_and_wait(HostLines.sortear("pulo", HostLines.PULO) % ("Ainda tem %d na manga." % int(p["skips_left"]) if int(p["skips_left"]) > 1 else ("Só tem mais um!" if int(p["skips_left"]) == 1 else "E acabaram os pulos!")), "hype")
 	if tok != _session_token:
 		return
@@ -3675,27 +3862,27 @@ func _run_heist_turn(p_idx: int, tok: int) -> void:
 	phase = "walking_in"
 	game_hud.visible = false
 	_sync_all_vip_plaques(p_idx)
-	stage.set_mood("heist")
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("walk")
-	stage.trigger_audience_cheer(2.4)
-	stage.led_wall.show_title("ROUBO DO COFRE!", "VEZ DE %s ESCOLHER O ALVO!" % p["name"], Color("#f59e0b"))
+	_eco("stage", "set_mood", ["heist"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["walk"])
+	_eco("stage", "trigger_audience_cheer", [2.4])
+	_eco("led", "show_title", ["ROUBO DO COFRE!", "VEZ DE %s ESCOLHER O ALVO!" % p["name"], Color("#f59e0b")])
 
-	chars.face_host_toward(chair["seat_anchor"])
-	chars.trigger_host_gesture("pointing_forward", 2.2)
-	chars.trigger_all_vip_reaction(p_idx, "clapping", 2.8)
-	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
-	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
-	narrator.speak("Vem pro centro, %s! Hora de escolher a categoria e decidir se joga seguro ou rouba o cofre de um amigo!" % p["name"], _get_host_name().to_upper(), "hype")
+	_eco("chars", "face_host_toward", [chair["seat_anchor"]])
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.2])
+	_eco("chars", "trigger_all_vip_reaction", [p_idx, "clapping", 2.8])
+	_eco("stage", "set_follow_spotlight_node", [chars.contestants[p_idx]["container"]])
+	_eco("cam", "set_preset", ["walk_track", {"actor_node": chars.contestants[p_idx]["container"]}])
+	_eco("voz", "speak", ["Vem pro centro, %s! Hora de escolher a categoria e decidir se joga seguro ou rouba o cofre de um amigo!" % p["name"], _get_host_name().to_upper(), "hype"])
 
-	chars.walk_contestant_to_hot_seat(p_idx)
+	_eco("chars", "walk_contestant_to_hot_seat", [p_idx])
 	await chars.walk_completed
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	if tok != _session_token or phase != "walking_in":
 		return
 
 	phase = "heist_setup"
-	cam_director.set_preset("duel")
+	_eco("cam", "set_preset", ["duel"])
 	var cats := _get_random_categories(4)
 
 	if bool(p["is_bot"]):
@@ -3749,7 +3936,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 		var idx_cap := i
 		cb.pressed.connect(func():
 			heist_category = c_cap
-			narrator.play_sfx("select")
+			_eco("voz", "play_sfx", ["select"])
 			for k in range(cat_btns.size()):
 				var sel := (k == idx_cap)
 				_style_button(cat_btns[k], Color("#21c25e") if sel else Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color("#022c22") if sel else Color.WHITE, 14)
@@ -3793,7 +3980,7 @@ func _open_heist_setup_modal(p: Dictionary, cats: Array[String], tok: int) -> vo
 		var b_cap := b_idx
 		tgt_btns[b_idx].pressed.connect(func():
 			heist_target_idx = tgt_ids[b_cap]
-			narrator.play_sfx("select")
+			_eco("voz", "play_sfx", ["select"])
 			for k in range(tgt_btns.size()):
 				var sel := (k == b_cap)
 				var is_safe := (tgt_ids[k] == -1)
@@ -3833,15 +4020,15 @@ func _present_heist_question(tok: int) -> void:
 	var target_name := ""
 	if heist_target_idx >= 0:
 		target_name = str(players[heist_target_idx]["name"])
-		stage.set_mood("heist")
-		narrator.set_bgm_mood("tension")
-		cam_director.set_preset("vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]})
-		chars.trigger_contestant_reaction(heist_target_idx, "defeated", 1.8)
-		narrator.play_sfx("suspense")
+		_eco("stage", "set_mood", ["heist"])
+		_eco("voz", "set_bgm_mood", ["tension"])
+		_eco("cam", "set_preset", ["vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]}])
+		_eco("chars", "trigger_contestant_reaction", [heist_target_idx, "defeated", 1.8])
+		_eco("voz", "play_sfx", ["suspense"])
 	else:
-		stage.set_mood("studio")
-		narrator.set_bgm_mood("studio")
-		cam_director.set_preset("duel")
+		_eco("stage", "set_mood", ["studio"])
+		_eco("voz", "set_bgm_mood", ["studio"])
+		_eco("cam", "set_preset", ["duel"])
 
 	stage.led_wall.show_heist_duel(p["name"], target_name, heist_category, current_q["question"], Color("#f59e0b"))
 
@@ -3870,9 +4057,9 @@ func _present_heist_question(tok: int) -> void:
 		lbl_timer.visible = false
 
 	if heist_target_idx >= 0:
-		narrator.speak("Atenção, %s! %s colocou o seu cofre na mira na categoria %s! Se acertar, rouba R$ 50.000! A pergunta é: %s" % [target_name, p["name"], heist_category, current_q["question"]], _get_host_name().to_upper(), "tension")
+		_eco("voz", "speak", ["Atenção, %s! %s colocou o seu cofre na mira na categoria %s! Se acertar, rouba R$ 50.000! A pergunta é: %s" % [target_name, p["name"], heist_category, current_q["question"]], _get_host_name().to_upper(), "tension"])
 	else:
-		narrator.speak("%s jogou seguro na categoria %s valendo R$ 60.000! %s" % [p["name"], heist_category, current_q["question"]], _get_host_name().to_upper(), "normal")
+		_eco("voz", "speak", ["%s jogou seguro na categoria %s valendo R$ 60.000! %s" % [p["name"], heist_category, current_q["question"]], _get_host_name().to_upper(), "normal"])
 
 	if bool(p["is_bot"]):
 		await get_tree().create_timer(2.0).timeout
@@ -3885,7 +4072,7 @@ func _present_heist_question(tok: int) -> void:
 func _on_heist_option_clicked(opt_idx: int) -> void:
 	if phase != "heist_question":
 		return
-	narrator.play_sfx("select")
+	_eco("voz", "play_sfx", ["select"])
 	_resolve_heist_answer(opt_idx)
 
 
@@ -3918,53 +4105,53 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 			p["balance"] = int(p["balance"]) + gain
 			_sync_all_vip_plaques(active_idx)
 			_show_money_toast("%s ROUBOU +%s DE %s!" % [str(p["name"]).to_upper(), GameConfig.format_money(gain), str(victim["name"]).to_upper()], Color("#f59e0b"))
-			stage.set_mood("correct")
-			stage.burst_confetti(true)
-			narrator.play_sfx("heist_steal")
-			cam_director.set_preset("duel")
-			cam_director.add_trauma(0.28)
-			chars.trigger_contestant_reaction(active_idx, str(p.get("emote_id", "victory")), 3.0)
-			chars.trigger_contestant_reaction(heist_target_idx, "defeated", 3.2)
-			stage.led_wall.show_title("COFRE ROUBADO!", "%s LEVOU %s DE %s!" % [p["name"], GameConfig.format_money(gain), victim["name"]], Color("#f59e0b"))
+			_eco("stage", "set_mood", ["correct"])
+			_eco("stage", "burst_confetti", [true])
+			_eco("voz", "play_sfx", ["heist_steal"])
+			_eco("cam", "set_preset", ["duel"])
+			_eco("cam", "add_trauma", [0.28])
+			_eco("chars", "trigger_contestant_reaction", [active_idx, str(p.get("emote_id", "victory")), 3.0])
+			_eco("chars", "trigger_contestant_reaction", [heist_target_idx, "defeated", 3.2])
+			_eco("led", "show_title", ["COFRE ROUBADO!", "%s LEVOU %s DE %s!" % [p["name"], GameConfig.format_money(gain), victim["name"]], Color("#f59e0b")])
 			lbl_explanation_banner.text = "ASSALTO CONCLUÍDO! %s ganhou +%s (roubou %s de %s)! %s" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"], exp_txt]
 			explanation_banner.visible = true
-			narrator.speak("Assalto perfeito! %s acertou e levou %s, tirando %s direto do cofre de %s!" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"]], _get_host_name().to_upper(), "celebrate")
+			_eco("voz", "speak", ["Assalto perfeito! %s acertou e levou %s, tirando %s direto do cofre de %s!" % [p["name"], GameConfig.format_money(gain), GameConfig.format_money(stolen), victim["name"]], _get_host_name().to_upper(), "celebrate"])
 		else:
 			victim["balance"] = int(victim["balance"]) + 25000
 			_sync_all_vip_plaques(heist_target_idx)
 			_show_money_toast("%s DEFENDEU O COFRE E GANHOU +R$ 25.000!" % str(victim["name"]).to_upper(), Color("#38bdf8"))
-			stage.set_mood("wrong")
-			narrator.play_sfx("wrong")
-			cam_director.set_preset("vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]})
-			cam_director.add_trauma(0.18)
-			chars.trigger_contestant_reaction(active_idx, "defeated", 2.8)
-			chars.trigger_contestant_reaction(heist_target_idx, str(victim.get("emote_id", "cheering")), 3.0)
-			stage.led_wall.show_title("ASSALTO FRACASSOU!", "%s DEFENDEU E GANHOU +R$ 25.000!" % victim["name"], Color("#ef4444"))
+			_eco("stage", "set_mood", ["wrong"])
+			_eco("voz", "play_sfx", ["wrong"])
+			_eco("cam", "set_preset", ["vip_chair", {"seat_pos": stage.vip_chairs[heist_target_idx]["seat_anchor"]}])
+			_eco("cam", "add_trauma", [0.18])
+			_eco("chars", "trigger_contestant_reaction", [active_idx, "defeated", 2.8])
+			_eco("chars", "trigger_contestant_reaction", [heist_target_idx, str(victim.get("emote_id", "cheering")), 3.0])
+			_eco("led", "show_title", ["ASSALTO FRACASSOU!", "%s DEFENDEU E GANHOU +R$ 25.000!" % victim["name"], Color("#ef4444")])
 			lbl_explanation_banner.text = "FALHOU O ROUBO! Certa: %s) %s. %s ganhou +R$ 25.000 de defesa!" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), victim["name"]]
 			explanation_banner.visible = true
-			narrator.speak("O feitiço virou contra o feiticeiro! %s errou o roubo e %s ganhou R$ 25.000 por defender o cofre! A resposta certa era %s." % [p["name"], victim["name"], str(current_q["options"][ans])], _get_host_name().to_upper(), "hype")
+			_eco("voz", "speak", ["O feitiço virou contra o feiticeiro! %s errou o roubo e %s ganhou R$ 25.000 por defender o cofre! A resposta certa era %s." % [p["name"], victim["name"], str(current_q["options"][ans])], _get_host_name().to_upper(), "hype"])
 	else:
 		if is_correct:
 			p["correct_count"] = int(p["correct_count"]) + 1
 			p["balance"] = int(p["balance"]) + 60000
 			_sync_all_vip_plaques(active_idx)
 			_show_money_toast("+R$ 60.000 PARA %s!" % str(p["name"]).to_upper(), Color("#4ade80"))
-			stage.set_mood("correct")
-			stage.burst_confetti(false)
-			narrator.play_sfx("correct")
-			chars.trigger_contestant_reaction(active_idx, "cheering", 2.6)
-			stage.led_wall.show_title("NA CONTA!", "%s GARANTIU +R$ 60.000!" % p["name"], Color("#22c55e"))
+			_eco("stage", "set_mood", ["correct"])
+			_eco("stage", "burst_confetti", [false])
+			_eco("voz", "play_sfx", ["correct"])
+			_eco("chars", "trigger_contestant_reaction", [active_idx, "cheering", 2.6])
+			_eco("led", "show_title", ["NA CONTA!", "%s GARANTIU +R$ 60.000!" % p["name"], Color("#22c55e")])
 			lbl_explanation_banner.text = "CERTA RESPOSTA! +R$ 60.000 no cofre de %s! %s" % [p["name"], exp_txt]
 			explanation_banner.visible = true
-			narrator.speak("Jogada segura e certeira! %s acertou e colocou R$ 60.000 limpos no cofre!" % p["name"], _get_host_name().to_upper(), "celebrate")
+			_eco("voz", "speak", ["Jogada segura e certeira! %s acertou e colocou R$ 60.000 limpos no cofre!" % p["name"], _get_host_name().to_upper(), "celebrate"])
 		else:
-			stage.set_mood("wrong")
-			narrator.play_sfx("wrong")
-			chars.trigger_contestant_reaction(active_idx, "defeated", 2.6)
-			stage.led_wall.show_title("PASSOU PERTO!", "CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])], Color("#ef4444"))
+			_eco("stage", "set_mood", ["wrong"])
+			_eco("voz", "play_sfx", ["wrong"])
+			_eco("chars", "trigger_contestant_reaction", [active_idx, "defeated", 2.6])
+			_eco("led", "show_title", ["PASSOU PERTO!", "CERTA: %s — %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans])], Color("#ef4444")])
 			lbl_explanation_banner.text = "Resposta certa: %s) %s. %s" % [GameConfig.LETTERS[ans], str(current_q["options"][ans]), exp_txt]
 			explanation_banner.visible = true
-			narrator.speak("Não foi dessa vez, %s! A resposta certa era %s." % [p["name"], str(current_q["options"][ans])], _get_host_name().to_upper(), "normal")
+			_eco("voz", "speak", ["Não foi dessa vez, %s! A resposta certa era %s." % [p["name"], str(current_q["options"][ans])], _get_host_name().to_upper(), "normal"])
 
 	await _wait_manual_advance("Próximo participante do Roubo do Cofre")
 	if tok != _session_token:
@@ -3972,11 +4159,11 @@ func _resolve_heist_answer(chosen_idx: int) -> void:
 
 	phase = "walking_out"
 	game_hud.visible = false
-	stage.set_follow_spotlight_node(chars.contestants[active_idx]["container"])
-	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[active_idx]["container"]})
-	chars.walk_contestant_back_to_vip(active_idx, happy_walk)
+	_eco("stage", "set_follow_spotlight_node", [chars.contestants[active_idx]["container"]])
+	_eco("cam", "set_preset", ["walk_track", {"actor_node": chars.contestants[active_idx]["container"]}])
+	_eco("chars", "walk_contestant_back_to_vip", [active_idx, happy_walk])
 	await chars.walk_completed
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	if tok != _session_token:
 		return
 	await _run_heist_turn(heist_turn_idx + 1, tok)
@@ -4021,27 +4208,27 @@ func _run_x1_turn(p_idx: int, tok: int) -> void:
 	_broadcast_mp_state()
 	game_hud.visible = false
 	_sync_all_vip_plaques(p_idx)
-	stage.set_mood("duel_x1")
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("walk")
-	stage.trigger_audience_cheer(2.4)
-	stage.led_wall.show_title("DUELO X1 MATA-MATA!", "DESAFIANTE: %s • ESCOLHA SEU ADVERSÁRIO!" % p["name"], Color("#ef4444"))
+	_eco("stage", "set_mood", ["duel_x1"])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["walk"])
+	_eco("stage", "trigger_audience_cheer", [2.4])
+	_eco("led", "show_title", ["DUELO X1 MATA-MATA!", "DESAFIANTE: %s • ESCOLHA SEU ADVERSÁRIO!" % p["name"], Color("#ef4444")])
 
-	chars.face_host_toward(chair["seat_anchor"])
-	chars.trigger_host_gesture("pointing_forward", 2.2)
-	chars.trigger_all_vip_reaction(p_idx, "clapping", 2.8)
-	stage.set_follow_spotlight_node(chars.contestants[p_idx]["container"])
-	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[p_idx]["container"]})
-	narrator.speak("{grito}Vem pro centro da arena, %s! {300}{hype}São %d perguntas no X1. {300}{ironia}Escolhe bem quem você vai irritar hoje!" % [p["name"], x1_questions_per_player], _get_host_name().to_upper(), "hype")
+	_eco("chars", "face_host_toward", [chair["seat_anchor"]])
+	_eco("chars", "trigger_host_gesture", ["pointing_forward", 2.2])
+	_eco("chars", "trigger_all_vip_reaction", [p_idx, "clapping", 2.8])
+	_eco("stage", "set_follow_spotlight_node", [chars.contestants[p_idx]["container"]])
+	_eco("cam", "set_preset", ["walk_track", {"actor_node": chars.contestants[p_idx]["container"]}])
+	_eco("voz", "speak", ["{grito}Vem pro centro da arena, %s! {300}{hype}São %d perguntas no X1. {300}{ironia}Escolhe bem quem você vai irritar hoje!" % [p["name"], x1_questions_per_player], _get_host_name().to_upper(), "hype"])
 
-	chars.walk_contestant_to_hot_seat(p_idx)
+	_eco("chars", "walk_contestant_to_hot_seat", [p_idx])
 	await chars.walk_completed
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	if tok != _session_token or phase != "walking_in":
 		return
 
 	phase = "x1_setup"
-	cam_director.set_preset("duel")
+	_eco("cam", "set_preset", ["duel"])
 
 	if bool(p["is_bot"]):
 		await get_tree().create_timer(1.0).timeout
@@ -4109,7 +4296,7 @@ func _open_x1_setup_modal(p: Dictionary, tok: int) -> void:
 		var b_cap := b_idx
 		opp_btns[b_idx].pressed.connect(func():
 			x1_opponent_idx = opp_ids[b_cap]
-			narrator.play_sfx("select")
+			_eco("voz", "play_sfx", ["select"])
 			for k in range(opp_btns.size()):
 				var sel := (k == b_cap)
 				var col: Color = players[opp_ids[k]]["color"]
@@ -4169,10 +4356,10 @@ func _begin_x1_match(tok: int) -> void:
 
 	var p1: Dictionary = players[x1_challenger_idx]
 	var p2: Dictionary = players[x1_opponent_idx]
-	narrator.play_sfx("suspense")
-	stage.set_mood("duel_x1")
-	stage.led_wall.show_title("%s  VS  %s" % [p1["name"], p2["name"]], "DUELO X1 • %d PERGUNTAS PRA CADA • QUEM PERDER ZERA!" % x1_questions_per_player, Color("#ef4444"))
-	chars.trigger_contestant_reaction(x1_opponent_idx, "two_hand_wave", 2.2)
+	_eco("voz", "play_sfx", ["suspense"])
+	_eco("stage", "set_mood", ["duel_x1"])
+	_eco("led", "show_title", ["%s  VS  %s" % [p1["name"], p2["name"]], "DUELO X1 • %d PERGUNTAS PRA CADA • QUEM PERDER ZERA!" % x1_questions_per_player, Color("#ef4444")])
+	_eco("chars", "trigger_contestant_reaction", [x1_opponent_idx, "two_hand_wave", 2.2])
 	await _speak_and_wait("{grito}Duelo confirmado! {300}{hype}%s contra %s! {300}São %d perguntas para cada um! {300}{suspense}Quem perder... {500}zera o cofre!" % [p1["name"], p2["name"], x1_questions_per_player], "hype")
 	if tok != _session_token:
 		return
@@ -4223,22 +4410,49 @@ func _present_x1_question(tok: int) -> void:
 	explanation_banner.visible = false
 
 	_sync_all_vip_plaques(cur_player_idx)
-	stage.set_mood("million" if x1_sudden_death else "duel_x1")
-	narrator.set_bgm_mood("million" if x1_sudden_death else "tension")
+	_eco("stage", "set_mood", ["million" if x1_sudden_death else "duel_x1"])
+	_eco("voz", "set_bgm_mood", ["million" if x1_sudden_death else "tension"])
 	if x1_active_slot == 0:
-		stage.clear_follow_spotlight()
+		_eco("stage", "clear_follow_spotlight", [])
 	else:
 		var opp_chair: Dictionary = stage.vip_chairs[x1_opponent_idx]
-		stage.set_follow_spotlight_point(opp_chair["seat_anchor"] + Vector3(0.0, 0.85, 0.0))
+		_eco("stage", "set_follow_spotlight_point", [opp_chair["seat_anchor"] + Vector3(0.0, 0.85, 0.0)])
 	_focus_answer_closeup_on(cur_player_idx)
 
-	stage.led_wall.show_x1_duel(
+	_eco("led", "show_x1_duel", [
 		p1["name"], x1_scores[0], p1["color"],
 		p2["name"], x1_scores[1], p2["color"],
 		x1_active_slot, q_num, x1_questions_per_player,
 		current_q["question"], x1_sudden_death
-	)
+	])
 
+	_render_x1_hud()
+	game_hud.visible = true
+	if timer_enabled:
+		timer_left = 30.0
+		timer_active = true
+		lbl_timer.visible = true
+		lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
+	else:
+		lbl_timer.visible = false
+
+	_eco("voz", "speak", [_fala_do_x1(current_q), _get_host_name().to_upper(), "tension" if x1_sudden_death else "normal"])
+	_preparar_x1()
+
+	if bool(cur_p["is_bot"]):
+		await get_tree().create_timer(1.4).timeout
+		if tok == _session_token and phase == "x1_question":
+			var ans: int = int(current_q["answer"])
+			var acc := 0.78 if diff_tier == "Fácil" else (0.65 if diff_tier == "Média" else (0.52 if diff_tier == "Difícil" else 0.42))
+			var pick: int = ans if randf() < acc else randi() % 4
+			_resolve_x1_answer(pick)
+
+
+func _render_x1_hud() -> void:
+	var p1: Dictionary = players[x1_challenger_idx]
+	var p2: Dictionary = players[x1_opponent_idx]
+	var q_num: int = maxi(1, int(x1_answered[x1_active_slot]) + (0 if phase == "result" else 1))
+	var diff_tier := _get_x1_difficulty_for_q(q_num, x1_sudden_death)
 	var role_tag := "Desafiante" if x1_active_slot == 0 else "Adversário"
 	var sd_txt := "MORTE SÚBITA" if x1_sudden_death else ("Pergunta %d/%d" % [q_num, x1_questions_per_player])
 	lbl_active_player.text = "%s  •  %s %d x %d %s" % [
@@ -4258,31 +4472,11 @@ func _present_x1_question(tok: int) -> void:
 			opt_num_labels[i].add_theme_color_override("font_color", UiKit.GOLD)
 		_style_tv_option_button(b, Color("#2563eb"), Color("#3b82f6"), Color("#93c5fd"), Color.WHITE)
 
-	game_hud.visible = true
-	if timer_enabled:
-		timer_left = 30.0
-		timer_active = true
-		lbl_timer.visible = true
-		lbl_timer.add_theme_color_override("font_color", Color("#38bdf8"))
-	else:
-		lbl_timer.visible = false
-
-	narrator.speak(_fala_do_x1(current_q), _get_host_name().to_upper(), "tension" if x1_sudden_death else "normal")
-	_preparar_x1()
-
-	if bool(cur_p["is_bot"]):
-		await get_tree().create_timer(1.4).timeout
-		if tok == _session_token and phase == "x1_question":
-			var ans: int = int(current_q["answer"])
-			var acc := 0.78 if diff_tier == "Fácil" else (0.65 if diff_tier == "Média" else (0.52 if diff_tier == "Difícil" else 0.42))
-			var pick: int = ans if randf() < acc else randi() % 4
-			_resolve_x1_answer(pick)
-
 
 func _on_x1_option_clicked(opt_idx: int) -> void:
 	if phase != "x1_question":
 		return
-	narrator.play_sfx("select")
+	_eco("voz", "play_sfx", ["select"])
 	_resolve_x1_answer(opt_idx)
 
 
@@ -4318,23 +4512,23 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 			_style_tv_option_button(b, Color("#991b1b"), Color("#991b1b"), Color("#f87171"), Color.WHITE)
 
 	if is_correct:
-		narrator.play_sfx("correct")
-		stage.set_mood("correct")
-		stage.trigger_crowd_cheer(2.0)
-		chars.trigger_contestant_reaction(cur_player_idx, "cheering", 2.0)
+		_eco("voz", "play_sfx", ["correct"])
+		_eco("stage", "set_mood", ["correct"])
+		_eco("stage", "trigger_crowd_cheer", [2.0])
+		_eco("chars", "trigger_contestant_reaction", [cur_player_idx, "cheering", 2.0])
 		lbl_explanation_banner.text = "PONTO PARA %s! Placar X1: %s %d x %d %s  •  %s" % [
 			str(cur_p["name"]).to_upper(), p1["name"], x1_scores[0], x1_scores[1], p2["name"], exp_txt
 		]
-		narrator.speak(fala_res, _get_host_name().to_upper(), "celebrate" if is_correct else "normal")
+		_eco("voz", "speak", [fala_res, _get_host_name().to_upper(), "celebrate" if is_correct else "normal"])
 	else:
-		narrator.play_sfx("wrong")
-		stage.set_mood("wrong")
-		stage.trigger_crowd_gasp(2.0)
-		chars.trigger_contestant_reaction(cur_player_idx, "defeated", 2.0)
+		_eco("voz", "play_sfx", ["wrong"])
+		_eco("stage", "set_mood", ["wrong"])
+		_eco("stage", "trigger_crowd_gasp", [2.0])
+		_eco("chars", "trigger_contestant_reaction", [cur_player_idx, "defeated", 2.0])
 		lbl_explanation_banner.text = "ERROU! Certa: %s) %s. Placar X1: %s %d x %d %s" % [
 			GameConfig.LETTERS[ans], str(current_q["options"][ans]), p1["name"], x1_scores[0], x1_scores[1], p2["name"]
 		]
-		narrator.speak(fala_res, _get_host_name().to_upper(), "celebrate" if is_correct else "normal")
+		_eco("voz", "speak", [fala_res, _get_host_name().to_upper(), "celebrate" if is_correct else "normal"])
 	explanation_banner.visible = true
 
 	# Verifica se ambos completaram a rodada atual (slot 1 acabou de responder)
@@ -4356,7 +4550,7 @@ func _resolve_x1_answer(chosen_idx: int) -> void:
 	else:
 		if enter_sd:
 			x1_sudden_death = true
-			narrator.play_sfx("suspense")
+			_eco("voz", "play_sfx", ["suspense"])
 			_show_money_toast("EMPATE! MORTE SÚBITA NO X1!", Color("#facc15"))
 		x1_active_slot = 1 - x1_active_slot
 		await _present_x1_question(tok)
@@ -4367,7 +4561,7 @@ func _finish_x1_duel(tok: int) -> void:
 		return
 	phase = "result"
 	game_hud.visible = false
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 
 	var challenger_won: bool = (int(x1_scores[0]) > int(x1_scores[1]))
 	var winner_idx: int = x1_challenger_idx if challenger_won else x1_opponent_idx
@@ -4382,20 +4576,20 @@ func _finish_x1_duel(tok: int) -> void:
 	winner["x1_wins"] = int(winner["x1_wins"]) + 1
 
 	_sync_all_vip_plaques(winner_idx)
-	stage.set_mood("million")
-	stage.burst_confetti(true)
-	narrator.set_bgm_mood("studio")
-	narrator.play_sfx("heist_steal")
-	cam_director.set_preset("celebration")
-	cam_director.add_trauma(0.36)
-	chars.trigger_contestant_reaction(winner_idx, str(winner.get("emote_id", "victory")), 3.6)
-	chars.trigger_contestant_reaction(loser_idx, "defeated", 3.6)
-	chars.trigger_host_gesture("cheering", 3.2)
+	_eco("stage", "set_mood", ["million"])
+	_eco("stage", "burst_confetti", [true])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("voz", "play_sfx", ["heist_steal"])
+	_eco("cam", "set_preset", ["celebration"])
+	_eco("cam", "add_trauma", [0.36])
+	_eco("chars", "trigger_contestant_reaction", [winner_idx, str(winner.get("emote_id", "victory")), 3.6])
+	_eco("chars", "trigger_contestant_reaction", [loser_idx, "defeated", 3.6])
+	_eco("chars", "trigger_host_gesture", ["cheering", 3.2])
 
 	var p1: Dictionary = players[x1_challenger_idx]
 	var p2: Dictionary = players[x1_opponent_idx]
 	var score_line := "%s %d x %d %s" % [p1["name"], x1_scores[0], x1_scores[1], p2["name"]]
-	stage.led_wall.show_title("%s VENCEU O X1!" % winner["name"], "%s • %s PERDEU TUDO (%s)!" % [score_line, loser["name"], GameConfig.format_money(lost_points)], Color("#facc15"))
+	_eco("led", "show_title", ["%s VENCEU O X1!" % winner["name"], "%s • %s PERDEU TUDO (%s)!" % [score_line, loser["name"], GameConfig.format_money(lost_points)], Color("#facc15")])
 	_show_money_toast("%s VENCEU (+%s)! %s ZEROU O COFRE!" % [str(winner["name"]).to_upper(), GameConfig.format_money(reward), str(loser["name"]).to_upper()], Color("#ef4444"))
 
 	_clear_modal()
@@ -4412,10 +4606,10 @@ func _finish_x1_duel(tok: int) -> void:
 	modal_box.add_child(cont_btn)
 	_show_modal_animated()
 
-	narrator.speak("Fim de papo no Duelo X1! %s venceu %s por %d a %d! Com a derrota, %s perdeu os pontos e zerou o cofre, enquanto %s faturou %s!" % [
+	_eco("voz", "speak", ["Fim de papo no Duelo X1! %s venceu %s por %d a %d! Com a derrota, %s perdeu os pontos e zerou o cofre, enquanto %s faturou %s!" % [
 		winner["name"], loser["name"], max(x1_scores[0], x1_scores[1]), min(x1_scores[0], x1_scores[1]),
 		loser["name"], winner["name"], GameConfig.format_money(reward)
-	], _get_host_name().to_upper(), "celebrate")
+	], _get_host_name().to_upper(), "celebrate"])
 
 	await _wait_manual_advance("Continuar")
 	_close_modal()
@@ -4423,11 +4617,11 @@ func _finish_x1_duel(tok: int) -> void:
 		return
 
 	phase = "walking_out"
-	stage.set_follow_spotlight_node(chars.contestants[x1_challenger_idx]["container"])
-	cam_director.set_preset("walk_track", {"actor_node": chars.contestants[x1_challenger_idx]["container"]})
-	chars.walk_contestant_back_to_vip(x1_challenger_idx, challenger_won)
+	_eco("stage", "set_follow_spotlight_node", [chars.contestants[x1_challenger_idx]["container"]])
+	_eco("cam", "set_preset", ["walk_track", {"actor_node": chars.contestants[x1_challenger_idx]["container"]}])
+	_eco("chars", "walk_contestant_back_to_vip", [x1_challenger_idx, challenger_won])
 	await chars.walk_completed
-	stage.clear_follow_spotlight()
+	_eco("stage", "clear_follow_spotlight", [])
 	if tok != _session_token:
 		return
 	await _run_x1_turn(x1_turn_idx + 1, tok)
@@ -4439,7 +4633,7 @@ func _finish_x1_duel(tok: int) -> void:
 func _start_finale_minigame(tok: int) -> void:
 	if tok != _session_token:
 		return
-	chars.reset_all_to_vip()
+	_eco("chars", "reset_all_to_vip", [])
 	finale_round = 1
 	await _run_finale_round(1, tok)
 
@@ -4460,16 +4654,16 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 
 	phase = "finale_wager"
 	game_hud.visible = false
-	stage.set_mood("million" if round_num == 3 else "finale")
-	narrator.set_bgm_mood("million" if round_num == 3 else "tension")
-	cam_director.set_preset("vip_gallery")
+	_eco("stage", "set_mood", ["million" if round_num == 3 else "finale"])
+	_eco("voz", "set_bgm_mood", ["million" if round_num == 3 else "tension"])
+	_eco("cam", "set_preset", ["vip_gallery"])
 
 	var cat_name := str(current_q["category"])
-	stage.led_wall.show_title(
+	_eco("led", "show_title", [
 		"RODADA %d/3 • %s" % [round_num, cat_name.to_upper()],
 		"RODADA FINAL VALENDO DOBRO (2x)!" if mult == 2 else ("TEMA REVELADO • NÍVEL %s • FAÇAM SUAS APOSTAS!" % diff_tier.to_upper()),
 		Color("#facc15") if mult == 2 else Color("#ec4899")
-	)
+	])
 
 	var pct_choices := [0.25, 0.50, 0.75, 1.0]
 	var pct_labels := ["25%", "50%", "75%", "ALL-IN"]
@@ -4518,7 +4712,7 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 				var amt_cap := amt
 				wb.pressed.connect(func():
 					finale_wagers[i_cap] = amt_cap
-					narrator.play_sfx("select")
+					_eco("voz", "play_sfx", ["select"])
 					for k in range(wbtns.size()):
 						var sel := (k == pi_cap)
 						_style_button(wbtns[k], Color("#ec4899") if sel else Color("#1e293b"), Color("#334155"), Color("#facc15") if k == 3 else Color("#475569"), Color.WHITE, 11)
@@ -4530,7 +4724,7 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 	lock_btn.custom_minimum_size = Vector2(0, 46)
 	_style_button(lock_btn, Color("#eab308"), Color("#facc15"), Color("#fef08a"), Color("#0f172a"), 15)
 	lock_btn.pressed.connect(func():
-		narrator.play_sfx("wager_lock")
+		_eco("voz", "play_sfx", ["wager_lock"])
 		_close_modal()
 		_open_finale_answer_modal(round_num, mult, tok)
 	)
@@ -4540,14 +4734,14 @@ func _run_finale_round(round_num: int, tok: int) -> void:
 	var wager_line := "Rodada %d do Tudo ou Nada! O tema é %s, nível %s! %s Façam suas apostas na mesa!" % [
 		round_num, cat_name, diff_tier, "Atenção: esta última rodada vale o dobro!" if mult == 2 else ""
 	]
-	narrator.speak(wager_line, _get_host_name().to_upper(), "hype")
+	_eco("voz", "speak", [wager_line, _get_host_name().to_upper(), "hype"])
 
 
 func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 	if tok != _session_token:
 		return
 	phase = "finale_answer"
-	cam_director.set_preset("led_close")
+	_eco("cam", "set_preset", ["led_close"])
 
 	var w_info: Array = []
 	for i in range(players.size()):
@@ -4637,7 +4831,7 @@ func _open_finale_answer_modal(round_num: int, mult: int, tok: int) -> void:
 	var read_opts: Array[String] = [str(current_q["question"])]
 	for o_i in range(4):
 		read_opts.append("Letra %s, %s." % [GameConfig.LETTERS[o_i], str(opts[o_i])])
-	narrator.speak("Apostas travadas! Lá vai a pergunta: " + " ".join(read_opts), _get_host_name().to_upper(), "tension")
+	_eco("voz", "speak", ["Apostas travadas! Lá vai a pergunta: " + " ".join(read_opts), _get_host_name().to_upper(), "tension"])
 
 
 func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
@@ -4662,22 +4856,22 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 				p["biggest_wager_win"] = win_val
 			winners.append(str(p["name"]))
 			summary_lines.append("%s (%s): +%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(win_val), GameConfig.format_money(int(p["balance"]))])
-			chars.trigger_contestant_reaction(i, "victory", 3.2)
+			_eco("chars", "trigger_contestant_reaction", [i, "victory", 3.2])
 		else:
 			p["balance"] = max(0, int(p["balance"]) - w)
 			summary_lines.append("%s (%s): -%s  ->  %s" % [p["name"], GameConfig.LETTERS[pick], GameConfig.format_money(w), GameConfig.format_money(int(p["balance"]))])
-			chars.trigger_contestant_reaction(i, "defeated", 3.0)
+			_eco("chars", "trigger_contestant_reaction", [i, "defeated", 3.0])
 
 	_sync_all_vip_plaques(-1)
-	cam_director.set_preset("celebration")
-	stage.set_mood("correct" if not winners.is_empty() else "wrong")
+	_eco("cam", "set_preset", ["celebration"])
+	_eco("stage", "set_mood", ["correct" if not winners.is_empty() else "wrong"])
 	if not winners.is_empty():
-		stage.burst_confetti(mult == 2)
-		narrator.play_sfx("million" if mult == 2 else "correct")
+		_eco("stage", "burst_confetti", [mult == 2])
+		_eco("voz", "play_sfx", ["million" if mult == 2 else "correct"])
 	else:
-		narrator.play_sfx("wrong")
+		_eco("voz", "play_sfx", ["wrong"])
 
-	stage.led_wall.show_title("CERTA: %s — %s" % [GameConfig.LETTERS[ans], ans_txt], "%d AMIGOS ACERTARAM A APOSTA!" % winners.size(), Color("#22c55e") if not winners.is_empty() else Color("#ef4444"))
+	_eco("led", "show_title", ["CERTA: %s — %s" % [GameConfig.LETTERS[ans], ans_txt], "%d AMIGOS ACERTARAM A APOSTA!" % winners.size(), Color("#22c55e") if not winners.is_empty() else Color("#ef4444")])
 
 	_clear_modal()
 	_add_modal_title("RESULTADO DA RODADA %d/3" % round_num, Color("#facc15"), 15)
@@ -4701,7 +4895,7 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 	_show_modal_animated()
 
 	var win_speech := ("Acertaram a aposta: %s!" % ", ".join(winners)) if not winners.is_empty() else "Ninguém acertou essa! Os cofres tremeram!"
-	narrator.speak("A resposta certa é letra %s, %s! %s" % [GameConfig.LETTERS[ans], ans_txt, win_speech], _get_host_name().to_upper(), "celebrate" if not winners.is_empty() else "normal")
+	_eco("voz", "speak", ["A resposta certa é letra %s, %s! %s" % [GameConfig.LETTERS[ans], ans_txt, win_speech], _get_host_name().to_upper(), "celebrate" if not winners.is_empty() else "normal"])
 
 	await _wait_manual_advance("Continuar")
 	_close_modal()
@@ -4716,11 +4910,11 @@ func _resolve_finale_round(round_num: int, mult: int, tok: int) -> void:
 func _show_final_podium() -> void:
 	phase = "podium"
 	game_hud.visible = false
-	chars.reset_all_to_vip()
-	stage.set_mood("million")
-	stage.burst_confetti(true)
-	narrator.set_bgm_mood("studio")
-	cam_director.set_preset("podium")
+	_eco("chars", "reset_all_to_vip", [])
+	_eco("stage", "set_mood", ["million"])
+	_eco("stage", "burst_confetti", [true])
+	_eco("voz", "set_bgm_mood", ["studio"])
+	_eco("cam", "set_preset", ["podium"])
 
 	var ranked: Array = []
 	for i in range(players.size()):
@@ -4747,16 +4941,16 @@ func _show_final_podium() -> void:
 			best_allin = rp
 
 	_sync_all_vip_plaques(int(champ["id"]))
-	stage.led_wall.show_podium(ranked)
-	narrator.play_sfx("million")
-	chars.trigger_host_gesture("cheering", 4.0)
-	chars.trigger_all_vip_reaction(-1, "victory", 4.0)
+	_eco("led", "show_podium", [ranked])
+	_eco("voz", "play_sfx", ["million"])
+	_eco("chars", "trigger_host_gesture", ["cheering", 4.0])
+	_eco("chars", "trigger_all_vip_reaction", [-1, "victory", 4.0])
 	var top3: Array[int] = []
 	for rp in ranked.slice(0, 3):
 		top3.append(players.find(rp))
-	chars.stage_podium(top3)
+	_eco("chars", "stage_podium", [top3])
 	for k in range(top3.size()):
-		chars.trigger_contestant_reaction(top3[k], str(players[top3[k]].get("emote_id", "victory")) if k == 0 else "clapping", 6.0)
+		_eco("chars", "trigger_contestant_reaction", [top3[k], str(players[top3[k]].get("emote_id", "victory")) if k == 0 else "clapping", 6.0])
 
 	_clear_modal()
 	_place_modal("lado")
@@ -4791,8 +4985,8 @@ func _show_final_podium() -> void:
 	row.add_child(back)
 
 	_show_modal_animated()
-	narrator.play_sfx("ovation")
-	narrator.speak("{suspense}E o campeão da noite... {700}{sussurro}com %s no cofre... {1000}{grito}é %s! {350}{vitoria}De pé, auditório! {300}{hype}Muito obrigado, Brasil, e até o próximo Show do Buiu!" % [GameConfig.format_money(int(champ["balance"])), champ["name"]], _get_host_name().to_upper(), "celebrate")
+	_eco("voz", "play_sfx", ["ovation"])
+	_eco("voz", "speak", ["{suspense}E o campeão da noite... {700}{sussurro}com %s no cofre... {1000}{grito}é %s! {350}{vitoria}De pé, auditório! {300}{hype}Muito obrigado, Brasil, e até o próximo Show do Buiu!" % [GameConfig.format_money(int(champ["balance"])), champ["name"]], _get_host_name().to_upper(), "celebrate"])
 
 
 # =============================================================================
@@ -4864,7 +5058,7 @@ func _show_modal_animated() -> void:
 		tw.tween_property(modal_card, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(modal_card, "modulate:a", 1.0, 0.16)
 	if narrator != null:
-		narrator.play_sfx("whoosh")
+		_eco("voz", "play_sfx", ["whoosh"])
 
 
 func _close_modal() -> void:
@@ -4887,6 +5081,9 @@ func _wait_manual_advance(label_txt: String) -> void:
 
 
 func _trigger_manual_advance() -> void:
+	if convidado.ativo:
+		convidado.avancar()
+		return
 	if waiting_advance:
 		waiting_advance = false
 		btn_advance.visible = false
@@ -4987,7 +5184,7 @@ func _build_mp_room_panel(root: Control) -> void:
 	col.add_child(hdr)
 
 	var sub := Label.new()
-	sub.text = "Mande o link para os amigos abrirem no celular ou no navegador. Ninguém precisa baixar nada, e só quem entrar joga."
+	sub.text = "Quem tem o jogo clica em Entrar na sala e digita o código para ver o palco. Quem não tem abre o link no celular."
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 12)
@@ -5162,9 +5359,9 @@ func _open_multiplayer_lobby() -> void:
 	game_hud.visible = false
 	_close_modal()
 	chars.exit_locker_preview()
-	chars.reset_all_to_vip()
-	cam_director.set_preset("wide")
-	stage.set_mood("studio")
+	_eco("chars", "reset_all_to_vip", [])
+	_eco("cam", "set_preset", ["wide"])
+	_eco("stage", "set_mood", ["studio"])
 	mp_room_root.visible = true
 	btn_mp_pill.visible = true
 	if mp_server_edit != null:
@@ -5210,7 +5407,7 @@ func _copy_mp_join_url() -> void:
 
 
 func _refresh_mp_lobby_ui() -> void:
-	if mp_roster_box == null:
+	if mp_roster_box == null or convidado.ativo:
 		return
 	for c in mp_roster_box.get_children():
 		c.queue_free()
@@ -5254,6 +5451,15 @@ func _refresh_mp_lobby_ui() -> void:
 		lbl.add_theme_font_size_override("font_size", 12)
 		row.add_child(lbl)
 
+		if not occ and _slot_local() < 0:
+			var sb := Button.new()
+			sb.text = "Sentar aqui"
+			sb.custom_minimum_size = Vector2(110, 26)
+			_style_button(sb, Color("#0f172a"), Color("#1e293b"), Color("#38bdf8"), Color.WHITE, 11)
+			var livre := i
+			sb.pressed.connect(func(): _on_jackbox_action(PC_LOCAL, "claim_slot", {"slot_idx": livre}))
+			row.add_child(sb)
+
 		if occ:
 			var hbtn := Button.new()
 			hbtn.text = "Apresentando" if is_h else "Pôr para apresentar"
@@ -5265,19 +5471,19 @@ func _refresh_mp_lobby_ui() -> void:
 			var cap_i := i
 			hbtn.pressed.connect(func():
 				_set_host_player(cap_i, true)
-				chars.trigger_host_gesture("two_hand_wave", 1.8)
-				narrator.play_sfx("equip_skin")
+				_eco("chars", "trigger_host_gesture", ["two_hand_wave", 1.8])
+				_eco("voz", "play_sfx", ["equip_skin"])
 				_show_money_toast("%s agora é o(a) Apresentador(a) com a própria skin!" % players[cap_i]["name"], Color("#facc15"))
 			)
 			row.add_child(hbtn)
 			var rem := Button.new()
-			rem.text = "Remover"
+			rem.text = "Levantar" if i == _slot_local() else "Remover"
 			rem.custom_minimum_size = Vector2(70, 26)
 			_style_button(rem, Color("#2a0f18"), Color("#451a28"), Color("#f87171"), Color("#fecaca"), 11)
 			rem.pressed.connect(func():
-				if mp_slots.has(cap_i):
+				if mp_slots.has(cap_i) and cap_i != _slot_local():
 					jackbox.kick_client(str(mp_slots[cap_i]["client_id"]))
-					_mp_liberar(cap_i)
+				_mp_liberar(cap_i)
 			)
 			row.add_child(rem)
 
@@ -5292,9 +5498,11 @@ func _refresh_mp_lobby_ui() -> void:
 
 func _on_jackbox_room_opened(code: String, url: String, todos: Array) -> void:
 	# Depois de uma queda do servidor, quem estiver na sala é avisado logo em seguida
+	_mp_vistas.clear()
 	for v in mp_slots.keys():
-		mp_slots[v]["online"] = false
-		mp_slots[v]["fora"] = 0.0
+		if str(mp_slots[v]["client_id"]) != PC_LOCAL:
+			mp_slots[v]["online"] = false
+			mp_slots[v]["fora"] = 0.0
 	if lbl_mp_code != null:
 		lbl_mp_code.text = code
 	if lbl_mp_url != null:
@@ -5305,7 +5513,7 @@ func _on_jackbox_room_opened(code: String, url: String, todos: Array) -> void:
 	if lbl_mp_status != null:
 		lbl_mp_status.text = "Sala aberta. Mande o link para os amigos."
 		lbl_mp_status.add_theme_color_override("font_color", Color("#4ade80"))
-	stage.led_wall.show_title("SALA %s" % code, "ENTRE PELO CELULAR EM " + url.get_slice("/sala/", 0).trim_prefix("http://").trim_prefix("https://"), Color("#a78bfa"))
+	_eco("led", "show_title", ["SALA %s" % code, "ENTRE PELO CELULAR EM " + url.get_slice("/sala/", 0).trim_prefix("http://").trim_prefix("https://"), Color("#a78bfa")])
 	lbl_season_badge.text = "SALA %s • %d ONLINE" % [code, _get_connected_human_count()]
 	_refresh_mp_lobby_ui()
 	_broadcast_mp_state()
@@ -5317,7 +5525,10 @@ func _on_jackbox_status_changed(is_online: bool, label_txt: String) -> void:
 		lbl_mp_status.add_theme_color_override("font_color", Color("#4ade80") if is_online else Color("#facc15"))
 
 
-func _on_jackbox_client_connected(cid: String) -> void:
+func _on_jackbox_client_connected(cid: String, vista: bool = false) -> void:
+	if vista:
+		_mp_vistas[cid] = true
+		jackbox.enviar_cenas(_cena_atual.values(), cid)
 	var v := _find_slot_by_client_id(cid)
 	if v >= 0 and not _mp_online(v):
 		mp_slots[v]["online"] = true
@@ -5328,6 +5539,7 @@ func _on_jackbox_client_connected(cid: String) -> void:
 
 
 func _on_jackbox_client_disconnected(cid: String) -> void:
+	_mp_vistas.erase(cid)
 	var v := _find_slot_by_client_id(cid)
 	if v < 0:
 		return
@@ -5338,6 +5550,31 @@ func _on_jackbox_client_disconnected(cid: String) -> void:
 		_show_money_toast("%s caiu. O lugar fica guardado." % players[v]["name"], Color("#f59e0b"))
 	_refresh_mp_lobby_ui()
 	_broadcast_mp_state()
+
+
+const PC_LOCAL := "local" # quem está no PC que abriu a sala
+
+
+func _slot_local() -> int:
+	return _find_slot_by_client_id(PC_LOCAL)
+
+
+## Quem está neste PC só mexe na própria vez (ou por alguém que caiu). Sem cadeira, ele é o operador e pode tudo.
+func _pc_pode(slot: int) -> bool:
+	return not mp_enabled or convidado.ativo or _slot_local() < 0 or slot == _slot_local() or not _mp_online(slot)
+
+
+func _vez_de() -> int:
+	if phase.begins_with("x1"):
+		return x1_challenger_idx if x1_active_slot == 0 else x1_opponent_idx
+	return active_idx
+
+
+func _pc_clicou(opt_idx: int) -> void:
+	if _pc_pode(_vez_de()):
+		_on_option_clicked(opt_idx)
+	else:
+		_show_money_toast("Agora é a vez de %s" % players[_vez_de()]["name"], Color("#f59e0b"))
 
 
 func _mp_online(slot_idx: int) -> bool:
@@ -5419,13 +5656,19 @@ func _mp_processar(delta: float) -> void:
 		mp_univ_prazo -= delta
 		_mp_conferir_votos()
 	# Junta várias mudanças do mesmo quadro em um envio só
-	var ass := "%s|%s|%d|%s|%d" % [phase, waiting_advance, _espera_id, timer_active, active_idx]
+	var ass := "%s|%s|%d|%s|%d|%s|%s|%s" % [phase, waiting_advance, _espera_id, timer_active, active_idx, game_hud.visible, explanation_banner.visible, univ_banner.visible]
 	if ass != _mp_assinatura:
 		_mp_assinatura = ass
 		_mp_sujo = true
+	_cenas_t += delta
 	if _mp_sujo:
 		_mp_sujo = false
 		_enviar_estado_mp()
+	# O estado vai antes: as cenas usam nomes e saldos já atualizados
+	if not _cenas.is_empty() and _cenas_t >= 0.04:
+		_cenas_t = 0.0
+		jackbox.enviar_cenas(_cenas)
+		_cenas = []
 
 
 func _mp_eleitores() -> Array:
@@ -5521,6 +5764,9 @@ func _enviar_estado_mp() -> void:
 			"client_id": str(slot_info.get("client_id", "")),
 			"ready": bool(slot_info.get("ready", false)),
 			"online": _mp_online(i),
+			"color": (p["color"] as Color).to_html(false),
+			"correct_count": int(p.get("correct_count", 0)),
+			"x1_wins": int(p.get("x1_wins", 0)),
 		})
 
 	var step: Dictionary = GameConfig.PRIZE_LADDER[clampi(ladder_idx, 0, GameConfig.PRIZE_LADDER.size() - 1)]
@@ -5540,6 +5786,16 @@ func _enviar_estado_mp() -> void:
 
 	var x1_active_p_idx := x1_challenger_idx if x1_active_slot == 0 else x1_opponent_idx
 	var state := {
+		"v": 2,
+		"completo": programa_completo,
+		"ladder_idx": ladder_idx,
+		"hud": {
+			"ver": game_hud.visible,
+			"escada": ladder_panel_wrap.visible,
+			"premios": stakes_footer_row.visible,
+			"explica": lbl_explanation_banner.text if explanation_banner.visible else "",
+			"votos": lbl_univ_banner.text if univ_banner.visible else "",
+		},
 		"phase": phase,
 		"minigame": current_minigame,
 		"host_player_idx": host_player_idx,
@@ -5644,11 +5900,11 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 				_sync_mp_seat_visibility()
 				_sync_all_vip_plaques(target)
 			if _is_player_host(target):
-				chars.trigger_host_gesture("two_hand_wave", 2.0)
+				_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.0])
 			else:
-				chars.trigger_contestant_reaction(target, "cheering", 2.2)
-			stage.trigger_crowd_cheer(1.4)
-			narrator.play_sfx("ui_click")
+				_eco("chars", "trigger_contestant_reaction", [target, "cheering", 2.2])
+			_eco("stage", "trigger_crowd_cheer", [1.4])
+			_eco("voz", "play_sfx", ["ui_click"])
 			_show_money_toast("%s entrou%s" % [players[target]["name"], " e vai apresentar!" if _is_player_host(target) else "!"], players[target]["color"])
 			_refresh_mp_lobby_ui()
 			_broadcast_mp_state()
@@ -5663,10 +5919,10 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 			mp_slots[my_slot]["ready"] = not bool(mp_slots[my_slot].get("ready", false))
 			if bool(mp_slots[my_slot]["ready"]):
 				if _is_player_host(my_slot):
-					chars.trigger_host_gesture("victory", 1.8)
+					_eco("chars", "trigger_host_gesture", ["victory", 1.8])
 				else:
-					chars.trigger_contestant_reaction(my_slot, "victory", 1.8)
-				narrator.play_sfx("select")
+					_eco("chars", "trigger_contestant_reaction", [my_slot, "victory", 1.8])
+				_eco("voz", "play_sfx", ["select"])
 			_refresh_mp_lobby_ui()
 			_broadcast_mp_state()
 
@@ -5678,8 +5934,8 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 			if target_h < 0 or target_h == host_player_idx or not _mp_online(target_h):
 				return
 			_set_host_player(target_h, true)
-			chars.trigger_host_gesture("two_hand_wave", 2.0)
-			narrator.play_sfx("equip_skin")
+			_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.0])
+			_eco("voz", "play_sfx", ["equip_skin"])
 			_show_money_toast("%s vai apresentar!" % players[target_h]["name"], Color("#facc15"))
 
 		"start_show":
@@ -5736,9 +5992,9 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 				return
 			var em := _mp_do_catalogo(payload, "emote_id", GameConfig.EMOTES_CATALOG, "cheering")
 			if _is_player_host(my_slot):
-				chars.trigger_host_gesture(em, 2.2)
+				_eco("chars", "trigger_host_gesture", [em, 2.2])
 			else:
-				chars.trigger_contestant_reaction(my_slot, em, 2.2)
+				_eco("chars", "trigger_contestant_reaction", [my_slot, em, 2.2])
 
 		"select_option":
 			if phase != "question" or my_slot != active_idx:
@@ -5792,7 +6048,7 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 				slot_lbl.add_theme_color_override("font_color", Color("#4ade80"))
 			if mp_univ_status_lbl != null:
 				mp_univ_status_lbl.text = "Votação secreta nos celulares: %d de %d" % [mp_univ_votes.size(), _mp_eleitores().size()]
-			narrator.play_sfx("select")
+			_eco("voz", "play_sfx", ["select"])
 			_broadcast_mp_state()
 			_mp_conferir_votos()
 
@@ -5839,29 +6095,29 @@ func _on_jackbox_action(cid: String, action: String, payload: Dictionary) -> voi
 			match r_kind:
 				"clap":
 					if is_h:
-						chars.trigger_host_gesture("clapping", 2.0)
+						_eco("chars", "trigger_host_gesture", ["clapping", 2.0])
 					else:
-						chars.trigger_contestant_reaction(my_slot, "clapping", 2.0)
-					narrator.play_sfx("applause")
+						_eco("chars", "trigger_contestant_reaction", [my_slot, "clapping", 2.0])
+					_eco("voz", "play_sfx", ["applause"])
 					_show_money_toast("%s aplaudiu!" % pname, players[my_slot]["color"])
 				"cheer":
 					if is_h:
-						chars.trigger_host_gesture("cheering", 2.2)
+						_eco("chars", "trigger_host_gesture", ["cheering", 2.2])
 					else:
-						chars.trigger_contestant_reaction(my_slot, "cheering", 2.2)
-					stage.trigger_crowd_cheer(1.8)
+						_eco("chars", "trigger_contestant_reaction", [my_slot, "cheering", 2.2])
+					_eco("stage", "trigger_crowd_cheer", [1.8])
 					_show_money_toast("%s está torcendo!" % pname, Color("#facc15"))
 				"laugh":
 					if is_h:
-						chars.trigger_host_gesture("two_hand_wave", 2.0)
+						_eco("chars", "trigger_host_gesture", ["two_hand_wave", 2.0])
 					else:
-						chars.trigger_contestant_reaction(my_slot, "two_hand_wave", 2.0)
+						_eco("chars", "trigger_contestant_reaction", [my_slot, "two_hand_wave", 2.0])
 					_show_money_toast("%s mandou um blefe!" % pname, Color("#c084fc"))
 				"gasp":
 					if is_h:
-						chars.trigger_host_gesture("defeated", 1.8)
+						_eco("chars", "trigger_host_gesture", ["defeated", 1.8])
 					else:
-						chars.trigger_contestant_reaction(my_slot, "defeated", 1.8)
-					stage.trigger_crowd_gasp(1.4)
+						_eco("chars", "trigger_contestant_reaction", [my_slot, "defeated", 1.8])
+					_eco("stage", "trigger_crowd_gasp", [1.4])
 					_show_money_toast("%s ficou em choque!" % pname, Color("#f87171"))
 

@@ -32,7 +32,7 @@ import (
 	"time"
 )
 
-const versao = "4.3.1"
+const versao = "4.4.0"
 
 //go:embed web
 var webFS embed.FS
@@ -50,6 +50,7 @@ type Envelope struct {
 	JoinURLs       []string        `json:"join_urls,omitempty"`
 	Error          string          `json:"error,omitempty"`
 	Fatal          bool            `json:"fatal,omitempty"`
+	Vista          bool            `json:"vista,omitempty"` // PC com o jogo: também recebe as cenas do palco
 }
 
 var (
@@ -440,7 +441,7 @@ func (s *servidor) host(conn *WSConn, ola Envelope, r *http.Request) {
 	conn.Enviar(pacote(Envelope{Type: "room_created", Room: room.Code, Key: room.chave, JoinURL: links[0], JoinURLs: links}))
 	room.mu.Lock()
 	for id, c := range room.Clients {
-		conn.Enviar(pacote(Envelope{Type: "client_connected", ClientID: id}))
+		conn.Enviar(pacote(Envelope{Type: "client_connected", ClientID: id, Vista: c.Vista}))
 		c.Enviar(pacote(Envelope{Type: "host_back"}))
 	}
 	room.mu.Unlock()
@@ -475,6 +476,13 @@ func (s *servidor) host(conn *WSConn, ola Envelope, r *http.Request) {
 			room.LastState = msg
 			for _, c := range room.Clients {
 				c.Enviar(msg)
+			}
+		case "cena":
+			msg := pacote(Envelope{Type: "cena", Payload: env.Payload})
+			for id, c := range room.Clients {
+				if c.Vista && (env.TargetClientID == "" || env.TargetClientID == id) {
+					c.Enviar(msg)
+				}
 			}
 		case "private_state":
 			if c, ok := room.Clients[env.TargetClientID]; ok {
@@ -536,6 +544,7 @@ func (s *servidor) cliente(conn *WSConn, ola Envelope) {
 		recusar("A sala está cheia.", true)
 		return
 	}
+	conn.Vista = ola.Vista
 	room.Clients[id] = conn
 	conn.Enviar(pacote(Envelope{Type: "joined", Room: room.Code, ClientID: id}))
 	if room.LastState != nil {
@@ -545,7 +554,7 @@ func (s *servidor) cliente(conn *WSConn, ola Envelope) {
 		conn.Enviar(p)
 	}
 	if room.Host != nil {
-		room.Host.Enviar(pacote(Envelope{Type: "client_connected", ClientID: id}))
+		room.Host.Enviar(pacote(Envelope{Type: "client_connected", ClientID: id, Vista: conn.Vista}))
 	}
 	room.mu.Unlock()
 	if antiga != nil {

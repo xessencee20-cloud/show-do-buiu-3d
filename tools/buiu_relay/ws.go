@@ -26,6 +26,7 @@ type WSConn struct {
 
 	// MaxMsg é o tamanho máximo de uma mensagem recebida, já somados os fragmentos.
 	MaxMsg int
+	Vista  bool
 	fila   chan []byte
 	fim    chan struct{}
 }
@@ -96,6 +97,8 @@ func (c *WSConn) Enviar(b []byte) {
 // EncerrarCom envia uma última mensagem e fecha.
 func (c *WSConn) EncerrarCom(b []byte) {
 	_ = c.writeFrame(0x1, b)
+	// O jogo descarta o que não leu quando a conexão fecha: dá um instante para o aviso chegar
+	time.Sleep(400 * time.Millisecond)
 	_ = c.writeFrame(0x8, []byte{0x03, 0xE8})
 	_ = c.Close()
 }
