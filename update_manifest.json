@@ -1,21 +1,21 @@
 {
-  "version": "4.2.0",
-  "notes": "SHOW DO BUIU 3D v4.2.0: agora sao 16 perguntas ate o milhao! Rodadas, placas da plateia, apresentador que revela a resposta e dublagem de auditorio.",
+  "version": "4.3.0",
+  "notes": "SHOW DO BUIU 3D v4.3.0: multiplayer pelo celular refeito e seguro, apresentador comanda o programa pelo celular, e a voz agora anda junto com a legenda.",
   "files": [
     {
       "asset_name": "ShowDoBuiu_Patch.pck",
       "target_path": "patches/update.pck",
-      "sha256": "a62882191424b3ec08e0f59e96e0b553988914ece8e72dd7aeefb98cd5f58dfb"
+      "sha256": "f51074473c875cbfa0f766a223bfe60dc11d974a63999b50d2525de30ec32874"
     },
     {
       "asset_name": "buiu_relay.exe",
       "target_path": "buiu_relay.exe",
-      "sha256": "d3b7fdfb877c5587e9f54cbcfe042b25826537f4654c9f41fbc3b4481e817140"
+      "sha256": "1599cb13465d0a4473b0dfdfa78877e7238f393ffc0beb228cfdb8325a6e8dc2"
     },
     {
       "asset_name": "buiu_tts.exe",
       "target_path": "buiu_tts.exe",
-      "sha256": "1a23579654bfe60b77636ab1839d21426d86b92e815af076096287cd9c625637"
+      "sha256": "3528d96666cf84452e04965d733a518668d11229cbe620b9dca0423662759e6a"
     }
   ]
 }
